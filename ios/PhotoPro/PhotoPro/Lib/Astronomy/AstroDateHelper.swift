@@ -7,8 +7,7 @@ import Foundation
 /// - `SunCalc.getTimes()` returns the solar day nearest the instant it is given, so pass
 ///   **12:00 local time** (`localNoon`). Local midnight or an arbitrary time can resolve to the
 ///   previous or next day (e.g. Samoa/Tonga with noon UTC).
-/// - `SunCalc.getMoonTimes()` (Swift port) scans 24 h forward from whatever instant it is given,
-///   so pass **local midnight** (`localMidnight`).
+/// - For moonrise and moonset use the real local day interval, including daylight saving changes.
 ///
 /// Every calendar here is Gregorian with a POSIX locale, never `Calendar.current`, which can be
 /// Buddhist or Japanese and which uses the device time zone.
@@ -47,8 +46,10 @@ enum AstroDateHelper {
     /// Calendar-day difference `target − reference` in the location time zone (not 24 h periods).
     static func dayDifference(from reference: Date, to target: Date, in timeZone: TimeZone) -> Int {
         let cal = calendar(for: timeZone)
-        let a = cal.startOfDay(for: reference)
-        let b = cal.startOfDay(for: target)
+        // In the Azores the first valid time on spring transition day is
+        // 01:00. Counting to 00:00 on the next day would return zero days.
+        let a = localNoon(for: reference, in: timeZone)
+        let b = localNoon(for: target, in: timeZone)
         return cal.dateComponents([.day], from: a, to: b).day ?? 0
     }
 

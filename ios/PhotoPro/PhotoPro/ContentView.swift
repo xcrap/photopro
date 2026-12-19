@@ -1,60 +1,43 @@
 import SwiftUI
 
 struct ContentView: View {
-    init() {
-        let normalAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 9, weight: .semibold),
-            .kern: 1.2
-        ]
-        let selectedAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 9, weight: .semibold),
-            .kern: 1.2
-        ]
-
-        let itemAppearance = UITabBarItemAppearance()
-        itemAppearance.normal.titleTextAttributes = normalAttrs
-        itemAppearance.normal.titlePositionAdjustment = UIOffset(horizontal: 0, vertical: 3)
-        itemAppearance.selected.titleTextAttributes = selectedAttrs
-        itemAppearance.selected.titlePositionAdjustment = UIOffset(horizontal: 0, vertical: 3)
-
-        let tabBarAppearance = UITabBarAppearance()
-        tabBarAppearance.stackedLayoutAppearance = itemAppearance
-        tabBarAppearance.inlineLayoutAppearance = itemAppearance
-        tabBarAppearance.compactInlineLayoutAppearance = itemAppearance
-
-        UITabBar.appearance().standardAppearance = tabBarAppearance
-        UITabBar.appearance().scrollEdgeAppearance = tabBarAppearance
-    }
+    @State private var opportunities = OpportunityStore()
+    @Environment(LocationStore.self) private var location
+    @State private var plan = PlanningStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let query = OpportunityQuery(location: location, plan: plan)
         TabView {
-            Tab("HOME", systemImage: "house.fill") {
-                NavigationStack {
-                    HomePage()
-                }
+            Tab("Home", systemImage: "house.fill") {
+                NavigationStack { HomePage() }
             }
-            Tab("WEEK", systemImage: "cloud.sun.fill") {
-                NavigationStack {
-                    WeatherPage()
-                }
+            Tab("Week", systemImage: "cloud.sun.fill") {
+                NavigationStack { WeatherPage() }
             }
-            Tab("SUN", systemImage: "sun.max.fill") {
-                NavigationStack {
-                    SunPage()
-                }
+            Tab("Sun", systemImage: "sun.max.fill") {
+                NavigationStack { SunPage() }
             }
-            Tab("MOON", systemImage: "moon.fill") {
-                NavigationStack {
-                    MoonPage()
-                }
+            Tab("Moon", systemImage: "moon.fill") {
+                NavigationStack { MoonPage() }
             }
-            Tab("NIGHT", systemImage: "star.fill") {
-                NavigationStack {
-                    NightPage()
-                }
+            Tab("Night", systemImage: "star.fill") {
+                NavigationStack { NightPage() }
             }
         }
         .tint(Theme.primary)
+        .environment(plan)
+        .environment(opportunities)
+        .task(id: query) {
+            await opportunities.load(query, latitude: location.latitude, longitude: location.longitude)
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                plan.refresh()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 }
 

@@ -22,16 +22,19 @@ enum ProximityFinder {
     /// (ALGORITHM.md → "Proximity Finder"). Days are location-local days.
     static func findProximityEvents(startDate: Date, days: Int, lat: Double, lon: Double, timeZone: TimeZone) -> [ProximityEvent] {
         var events: [ProximityEvent] = []
-        let firstDay = AstroDateHelper.localMidnight(for: startDate, in: timeZone)
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        var date = startDate
 
-        for i in 0..<max(0, days) {
-            let dayStart = AstroDateHelper.addDays(i, to: firstDay, in: timeZone)
+        for _ in 0..<max(0, days) {
+            guard !Task.isCancelled, let day = calendar.dateInterval(of: .day, for: date) else { break }
+            let dayStart = day.start
+            date = day.end
             let sunTimes = SunCalc.getTimes(
                 date: AstroDateHelper.localNoon(for: dayStart, in: timeZone),
                 latitude: lat,
                 longitude: lon
             )
-            let moonTimes = SunCalc.getMoonTimes(date: dayStart, latitude: lat, longitude: lon)
+            let moonTimes = SunCalc.getMoonTimes(date: dayStart, latitude: lat, longitude: lon, until: day.end)
 
             var pairs: [(moonTime: Date, sunTime: Date, type: ProximityType)] = []
             if let mr = moonTimes.rise {

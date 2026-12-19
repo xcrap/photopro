@@ -2,7 +2,7 @@ import Foundation
 
 /// The Sun's or Moon's path across the sky for the map planner, drawn as the sky dome seen from
 /// above: the horizon is a circle around the spot and a point at altitude h sits at
-/// radius × cos h. Mirrors web `lib/geo/sky-path.ts`.
+/// radius × cos h.
 enum SkyPath {
     enum Body: Sendable { case sun, moon }
 
@@ -69,6 +69,8 @@ enum SkyPath {
 
     /// Ground distance from the spot for a sky point.
     static func distance(altitude: Double, radius: Double) -> Double {
-        radius * cos(max(0, altitude) * .pi / 180)
+        // The rise/set offset can put a near-zenith point just past 90°.
+        // Keep its marker at the pin rather than reflecting it onto the opposite bearing.
+        radius * cos(min(90, max(0, altitude)) * .pi / 180)
     }
 }

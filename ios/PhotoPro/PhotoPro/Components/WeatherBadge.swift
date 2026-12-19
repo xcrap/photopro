@@ -1,89 +1,103 @@
 import SwiftUI
 
-/// Weather score pill. Tapping it (or activating it with VoiceOver) shows the breakdown:
-/// label, summary and sub-scores — the same content as the web tooltip.
+/// A compact score with a full touch target and an accessible breakdown.
 struct WeatherBadge: View {
-    var conditions: ScoredConditions
-    var compact: Bool = false
+    let conditions: ScoredConditions
+    var compact = false
+    var showRating = false
 
     @State private var showingBreakdown = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var score: Int { conditions.score }
+    private var color: Color { Theme.scoreColor(for: score) }
 
     var body: some View {
+        let layout = showRating && typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
+            : AnyLayout(HStackLayout(spacing: Theme.spacingXS))
         Button {
             showingBreakdown = true
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: WeatherScoring.getScoreIcon(score))
-                    .font(.caption2)
+            layout {
                 if !compact {
-                    Text("\(score)")
-                        .font(.caption2.weight(.medium).monospacedDigit())
+                    HStack(spacing: Theme.spacingXS) {
+                        Image(systemName: conditions.profile == .night ? "moon.stars.fill" : "sunset.fill")
+                        if showRating { Text(conditions.rating) }
+                    }
+                }
+                HStack(spacing: Theme.spacingXS) {
+                    Text(showRating ? "\(score)/100" : "\(score)").monospacedDigit()
+                    if showRating { Image(systemName: "info.circle") }
                 }
             }
-            .padding(.horizontal, compact ? 6 : 8)
-            .padding(.vertical, 3)
-            .background(Theme.scoreColor(for: score).opacity(0.15))
-            .foregroundStyle(Theme.scoreColor(for: score))
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, Theme.spacingSM)
+            .padding(.vertical, Theme.spacingXS)
+            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: Theme.radiusMD))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Weather score \(score), \(conditions.rating)")
+        .accessibilityLabel("\(conditions.profile.rawValue.capitalized) weather score, \(score) out of 100, \(conditions.rating)")
         .accessibilityValue(conditions.summary)
         .accessibilityHint("Shows the score breakdown")
-        .popover(isPresented: $showingBreakdown) {
+        .sheet(isPresented: $showingBreakdown) {
             WeatherScoreBreakdown(conditions: conditions)
-                .presentationCompactAdaptation(.popover)
         }
     }
 }
 
-/// Label, summary and sub-scores for a scored hour.
-struct WeatherScoreBreakdown: View {
+private struct WeatherScoreBreakdown: View {
     let conditions: ScoredConditions
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: WeatherScoring.getScoreIcon(conditions.score))
-                    .foregroundStyle(Theme.scoreColor(for: conditions.score))
-                    .accessibilityHidden(true)
-                Text("\(conditions.rating) conditions")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("\(conditions.score)/100")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Theme.scoreColor(for: conditions.score))
-            }
-
-            Text(conditions.summary)
-                .font(.caption)
-                .foregroundStyle(Theme.foreground.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("\(conditions.profile.rawValue.capitalized) profile")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(Theme.mutedForeground)
-
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(conditions.breakdown, id: \.self) { component in
-                    HStack {
-                        Text(component.label)
-                        Spacer(minLength: 16)
-                        Text("\(component.value)")
-                            .monospacedDigit()
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.spacingLG) {
+                    Text("\(conditions.rating) · \(conditions.score)/100")
+                        .font(Theme.titleFont.monospacedDigit())
+                        .foregroundStyle(Theme.scoreColor(for: conditions.score))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(conditions.summary)
+                        .font(Theme.bodyFont)
+                    Text(conditions.profile == .sunset
+                         ? "Sunset scores favor light wind, colorful high clouds and a clear horizon below them."
+                         : "Night scores favor clear skies, light wind, low humidity and a darker moon.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.mutedForeground)
+                    ForEach(conditions.breakdown, id: \.label) { component in
+                        VStack(alignment: .leading, spacing: Theme.spacingSM) {
+                            HStack {
+                                Text(component.label)
+                                Spacer(minLength: Theme.spacingSM)
+                                Text("\(component.value)").monospacedDigit()
+                            }
+                            ProgressView(value: Double(component.value), total: 100)
+                                .tint(Theme.scoreColor(for: component.value))
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(component.label)
+                        .accessibilityValue("\(component.value) out of 100")
                     }
-                    .font(.caption)
-                    .foregroundStyle(Theme.foreground.opacity(0.9))
-                    .accessibilityElement(children: .combine)
+                }
+                .padding(Theme.spacingXL)
+            }
+            .background(Theme.background)
+            .navigationTitle("\(conditions.profile.rawValue.capitalized) score")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
         }
-        .padding(14)
-        .frame(minWidth: 220, idealWidth: 240)
         .preferredColorScheme(.dark)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

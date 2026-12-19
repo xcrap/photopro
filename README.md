@@ -1,29 +1,20 @@
-# PhotoPro
+# PhotoPro for iPhone
 
-A photographer-focused astronomy app for planning shoots around sun, moon, weather, and celestial events. Available as a web app and a native iOS app.
+PhotoPro helps photographers plan shoots around light, weather and celestial events. It uses Swift 6, SwiftUI and MapKit on iOS 26 or later.
 
-## Platforms
+## Using PhotoPro
 
-| Platform | Stack | Directory |
-|----------|-------|-----------|
-| **Web** | React 19 + TypeScript + Vite + Tailwind + shadcn/ui | `web/` |
-| **iOS** | Swift 6 + SwiftUI (iOS 26+) | `ios/` |
+1. **Home** shows the location, local date, next event, shooting conditions and next Sun and Moon alignment. Tap the place to change it or select a saved spot.
+2. **Week** compares sunset and night forecasts. Tap a score for its breakdown. An overnight window shows the actual date of the shoot.
+3. **Sun** shows sunrise, sunset, golden and blue hours, twilight, terrain clearance and solar eclipses.
+4. **Moon** shows the current phase and position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
+5. **Night** lists meteor showers and comets for the location.
 
-## Features
+Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. Moving the slider changes the preview. Going back keeps the original date unless you explicitly change the date on the map.
 
-- **Sun & Golden Hour** — sunrise, sunset, golden/blue hour windows, sun position
-- **Moon Phases & Events** — current phase, full moon calendar, supermoons, blue/black moons
-- **Photo Opportunities** — moon/sun proximity events with azimuth and timing scoring
-- **Eclipse Tracking** — solar and lunar eclipses with location-based visibility
-- **Night Sky** — meteor showers with ZHR ratings, comet tracking
-- **Weather Forecast** — 7-day photo scoring (sunset and night profiles), trends
-- **Dashboard** — at-a-glance summary with countdown to next event
-- **Map planner** — Sun or Moon view: rise/set directions, today's path across the sky and where it is now, drawn on a map; place search
-- **Real horizon** — when the sun and moon actually clear the surrounding terrain (open elevation data)
+## Algorithms
 
-## Shared Algorithms
-
-Both platforms implement the same prediction and scoring logic, documented in [`ALGORITHM.md`](ALGORITHM.md). This is the single source of truth for:
+[`ALGORITHM.md`](ALGORITHM.md) defines the prediction and scoring rules.
 
 - Weather photo scoring (sunset/night profiles, thresholds, weights)
 - Proximity finder (moon/sun alignment detection)
@@ -33,24 +24,15 @@ Both platforms implement the same prediction and scoring logic, documented in [`
 - Meteor shower and comet scoring
 - Eclipse visibility
 
-## Data Sources
+## Data sources
 
-- **Astronomy**: SunCalc (rise/set, positions, illumination) plus a Meeus ch. 47 moon ephemeris (full/new moon instants, moon distance, supermoons), all client-side
-- **Weather**: [Open-Meteo](https://open-meteo.com/) (free, no API key); also supplies each location's time zone
-- **Eclipses / Meteors / Comets**: Bundled JSON datasets
+Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar ephemeris. The app bundles eclipse, meteor and comet catalogs. [Open-Meteo](https://open-meteo.com/) supplies forecasts and a fallback time zone. The skyline uses Mapzen Terrarium elevation tiles. Estimates omit trees and buildings. Missing terrain is flagged and can be retried.
 
 ## Development
 
-### Web
-```bash
-cd web
-bun install
-bun run dev
-```
+Open [PhotoPro.xcodeproj](ios/PhotoPro/PhotoPro.xcodeproj) in Xcode 26 or later, select the PhotoPro scheme and run it on an iPhone with iOS 26 or later. Use Product > Test on an iPhone simulator to run the app tests and planning flow. The UI tests expect a location with Sun and Moon alignments. Use the default New York location or simulate Ponta Delgada.
 
-### iOS
-1. Open `ios/PhotoPro/PhotoPro.xcodeproj` in Xcode
-2. Build and run on simulator or device (iOS 26+)
+From the repository root, run the local astronomy package tests with `swift test --package-path ios/SunCalc`.
 
 ### TestFlight updates
 

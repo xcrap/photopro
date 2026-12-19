@@ -10,7 +10,7 @@ enum SpecialEvents {
                 date: fullMoon.date,
                 type: .supermoon,
                 name: "Supermoon (\(fullMoon.folkName))",
-                description: "Full moon at \(distanceFormatted) - appears ~7% larger and ~15% brighter than average"
+                description: "Full moon at \(distanceFormatted). It appears about 7% larger and 15% brighter than average."
             )
         }
     }
@@ -40,7 +40,7 @@ enum SpecialEvents {
                 date: blueMoon.date,
                 type: .blueMoon,
                 name: "Blue Moon",
-                description: "Second full moon of the month (\(blueMoon.folkName)) - a rare occurrence happening roughly every 2.7 years"
+                description: "Second full moon of the month (\(blueMoon.folkName)). This happens roughly every 2.7 years."
             )
         }
     }
@@ -52,7 +52,7 @@ enum SpecialEvents {
                 date: blackMoon,
                 type: .blackMoon,
                 name: "Black Moon",
-                description: "Second new moon of the month - an uncommon event ideal for deep sky observation and astrophotography"
+                description: "A second new moon in one calendar month offers a dark sky for astrophotography."
             )
         }
     }

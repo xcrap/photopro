@@ -8,9 +8,9 @@ enum VisibilityRating: String {
 
     var label: String {
         switch self {
-        case .excellent: return "Excellent visibility"
-        case .good: return "Good visibility"
-        case .poor: return "Low on horizon"
+        case .excellent: return "Radiant reaches at least 45°"
+        case .good: return "Radiant reaches at least 25°"
+        case .poor: return "Radiant stays low on the horizon"
         case .notVisible: return "Not visible from your location"
         }
     }

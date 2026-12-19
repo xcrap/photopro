@@ -1,27 +1,18 @@
-# PhotoPro — Monorepo
+# PhotoPro for iOS
 
-> **CLAUDE.md** is a symlink to this file.
+`CLAUDE.md` is a symlink to this file.
+
+PhotoPro is a native iPhone app for iOS 26+ using Swift 6 and SwiftUI. Read
+[`ios/AGENTS.md`](ios/AGENTS.md) for conventions and build instructions.
 
 ## Structure
 
-```
-photopro/
-├── web/             ← React 19 + Vite 7 + TypeScript 5.9 + Bun + Tailwind v4 + shadcn/ui
-├── ios/             ← Swift 6 + SwiftUI (iOS 26+) + Xcode 26+
-├── ALGORITHM.md     ← Canonical algorithm specification (shared between platforms)
-├── AGENTS.md        ← This file
-└── README.md
-```
+1. `ios/PhotoPro/PhotoPro/` contains the application.
+2. `ios/SunCalc/` contains the local SunCalc package and tests.
+3. `ALGORITHM.md` defines astronomy, terrain and scoring behavior.
 
-## Algorithm Sync Rule
+## Algorithm consistency
 
-**When `ALGORITHM.md` is updated, the corresponding implementation must be updated in both `web/` and `ios/`.** The algorithm file is the single source of truth — platform code must match it.
-
-- Web implementation: `web/src/lib/astronomy/` and `web/src/lib/weather/scoring.ts`
-- iOS implementation: `ios/PhotoPro/PhotoPro/Lib/Astronomy/` and `ios/PhotoPro/PhotoPro/Lib/Weather/WeatherScoring.swift`
-
-## Platform Details
-
-Each platform has its own `AGENTS.md` with stack-specific instructions:
-- `web/AGENTS.md` — commands, patterns, conventions for the web app
-- `ios/AGENTS.md` — commands, patterns, conventions for the iOS app
+Keep `ALGORITHM.md` and the Swift implementation in sync. For prediction changes
+check `Lib/Astronomy/`, `Lib/Terrain/`, `Lib/Weather/` and the local SunCalc
+package as appropriate. Verify calendar boundaries in the location's time zone.

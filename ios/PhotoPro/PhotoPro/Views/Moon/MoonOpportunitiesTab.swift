@@ -1,182 +1,121 @@
 import SwiftUI
 
 struct MoonOpportunitiesTab: View {
-    @Environment(LocationStore.self) private var locationStore
-    @Environment(WeatherStore.self) private var weatherStore
-    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(PlanningStore.self) private var plan
+    @Environment(LocationStore.self) private var location
+    @Environment(WeatherStore.self) private var weather
+    @Environment(OpportunityStore.self) private var opportunities
     @State private var goodWeatherOnly = false
-    /// 365-day scan, recomputed off the main thread only when the day or location changes.
-    @State private var events: [ProximityEvent] = []
-    @State private var isScanning = true
-
-    private var scanKey: String {
-        let timeZone = locationStore.timeZone
-        let day = Formatting.string(from: Date(), pattern: "yyyy-MM-dd", timeZone: timeZone)
-        return "\(locationStore.coordinateKey)|\(timeZone.identifier)|\(day)"
-    }
-
-    /// Weather for an opportunity = sunset profile at the Sun event time (ALGORITHM.md → "Opportunity ranking").
-    private func weatherScore(for event: ProximityEvent) -> ScoredConditions? {
-        weatherStore.getScoreForTime(event.sunTime, profile: .sunset, moonIllumination: event.moonIllumination)
-    }
 
     var body: some View {
-        let now = Date()
-        let upcoming = events.filter { $0.sunTime > now }
-        let filtered = goodWeatherOnly
-            ? upcoming.filter { (weatherScore(for: $0)?.score ?? 0) >= 70 }
-            : upcoming
-
-        VStack(spacing: Theme.spacingLG) {
-            // Header row
-            HStack {
-                Label("Opportunities", systemImage: "camera.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.proximityAccent)
-                Spacer()
-                Text("Good weather")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.mutedForeground)
-                Toggle("Good weather", isOn: $goodWeatherOnly)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .tint(.green)
-            }
-
-            if isScanning && events.isEmpty {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-            } else if filtered.isEmpty {
-                VStack(spacing: Theme.spacingSM) {
-                    Image(systemName: "camera")
-                        .font(.largeTitle)
-                        .foregroundStyle(Theme.mutedForeground.opacity(0.5))
-                    Text(goodWeatherOnly ? "No events with good weather" : "No proximity events found")
+        let query = OpportunityQuery(location: location, plan: plan)
+        if let events = opportunities.upcoming(for: query, from: plan.eventsStart(in: query.zone)) {
+            let scored = events.map { RankedOpportunity(event: $0, weather: weather) }
+            let covered = scored.count { $0.conditions != nil }
+            let filtered = goodWeatherOnly ? scored.filter { ($0.conditions?.score ?? 0) >= 70 } : scored
+            LazyVStack(alignment: .leading, spacing: Theme.spacingLG) {
+                VStack(alignment: .leading, spacing: Theme.spacingSM) {
+                    Toggle("Good weather only", isOn: $goodWeatherOnly)
+                        .tint(Theme.proximityAccent)
+                    Text("Forecasts for \(covered) of \(events.count) alignments in the next 365 days. Good weather starts at 70/100.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.mutedForeground)
-                    Text("Moon and sun rise/set events within 30 min and 30° will appear here")
-                        .font(.caption)
-                        .foregroundStyle(Theme.mutedForeground)
-                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if weather.isStale { Label("Saved forecast", systemImage: "clock") }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 40)
-            } else {
-                ForEach(filtered) { event in
-                    opportunityCard(event)
+                if filtered.isEmpty {
+                    if goodWeatherOnly && !events.isEmpty {
+                        Text(covered == 0 ? "No forecasts cover these dates yet." : "No available forecast scores 70 or higher.")
+                        Button("Show all alignments") { goodWeatherOnly = false }
+                    } else {
+                        Text("No alignments in the next 365 days for this location.")
+                    }
+                }
+                ForEach(filtered) { item in
+                    OpportunityCard(item: item)
                 }
             }
-        }
-        .task(id: scanKey) {
-            isScanning = true
-            let lat = locationStore.latitude
-            let lon = locationStore.longitude
-            let timeZone = locationStore.timeZone
-            events = await Task.detached(priority: .userInitiated) {
-                ProximityFinder.findProximityEvents(startDate: Date(), days: 365, lat: lat, lon: lon, timeZone: timeZone)
-            }.value
-            isScanning = false
+        } else {
+            ProgressView("Finding alignments")
         }
     }
+}
 
-    // MARK: - Card
+struct RankedOpportunity: Identifiable {
+    let event: ProximityEvent
+    let conditions: ScoredConditions?
+    var id: String { event.id }
 
-    @ViewBuilder
-    private func opportunityCard(_ event: ProximityEvent) -> some View {
-        let weather = weatherScore(for: event)
-        let combined = combinedScore(event: event, weather: weather?.score)
-        let timeZone = locationStore.timeZone
+    @MainActor
+    init(event: ProximityEvent, weather: WeatherStore) {
+        self.event = event
+        conditions = weather.getScoreForTime(event.sunTime, profile: .sunset, moonIllumination: event.moonIllumination)
+    }
+}
 
-        VStack(alignment: .leading, spacing: 12) {
-            // Row 1: Date + badges
-            HStack(alignment: .center) {
-                Text(Formatting.formatDate(event.date, timeZone: timeZone))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.foreground)
+struct OpportunityCard: View {
+    let item: RankedOpportunity
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-                Spacer()
-
-                // Combined score pill
-                Text("Combined \(combined)")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Theme.proximityAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.proximityAccent.opacity(0.1))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.proximityAccent.opacity(0.2), lineWidth: 1))
-
-                // Type label
-                Text(event.type.label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(qualityColor(event.quality))
+    var body: some View {
+        let event = item.event
+        let azimuth = PlannerRays.moonPosition(at: event.moonTime, lat: location.latitude, lon: location.longitude).azimuth
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingSM))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.spacingLG))
+        VStack(alignment: .leading, spacing: Theme.spacingMD) {
+            Text(Formatting.string(from: event.date, pattern: "EEE, MMM d, yyyy", timeZone: location.timeZone))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.proximityAccent)
+            Text(event.timingDescription)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+            layout {
+                timeBox(event.type.moonLabel, event.moonTime, Theme.moonAccent)
+                timeBox(event.type.sunLabel, event.sunTime, Theme.sunAccent)
             }
-
-            // Row 2: Two time boxes
-            HStack(spacing: 10) {
-                timeBox(label: event.type.moonLabel, time: event.moonTime)
-                timeBox(label: event.type.sunLabel, time: event.sunTime)
+            VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                Label("Moon \(Formatting.compassDirection(azimuth)) at \(Formatting.formatDegrees(azimuth)), \(Int(event.moonIllumination.rounded()))% lit", systemImage: "safari")
+                Label("\(event.quality.label) alignment, \(event.alignmentDescription)", systemImage: "scope")
             }
-
-            // Row 3: Stats
-            HStack(spacing: 0) {
-                Text(String(format: "%.1f° apart", event.azimuthDiff))
-                Text("  |  ").foregroundStyle(.white.opacity(0.1)).accessibilityHidden(true)
-                Text("\(Int(event.timeDiffMinutes.rounded())) min gap")
-                Text("  |  ").foregroundStyle(.white.opacity(0.1)).accessibilityHidden(true)
-                Text("\(Int(event.moonIllumination.rounded()))% lit")
+            .font(.subheadline)
+            .foregroundStyle(Theme.primary)
+            Divider()
+            VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                Text("Astronomy \(event.astronomyScore)/100")
+                if let conditions = item.conditions, let combined = event.combinedScore(weather: conditions.score) {
+                    layout {
+                        Text("Weather")
+                        WeatherBadge(conditions: conditions, showRating: true)
+                    }
+                    Text("Combined \(combined)/100").font(.headline)
+                } else {
+                    Text("Forecast pending").foregroundStyle(Theme.mutedForeground)
+                }
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Theme.foreground.opacity(0.7))
-
-            // Row 4: Context line
-            HStack(spacing: 0) {
-                Text(event.timingDescription)
-                    .foregroundStyle(Theme.mutedForeground)
-                Text("  ·  ").foregroundStyle(Theme.mutedForeground.opacity(0.3)).accessibilityHidden(true)
-                Text(event.quality.label)
-                    .foregroundStyle(qualityColor(event.quality))
+            .font(.subheadline)
+            NavigationLink(value: ShotMap(time: event.moonTime, body: .moon)) {
+                Label("Plan on map", systemImage: "map")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .font(.caption)
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.proximityAccent)
+            .foregroundStyle(Theme.background)
+            .accessibilityIdentifier("opportunityMap")
         }
         .surfaceCard(accent: Theme.proximityAccent)
     }
 
-    // MARK: - Time Box
-
-    @ViewBuilder
-    private func timeBox(label: String, time: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(Theme.mutedForeground)
-            Text(Formatting.formatTime(time, format: settingsStore.timeFormat, timeZone: locationStore.timeZone))
+    private func timeBox(_ title: String, _ date: Date, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spacingXS) {
+            Text(title).font(.subheadline).foregroundStyle(color)
+            Text(Formatting.formatTime(date, format: settings.timeFormat, timeZone: location.timeZone))
                 .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.foreground)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.white.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    // MARK: - Helpers
-
-    private func qualityColor(_ quality: ProximityQuality) -> Color {
-        switch quality {
-        case .excellent: return .green
-        case .good: return Theme.proximityAccent
-        case .fair: return Theme.mutedForeground
-        }
-    }
-
-    private func combinedScore(event: ProximityEvent, weather: Int?) -> Int {
-        let astro = event.astronomyScore
-        if let w = weather {
-            return Int((Double(astro) * 0.5 + Double(w) * 0.5).rounded())
-        }
-        return astro
+        .accessibilityElement(children: .combine)
     }
 }

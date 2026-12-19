@@ -76,14 +76,14 @@ enum Countdown {
     }
 
     private static func nearest(_ candidates: [Candidate], now: Date) -> CountdownEvent? {
-        let future = candidates
+        let next = candidates.lazy
             .compactMap { c -> (type: CountdownEventType, time: Date, label: String?)? in
                 guard let time = c.time, time > now else { return nil } // absent events skipped
                 return (c.type, time, c.label)
             }
-            .sorted { $0.time < $1.time }
+            .min { $0.time < $1.time }
 
-        guard let next = future.first else { return nil }
+        guard let next else { return nil }
         return CountdownEvent(
             type: next.type,
             label: next.label ?? next.type.label,
@@ -111,8 +111,9 @@ enum Countdown {
     /// plus ZHR ≥ 50 meteor showers peaking within 30 days (ALGORITHM.md → "Countdown").
     static func getNextEvent(now: Date, latitude: Double, longitude: Double, timeZone: TimeZone) -> CountdownEvent? {
         var candidates: [Candidate] = []
-        for dayOffset in 0...1 {
-            let day = AstroDateHelper.addDays(dayOffset, to: now, in: timeZone)
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        guard let today = calendar.dateInterval(of: .day, for: now) else { return nil }
+        for day in [today.start, today.end] {
             let sun = SunCalculator.getSunTimes(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
             let moon = MoonCalculator.getMoonRiseSet(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
             candidates.append(contentsOf: dayCandidates(sunTimes: sun, moonrise: moon.rise, moonset: moon.set))

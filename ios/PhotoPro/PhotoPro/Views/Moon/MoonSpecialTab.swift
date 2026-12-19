@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct MoonSpecialTab: View {
+    @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var locationStore
 
     var body: some View {
         let timeZone = locationStore.timeZone
-        let events = SpecialEvents.findSpecialEvents(startDate: Date(), months: 24, timeZone: timeZone)
+        let events = SpecialEvents.findSpecialEvents(startDate: plan.eventsStart(in: locationStore.timeZone), months: 24, timeZone: timeZone)
 
         if events.isEmpty {
             VStack(spacing: Theme.spacingSM) {
@@ -22,29 +23,18 @@ struct MoonSpecialTab: View {
             LazyVStack(spacing: Theme.spacingLG) {
                 ForEach(events) { event in
                     VStack(alignment: .leading, spacing: Theme.spacingMD) {
-                        // Header
-                        HStack {
-                            Image(systemName: iconFor(event.type))
-                                .foregroundStyle(colorFor(event.type))
-                            Text(event.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.foreground)
-                            Spacer()
-                            Text(Formatting.formatDaysUntil(event.date, timeZone: timeZone))
-                                .font(.caption.weight(.medium).monospacedDigit())
-                                .foregroundStyle(Theme.mutedForeground)
-                        }
-
-                        // Date
                         Text(Formatting.formatDate(event.date, timeZone: timeZone))
-                            .font(.caption)
-                            .foregroundStyle(Theme.mutedForeground)
-
-                        // Description
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.primary)
+                        Label(event.name, systemImage: iconFor(event.type))
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                         Text(event.description)
-                            .font(.caption)
-                            .foregroundStyle(Theme.foreground.opacity(0.7))
-                            .fixedSize(horizontal: false, vertical: true)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.mutedForeground)
+                        NavigationLink(value: ShotMap(time: event.date, body: .moon)) {
+                            Label("Plan on map", systemImage: "map").frame(minHeight: 44)
+                        }
                     }
                     .surfaceCard(accent: colorFor(event.type))
                 }

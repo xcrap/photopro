@@ -78,11 +78,21 @@ struct ProximityEvent: Identifiable, Sendable {
         return Int((azScore * 0.6 + timeScore * 0.4).rounded())
     }
 
-    /// Timing context line, e.g. "Moonrise 5min before Sunrise".
+    var alignmentDescription: String {
+        let angle = Formatting.formatDegrees(azimuthDiff)
+        return type.isCrossPair ? "\(angle) from opposite" : "\(angle) apart"
+    }
+
+    func combinedScore(weather: Int?) -> Int? {
+        guard let weather else { return nil }
+        return Int((Double(astronomyScore + weather) / 2).rounded())
+    }
+
     var timingDescription: String {
         let minutes = Int(timeDiffMinutes.rounded())
-        let moonFirst = moonTime < sunTime
-        let relation = moonFirst ? "before" : "after"
-        return "\(type.moonLabel) \(minutes)min \(relation) \(type.sunLabel)"
+        let sun = type.sunLabel.lowercased()
+        guard minutes > 0 else { return "\(type.moonLabel) within a minute of \(sun)" }
+        let relation = moonTime < sunTime ? "before" : "after"
+        return "\(type.moonLabel) \(minutes) min \(relation) \(sun)"
     }
 }

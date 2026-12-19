@@ -1,77 +1,115 @@
 import Foundation
-import CoreLocation
 import SunCalc
 
-/// One azimuth event for the map planner: a ray from the pin plus its panel row.
+/// A slider minute is elapsed time from the location's first instant of the day.
+/// This skips missing wall times and gives both occurrences of a repeated hour their own positions.
+struct PlannerDay: Equatable, Sendable {
+    let timeZone: TimeZone
+    let start: Date
+    let end: Date
+
+    init(containing date: Date, in timeZone: TimeZone) {
+        self.timeZone = timeZone
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        if let interval = calendar.dateInterval(of: .day, for: date) {
+            start = interval.start
+            end = interval.end
+        } else {
+            start = calendar.startOfDay(for: date)
+            end = calendar.startOfDay(for: AstroDateHelper.addDays(1, to: date, in: timeZone))
+        }
+    }
+
+    var lastMinute: Double { max(0, ceil(end.timeIntervalSince(start) / 60) - 1) }
+
+    func minute(at time: Date) -> Double {
+        min(lastMinute, max(0, floor(time.timeIntervalSince(start) / 60)))
+    }
+
+    func time(at minute: Double) -> Date {
+        start.addingTimeInterval(min(lastMinute, max(0, minute.rounded())) * 60)
+    }
+
+    /// Retain the exact instant for the selected event. On another day or at another
+    /// location, keep its local clock time where possible instead of its UTC offset.
+    func matching(_ time: Date, from originalZone: TimeZone) -> Date {
+        if timeZone == originalZone, time >= start, time < end { return time }
+        let source = AstroDateHelper.calendar(for: originalZone)
+        let clock = source.dateComponents([.hour, .minute, .second], from: time)
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        guard let match = calendar.nextDate(after: start.addingTimeInterval(-1), matching: clock,
+                                           matchingPolicy: .nextTime, repeatedTimePolicy: .first),
+              match < end else { return self.time(at: lastMinute) }
+        return max(start, match)
+    }
+}
+
+/// One direction from the map pin. Rise and set are fixed for the day.
+/// The moving ray represents the selected instant, which can also be live.
 struct PlannerEvent: Identifiable, Sendable {
     enum Kind: String, Sendable {
         case sunrise, sunset, moonrise, moonset, sunNow, sunBelow, moonNow, moonBelow
     }
 
-    var kind: Kind
-    var label: String
-    var time: Date?
+    let kind: Kind
+    let label: String
+    let time: Date
     /// Degrees from north, clockwise.
-    var azimuth: Double
+    let azimuth: Double
     var altitude: Double?
 
     var id: String { kind.rawValue }
-    var isMoon: Bool { [.moonrise, .moonset, .moonNow, .moonBelow].contains(kind) }
-    /// Drawn dashed: a body that is below the horizon now.
     var isDashed: Bool { kind == .sunBelow || kind == .moonBelow }
-    var isNow: Bool { [.sunNow, .sunBelow, .moonNow, .moonBelow].contains(kind) }
 }
 
-/// Azimuth events for the map planner: the day's sunrise/sunset and moonrise/moonset, and the
-/// Sun and Moon now (today only).
 enum PlannerRays {
-    private static func azimuthFromNorth(_ radiansFromSouth: Double) -> Double {
-        ((radiansFromSouth * 180 / .pi) + 180).truncatingRemainder(dividingBy: 360)
-    }
-
     static func sunAzimuth(at date: Date, lat: Double, lon: Double) -> Double {
         SunCalculator.getSunPosition(date: date, lat: lat, lon: lon).azimuth
     }
 
     static func moonPosition(at date: Date, lat: Double, lon: Double) -> (azimuth: Double, altitude: Double) {
         let pos = SunCalc.getMoonPosition(timeAndDate: date, latitude: lat, longitude: lon)
-        return (azimuthFromNorth(pos.azimuth), pos.altitude * 180 / .pi)
+        let azimuth = (pos.azimuth * 180 / .pi + 180).truncatingRemainder(dividingBy: 360)
+        return (azimuth, pos.altitude * 180 / .pi)
     }
 
-    static func events(day: Date, now: Date, lat: Double, lon: Double, timeZone: TimeZone) -> [PlannerEvent] {
+    static func events(_ body: SkyPath.Body, day: PlannerDay, lat: Double, lon: Double) -> [PlannerEvent] {
         var events: [PlannerEvent] = []
-
-        let sun = SunCalculator.getSunTimes(date: day, lat: lat, lon: lon, timeZone: timeZone)
-        if let rise = sun.sunrise {
-            events.append(PlannerEvent(kind: .sunrise, label: "Sunrise", time: rise, azimuth: sunAzimuth(at: rise, lat: lat, lon: lon)))
+        switch body {
+        case .sun:
+            let sun = SunCalculator.getSunTimes(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
+            if let rise = sun.sunrise {
+                events.append(PlannerEvent(kind: .sunrise, label: "Sunrise", time: rise, azimuth: sunAzimuth(at: rise, lat: lat, lon: lon)))
+            }
+            if let set = sun.sunset {
+                events.append(PlannerEvent(kind: .sunset, label: "Sunset", time: set, azimuth: sunAzimuth(at: set, lat: lat, lon: lon)))
+            }
+        case .moon:
+            let moon = MoonCalculator.getMoonRiseSet(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
+            if let rise = moon.rise {
+                events.append(PlannerEvent(kind: .moonrise, label: "Moonrise", time: rise, azimuth: moonPosition(at: rise, lat: lat, lon: lon).azimuth))
+            }
+            if let set = moon.set {
+                events.append(PlannerEvent(kind: .moonset, label: "Moonset", time: set, azimuth: moonPosition(at: set, lat: lat, lon: lon).azimuth))
+            }
         }
-        if let set = sun.sunset {
-            events.append(PlannerEvent(kind: .sunset, label: "Sunset", time: set, azimuth: sunAzimuth(at: set, lat: lat, lon: lon)))
-        }
-
-        let moon = MoonCalculator.getMoonRiseSet(date: day, lat: lat, lon: lon, timeZone: timeZone)
-        if let rise = moon.rise {
-            events.append(PlannerEvent(kind: .moonrise, label: "Moonrise", time: rise, azimuth: moonPosition(at: rise, lat: lat, lon: lon).azimuth))
-        }
-        if let set = moon.set {
-            events.append(PlannerEvent(kind: .moonset, label: "Moonset", time: set, azimuth: moonPosition(at: set, lat: lat, lon: lon).azimuth))
-        }
-
-        if AstroDateHelper.isSameDay(day, now, in: timeZone) {
-            let sunNow = SunCalculator.getSunPosition(date: now, lat: lat, lon: lon)
-            events.append(PlannerEvent(
-                kind: sunNow.altitude > -0.833 ? .sunNow : .sunBelow,
-                label: sunNow.altitude > -0.833 ? "Sun now" : "Sun now (below horizon)",
-                time: now, azimuth: sunNow.azimuth, altitude: sunNow.altitude
-            ))
-            let moonNow = moonPosition(at: now, lat: lat, lon: lon)
-            events.append(PlannerEvent(
-                kind: moonNow.altitude > SkyPath.horizon(.moon) ? .moonNow : .moonBelow,
-                label: moonNow.altitude > SkyPath.horizon(.moon) ? "Moon now" : "Moon now (below horizon)",
-                time: now, azimuth: moonNow.azimuth, altitude: moonNow.altitude
-            ))
-        }
-
         return events
+    }
+
+    static func position(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double) -> PlannerEvent {
+        let sky = SkyPath.position(body, at: time, lat: lat, lon: lon)
+        let kind: PlannerEvent.Kind = switch body {
+        case .sun: sky.up ? .sunNow : .sunBelow
+        case .moon: sky.up ? .moonNow : .moonBelow
+        }
+        return PlannerEvent(kind: kind, label: body == .sun ? "Sun" : "Moon", time: time,
+                            azimuth: sky.point.azimuth, altitude: sky.point.altitude + SkyPath.horizon(body))
+    }
+
+    /// Signed clearance of the upper limb, using the same apparent altitude as first and last light.
+    static func clearance(_ body: SkyPath.Body, at time: Date, profile: HorizonProfile) -> Double {
+        let target: TerrainHorizon.Body = body == .sun ? .sun : .moon
+        let position = TerrainHorizon.apparentPosition(target, at: time, latitude: profile.latitude, longitude: profile.longitude)
+        return position.altitude + target.semiDiameter - profile.skyline(atAzimuth: position.azimuth)
     }
 }

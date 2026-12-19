@@ -32,19 +32,19 @@ if let sunset = sunCalc.sunset {
 }
 
 let sunPos = SunCalc.getSunPosition(timeAndDate: date, latitude: 51.5, longitude: -0.1)
-let sunriseAzimuth = sunPos.azimuth * 180 / Constants.PI()
-debugPrint("sunriseAzimuth: \(sunriseAzimuth)")
+let bearing = (sunPos.azimuth * 180 / Double.pi + 180).truncatingRemainder(dividingBy: 360)
+debugPrint("bearing: \(bearing)")
 ```
 
 # Reference
 
 ## Sunlight times
 
-```javascript
-SunCalc.getTimes(/*Date*/ date, /*Number*/ latitude, /*Number*/ longitude, /*Number (default=0)*/ height)
+```swift
+SunCalc.getTimes(date: localNoon, latitude: latitude, longitude: longitude)
 ```
 
-Returns an object with the following properties (each is a `Date` object):
+Each crossing is optional. For example, sunrise can be absent at high latitudes.
 
 | Property        | Description                                                              |
 | --------------- | ------------------------------------------------------------------------ |
@@ -63,19 +63,12 @@ Returns an object with the following properties (each is a `Date` object):
 | `nauticalDawn`  | nautical dawn (morning nautical twilight starts)                         |
 | `dawn`          | dawn (morning nautical twilight ends, morning civil twilight starts)     |
 
-```javascript
-SunCalc.addTime(/*Number*/ angleInDegrees, /*String*/ morningName, /*String*/ eveningName)
-```
-
-Adds a custom time when the sun reaches the given angle to results returned by `SunCalc.getTimes`.
-
-`SunCalc.times` property contains all currently defined times.
-
+The additional crossings at −4° are named `blueHourEnd` in the morning and `blueHour` in the evening.
 
 ## Sun position
 
-```javascript
-SunCalc.getPosition(/*Date*/ timeAndDate, /*Number*/ latitude, /*Number*/ longitude)
+```swift
+SunCalc.getSunPosition(timeAndDate: date, latitude: latitude, longitude: longitude)
 ```
 
 Returns an object with the following properties:
@@ -83,13 +76,13 @@ Returns an object with the following properties:
  * `altitude`: sun altitude above the horizon in radians,
  e.g. `0` at the horizon and `PI/2` at the zenith (straight over your head)
  * `azimuth`: sun azimuth in radians (direction along the horizon, measured from south to west),
- e.g. `0` is south and `Math.PI * 3/4` is northwest
+ e.g. `0` is south and `Double.pi * 3/4` is northwest
 
 
 ## Moon position
 
-```javascript
-SunCalc.getMoonPosition(/*Date*/ timeAndDate, /*Number*/ latitude, /*Number*/ longitude)
+```swift
+SunCalc.getMoonPosition(timeAndDate: date, latitude: latitude, longitude: longitude)
 ```
 
 Returns an object with the following properties:
@@ -102,8 +95,8 @@ Returns an object with the following properties:
 
 ## Moon illumination
 
-```javascript
-SunCalc.getMoonIllumination(/*Date*/ timeAndDate)
+```swift
+SunCalc.getMoonIllumination(timeAndDate: date)
 ```
 
 Returns an object with the following properties:
@@ -131,20 +124,19 @@ The zenith angle can be used do draw the moon shape from the observers perspecti
 
 ## Moon rise and set times
 
-```js
-SunCalc.getMoonTimes(/*Date*/ date, /*Number*/ latitude, /*Number*/ longitude[, inUTC])
+```swift
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = locationTimeZone
+if let day = calendar.dateInterval(of: .day, for: selectedDate) {
+    let times = SunCalc.getMoonTimes(
+        date: day.start, latitude: latitude, longitude: longitude, until: day.end
+    )
+}
 ```
 
-Returns an object with the following properties:
+The scan includes the start and excludes the end. Passing the next local midnight handles both short and long daylight saving days. Omitting `until` scans 24 elapsed hours from the supplied instant.
 
- * `rise`: moonrise time as `Date`
- * `set`: moonset time as `Date`
- * `alwaysUp`: `true` if the moon never rises/sets and is always _above_ the horizon during the day
- * `alwaysDown`: `true` if the moon is always _below_ the horizon
-
-By default, it will search for moon rise and set during local user's day (frou 0 to 24 hours).
-If `inUTC` is set to true, it will instead search the specified date from 0 to 24 UTC hours.
-
+The optional dates `rise` and `set` give the first crossing of each kind. If neither crossing occurs, `alwaysUp` and `alwaysDown` distinguish continuous visibility from continuous absence.
 
 # License
 

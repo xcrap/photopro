@@ -28,7 +28,7 @@ enum Theme {
     static let destructive = Color(red: 0.937, green: 0.267, blue: 0.267)  // #ef4444
     static let border = Color(red: 0.122, green: 0.161, blue: 0.216)       // #1f2937
 
-    // MARK: - Score Colors (matching web app: emerald, sky, amber, zinc)
+    // MARK: - Score colors
     static let scoreExcellent = Color(red: 0.42, green: 0.87, blue: 0.60)  // emerald-400
     static let scoreGood = Color(red: 0.49, green: 0.73, blue: 0.95)       // sky-400
     static let scoreFair = Color(red: 0.98, green: 0.82, blue: 0.40)       // amber-300
@@ -90,8 +90,8 @@ struct SurfaceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, Theme.spacingXL)
-            .padding(.vertical, Theme.spacingXL)
+            .padding(.horizontal, Theme.spacingLG)
+            .padding(.vertical, Theme.spacingLG)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surfaceBackground(accent: accent))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusXL))

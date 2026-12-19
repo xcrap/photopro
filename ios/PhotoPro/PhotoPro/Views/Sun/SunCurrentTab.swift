@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct SunCurrentTab: View {
-    @Binding var selectedDate: Date
+    private var selectedDate: Date { plan.date(in: locationStore.timeZone) }
+    @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var locationStore
     @Environment(SettingsStore.self) private var settingsStore
 
@@ -15,8 +16,6 @@ struct SunCurrentTab: View {
         let times = sunTimes
 
         VStack(spacing: Theme.spacingXL) {
-            DateNavigator(selectedDate: $selectedDate)
-
             // Day Times
             VStack(alignment: .leading, spacing: 0) {
                 Label("Day Times", systemImage: "sun.max.fill")

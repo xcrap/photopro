@@ -96,94 +96,58 @@ public class SunCalc {
 		return MoonIllumination(fraction: fraction, phase: phase, angle: angle)
 	}
 
-	// swiftlint:disable cyclomatic_complexity
-	// swiftlint:disable:next function_body_length
-    public class func getMoonTimes(date: Date, latitude: Double, longitude: Double) -> MoonTimes {
-        let hc: Double = 0.133 * Constants.RAD()
-        var h0: Double = SunCalc.getMoonPosition(
-			timeAndDate: date,
-			latitude: latitude,
-			longitude: longitude).altitude - hc
-        var h1: Double = 0
-		var h2: Double = 0
-		var rise: Double = 0
-		var set: Double = 0
-		var a: Double = 0
-		var b: Double = 0
-		var xe: Double = 0
-		var ye: Double = 0
-		var d: Double = 0
-		var roots: Double = 0
-		var x1: Double = 0
-		var x2: Double = 0
-		var dx: Double = 0
+    /// Scan [date, end). Supply the next local midnight for a civil day of any length.
+    /// Omitting end preserves the original 24 hour window.
+    public class func getMoonTimes(
+        date: Date, latitude: Double, longitude: Double, until end: Date? = nil
+    ) -> MoonTimes {
+        let limit = end ?? date.addingTimeInterval(DAY_SECONDS)
+        let correction = 0.133 * Constants.RAD()
+        func height(at time: Date) -> Double {
+            getMoonPosition(timeAndDate: time, latitude: latitude, longitude: longitude).altitude - correction
+        }
 
-        // go in 2-hour chunks, each time seeing if a 3-point quadratic curve crosses zero (which means rise or set)
-        for i in stride(from: 1, through: 24, by: 2) {
-			let date1 = DateUtils.getHoursLater(date: date, hours: Double(i))!
-            h1 = SunCalc.getMoonPosition(timeAndDate: date1, latitude: latitude, longitude: longitude).altitude - hc
-			let date2 = DateUtils.getHoursLater(date: date, hours: Double(i + 1))!
-            h2 = SunCalc.getMoonPosition(timeAndDate: date2, latitude: latitude, longitude: longitude).altitude - hc
-            a = (h0 + h2) / 2 - h1
-            b = (h2 - h0) / 2
-            xe = -b / (2 * a)
-            ye = (a * xe + b) * xe + h1
-            d = b * b - 4 * a * h1
-            roots = 0
+        var rise: Date?
+        var set: Date?
+        var start = date
+        var h0 = height(at: date)
+        let startsAbove = h0 > 0
 
-            if d >= 0 {
-                dx = sqrt(d) / (abs(a) * 2)
-                x1 = xe - dx
-                x2 = xe + dx
-                if abs(x1) <= 1 {
-                    roots += 1
-                }
-                if abs(x2) <= 1 {
-                    roots += 1
-                }
-                if x1 < -1 {
-                    x1 = x2
-                }
+        // Fit SunCalc's quadratic on [-1, 1]. Shorten the final two-hour
+        // interval to end exactly at the day boundary, including fractional offsets.
+        while start < limit && (rise == nil || set == nil) {
+            let stop = min(start.addingTimeInterval(7200), limit)
+            let half = stop.timeIntervalSince(start) / 2
+            let h1 = height(at: start.addingTimeInterval(half))
+            let h2 = height(at: stop)
+            let a = (h0 + h2) / 2 - h1
+            let b = (h2 - h0) / 2
+
+            func record(_ root: Double) {
+                guard root >= -1, root <= 1 else { return }
+                let time = start.addingTimeInterval((1 + root) * half)
+                guard time < limit else { return }
+                let slope = 2 * a * root + b
+                if slope > 0, rise == nil { rise = time }
+                if slope < 0, set == nil { set = time }
             }
 
-            if roots == 1 {
-                if h0 < 0 {
-                    rise = Double(i) + x1
-                } else {
-                    set = Double(i) + x1
-                }
-            } else if roots == 2 {
-                rise = Double(i) + (ye < 0 ? x2 : x1)
-                set = Double(i) + (ye < 0 ? x1 : x2)
+            let discriminant = b * b - 4 * a * h1
+            if abs(a) < 1e-14 {
+                if b != 0 { record(-h1 / b) }
+            } else if discriminant > 0 {
+                let center = -b / (2 * a)
+                let offset = sqrt(discriminant) / (2 * abs(a))
+                record(center - offset)
+                record(center + offset)
             }
-
-            if (rise != 0) && (set != 0) {
-                break
-            }
+            start = stop
             h0 = h2
         }
 
-		var alwaysUp = false
-		var alwaysDown = false
-		var riseDate: Date?
-		var setDate: Date?
-        if rise != 0 {
-			riseDate = DateUtils.getHoursLater(date: date, hours: rise)
-        }
-        if set != 0 {
-			setDate = DateUtils.getHoursLater(date: date, hours: set)
-        }
-        if (rise == 0) && (set == 0) {
-			if ye > 0 {
-				alwaysUp = true
-			} else {
-				alwaysDown = true
-			}
-        }
-
-        return MoonTimes(rise: riseDate, set: setDate, alwaysUp: alwaysUp, alwaysDown: alwaysDown)
+        let noCrossing = date < limit && rise == nil && set == nil
+        return MoonTimes(rise: rise, set: set, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
     }
-	// swiftlint:enable cyclomatic_complexity
 
 	init(date: Date, latitude: Double, longitude: Double) {
 		let lw: Double = Constants.RAD() * -longitude
@@ -205,7 +169,7 @@ public class SunCalc {
 		// sun times configuration (angle, morning name, evening name)
 		// unrolled the loop working on this data:
 		// var times = [
-		//             [-0.83, 'sunrise',       'sunset'      ],
+		//             [-0.833, 'sunrise',       'sunset'      ],
 		//             [ -0.3, 'sunriseEnd',    'sunsetStart' ],
 		//             [   -6, 'dawn',          'dusk'        ],
 		//             [  -12, 'nauticalDawn',  'nauticalDusk'],
@@ -213,7 +177,7 @@ public class SunCalc {
 		//             [    6, 'goldenHourEnd', 'goldenHour'  ]
 		//             ];
 
-		var h: Double = -0.83
+		var h: Double = -0.833
         var Jset: Double = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
 		var Jrise: Double = Jnoon - (Jset - Jnoon)
 

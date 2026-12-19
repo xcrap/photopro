@@ -27,7 +27,7 @@ struct MoonPhaseIcon: View {
             if normalizedPhase >= 0.01 && normalizedPhase <= 0.99 {
                 let litPath = buildLitPath(cx: cx, cy: cy, r: r, normalizedPhase: normalizedPhase)
 
-                // Gradient for lit side - matches the web app's radial gradient
+                // Radial shading on the lit side
                 let gradient = Gradient(colors: [
                     Color(red: 0.867, green: 0.847, blue: 0.808), // #ddd8ce
                     Color(red: 0.722, green: 0.702, blue: 0.651), // #b8b3a6
@@ -56,9 +56,7 @@ struct MoonPhaseIcon: View {
         .frame(width: size, height: size)
     }
 
-    /// Build the illuminated area path, matching the web app's SVG arc approach exactly.
-    ///
-    /// The web app uses:
+    /// Build the illuminated area from the limb and terminator.
     /// - Waxing (phase 0→0.5): Right semicircle arc + terminator ellipse arc back
     /// - Waning (phase 0.5→1): Left semicircle arc + terminator ellipse arc back
     ///
@@ -66,7 +64,7 @@ struct MoonPhaseIcon: View {
     /// When illumination < 0.5, the terminator bows inward (concave crescent)
     /// When illumination > 0.5, the terminator bows outward (gibbous)
     private func buildLitPath(cx: CGFloat, cy: CGFloat, r: CGFloat, normalizedPhase: Double) -> Path {
-        let illumination = normalizedPhase <= 0.5 ? normalizedPhase * 2 : (1 - normalizedPhase) * 2
+        let illumination = (1 - cos(2 * Double.pi * normalizedPhase)) / 2
         let isWaxing = normalizedPhase <= 0.5
         let terminatorRx = max(abs(r * CGFloat(1 - 2 * illumination)), 0.01)
 

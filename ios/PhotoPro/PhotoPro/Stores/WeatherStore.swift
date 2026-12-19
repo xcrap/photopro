@@ -1,58 +1,59 @@
 import Foundation
 import Observation
 
-private let cacheTTL: TimeInterval = 3 * 60 * 60 // 3 hours
+private let cacheTTL: TimeInterval = 3 * 60 * 60
 private let maxCachedLocations = 10
 private let cacheStorageKey = "photopro-weather-cache-v2"
-private let legacyCacheStorageKeys = ["photopro-weather-cache-v1"]
 
-/// Weather forecast for the **current** location (ALGORITHM.md → "Weather Data Source").
-///
-/// - Cache key = the requested coordinates rounded to 3 decimals; at most 10 locations kept.
-/// - Responses for a location that is no longer current are cached but not shown.
+/// Only the active location can publish scores. Manual refresh and automatic checks share
+/// a request, so changing locations cannot leave a previous request in charge of loading state.
 @MainActor
 @Observable
 final class WeatherStore {
+    typealias Loader = @Sendable (Double, Double) async throws -> WeatherForecast
+    private let defaults: UserDefaults
+    private let load: Loader
+
     private(set) var forecast: WeatherForecast?
     private(set) var dailyScores: [DailyPhotoScore] = []
     private(set) var isLoading = false
     private(set) var error: String?
     private(set) var lastUpdated: Date?
+    private(set) var isStale = false
 
-    /// Cache key of the location whose forecast this store represents.
     @ObservationIgnored private var currentKey: String?
-    /// Cache key of the request in flight, if any.
-    @ObservationIgnored private var inFlightKey: String?
+    @ObservationIgnored private var resolvedZone: TimeZone?
+    @ObservationIgnored private var request: Task<WeatherForecast, Error>?
+    @ObservationIgnored private var scoredHour: Date?
+    @ObservationIgnored private var scoredZone: TimeZone?
 
-    /// Loads the cached forecast (any age) for the starting location only.
-    init(latitude: Double? = nil, longitude: Double? = nil) {
-        for key in legacyCacheStorageKeys {
-            UserDefaults.standard.removeObject(forKey: key)
+    init(
+        latitude: Double? = nil, longitude: Double? = nil, timeZone: TimeZone? = nil,
+        defaults: UserDefaults = .standard, load: @escaping Loader = {
+            try await WeatherService.fetchForecast(latitude: $0, longitude: $1)
         }
+    ) {
+        self.defaults = defaults
+        self.load = load
+        defaults.removeObject(forKey: "photopro-weather-cache-v1")
         if let latitude, let longitude {
-            let key = LocationKey.make(latitude: latitude, longitude: longitude)
-            currentKey = key
-            if let cached = Self.readCache()[key] {
-                apply(cached)
-            }
+            prepare(latitude: latitude, longitude: longitude, timeZone: timeZone)
         }
     }
 
     // MARK: - Cache
 
-    private static func readCache() -> [String: WeatherForecast] {
-        guard let data = UserDefaults.standard.data(forKey: cacheStorageKey),
+    private func readCache() -> [String: WeatherForecast] {
+        guard let data = defaults.data(forKey: cacheStorageKey),
               let cache = try? JSONDecoder().decode([String: WeatherForecast].self, from: data) else {
             return [:]
         }
         return cache
     }
 
-    private static func writeCache(_ forecast: WeatherForecast) {
+    private func writeCache(_ forecast: WeatherForecast) {
         var cache = readCache()
         cache[forecast.cacheKey] = forecast
-
-        // Keep the 10 most recently fetched locations.
         if cache.count > maxCachedLocations {
             let keep = cache
                 .sorted { $0.value.fetchedAt > $1.value.fetchedAt }
@@ -61,86 +62,96 @@ final class WeatherStore {
         }
 
         if let data = try? JSONEncoder().encode(cache) {
-            UserDefaults.standard.set(data, forKey: cacheStorageKey)
+            defaults.set(data, forKey: cacheStorageKey)
         }
     }
 
-    private func apply(_ forecast: WeatherForecast) {
-        self.forecast = forecast
-        dailyScores = WeatherScoring.buildDailyPhotoScores(forecast)
-        lastUpdated = Date(timeIntervalSince1970: forecast.fetchedAt)
-    }
-
-    private func clearForecast() {
-        forecast = nil
-        dailyScores = []
-        lastUpdated = nil
-    }
-
-    /// Switch to a location: show its cached forecast (any age) or nothing — never another location's.
-    private func switchLocation(to key: String) {
-        guard key != currentKey else { return }
-        currentKey = key
-        error = nil
-        if let cached = Self.readCache()[key] {
-            apply(cached)
+    /// Synchronously switch locations and remove elapsed hours before any network wait.
+    /// The resolved coordinate zone has priority over the weather model's zone.
+    func prepare(latitude: Double, longitude: Double, timeZone: TimeZone?, now: Date = Date()) {
+        let key = LocationKey.make(latitude: latitude, longitude: longitude)
+        resolvedZone = timeZone
+        if currentKey != key {
+            request?.cancel()
+            request = nil
+            isLoading = false
+            currentKey = key
+            error = nil
+            apply(readCache()[key], now: now)
         } else {
-            clearForecast()
+            rescore(now: now)
         }
+    }
+
+    private func apply(_ value: WeatherForecast?, now: Date) {
+        forecast = value
+        lastUpdated = value.map { Date(timeIntervalSince1970: $0.fetchedAt) }
+        scoredHour = nil
+        if value == nil { dailyScores = [] }
+        rescore(now: now)
+    }
+
+    private func rescore(now: Date) {
+        guard let forecast, let lastUpdated else {
+            isStale = false
+            return
+        }
+        let age = now.timeIntervalSince(lastUpdated)
+        isStale = age < 0 || age >= cacheTTL
+        let zone = resolvedZone ?? forecast.timeZone
+        let hour = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
+        guard hour != scoredHour || zone != scoredZone else { return }
+        scoredHour = hour
+        scoredZone = zone
+        dailyScores = WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: zone)
+    }
+
+    /// Wake on the next local hour or cache expiry. A failed fetch retries within 30 minutes.
+    func nextCheck(after now: Date, timeZone: TimeZone) -> TimeInterval {
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        let untilHour = calendar.dateInterval(of: .hour, for: now)?.end.timeIntervalSince(now) ?? 3600
+        let remaining = (lastUpdated?.addingTimeInterval(cacheTTL).timeIntervalSince(now) ?? 0)
+        let delay = remaining > 0 && !isStale ? remaining : 30 * 60
+        return max(1, min(untilHour, delay))
     }
 
     // MARK: - Fetch
 
-    /// Fetch the forecast for the current location. Uses the cache when it is younger than 3 h
-    /// unless `force` is set. Call whenever the location changes.
-    func fetchForecast(latitude: Double, longitude: Double, force: Bool = false) async {
-        let key = LocationKey.make(latitude: latitude, longitude: longitude)
-        switchLocation(to: key)
-
-        if !force, let forecast, forecast.cacheKey == key,
-           Date().timeIntervalSince1970 - forecast.fetchedAt <= cacheTTL {
-            error = nil
-            // Re-score so candidate hours that have passed drop out.
-            dailyScores = WeatherScoring.buildDailyPhotoScores(forecast)
+    func fetchForecast(
+        latitude: Double, longitude: Double, force: Bool = false, timeZone: TimeZone? = nil
+    ) async {
+        guard !Task.isCancelled else { return }
+        prepare(latitude: latitude, longitude: longitude, timeZone: timeZone)
+        guard force || forecast == nil || isStale else { return }
+        if let request {
+            _ = await request.result
             return
         }
 
-        // Don't start a duplicate request for the same location.
-        if inFlightKey == key && !force { return }
-
-        inFlightKey = key
+        let pending = Task { [load] in try await load(latitude, longitude) }
+        request = pending
         isLoading = true
-        defer {
-            if inFlightKey == key {
-                inFlightKey = nil
-                isLoading = false
-            }
-        }
+        error = nil
 
-        do {
-            let result = try await WeatherService.fetchForecast(latitude: latitude, longitude: longitude)
-            Self.writeCache(result)
+        let result = await pending.result
+        // Identity also protects a rapid A → B → A switch.
+        guard request == pending else { return }
+        request = nil
+        isLoading = false
 
-            // Ignore responses for a location that is no longer current.
-            guard key == currentKey else { return }
-            apply(result)
-            error = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            guard key == currentKey else { return }
-            if let forecast, forecast.cacheKey == key {
-                self.error = "Live weather unavailable. Showing older cached forecast."
-            } else {
-                self.error = error.localizedDescription
-            }
+        switch result {
+        case .success(let value):
+            apply(value, now: Date())
+            writeCache(value)
+        case .failure(let failure):
+            rescore(now: Date())
+            guard !(failure is CancellationError) else { return }
+            error = forecast == nil ? failure.localizedDescription : "Live weather unavailable. Showing cached forecast."
         }
     }
 
     // MARK: - Score Helpers
 
-    /// Weather score at `time`. For the night profile the moon illumination is computed for the
-    /// matched hour when not passed.
     func getScoreForTime(_ time: Date, profile: WeatherProfile, moonIllumination: Double? = nil) -> ScoredConditions? {
         guard let forecast else { return nil }
         return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile, moonIllumination: moonIllumination)
@@ -149,7 +160,7 @@ final class WeatherStore {
     func getTopDays(count: Int) -> [DailyPhotoScore] {
         Array(
             dailyScores
-                .filter { $0.score >= 70 }
+                .filter { WeatherScoring.isGoodWeather($0.score) }
                 .sorted { $0.score > $1.score }
                 .prefix(count)
         )

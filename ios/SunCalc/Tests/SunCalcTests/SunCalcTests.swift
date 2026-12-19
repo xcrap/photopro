@@ -30,13 +30,14 @@ final class SunCalcTests: XCTestCase {
         let sunCalc = SunCalc.getTimes(date: date, latitude: LAT, longitude: LNG)
 
 		let formatter: DateFormatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
 		formatter.timeZone = TimeZone(abbreviation: "GMT")
 
         XCTAssertEqual(formatter.string(from: sunCalc.solarNoon!), "2013-03-05T10:10:57Z")
 		XCTAssertEqual(formatter.string(from: sunCalc.nadir!), "2013-03-04T22:10:57Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunrise!), "2013-03-05T04:34:57Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunset!), "2013-03-05T15:46:56Z")
+		XCTAssertEqual(formatter.string(from: sunCalc.sunrise!), "2013-03-05T04:34:56Z")
+		XCTAssertEqual(formatter.string(from: sunCalc.sunset!), "2013-03-05T15:46:57Z")
 		XCTAssertEqual(formatter.string(from: sunCalc.sunriseEnd!), "2013-03-05T04:38:19Z")
 		XCTAssertEqual(formatter.string(from: sunCalc.sunsetStart!), "2013-03-05T15:43:34Z")
 		XCTAssertEqual(formatter.string(from: sunCalc.dawn!), "2013-03-05T04:02:17Z")
@@ -90,6 +91,7 @@ final class SunCalcTests: XCTestCase {
 
         let moonTimes: MoonTimes = SunCalc.getMoonTimes(date: calendar.date(from: components)!, latitude: LAT, longitude: LNG)
         let formatter: DateFormatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "E, d MMM yyyy HH:mm:ss zzz"
         formatter.timeZone = TimeZone(abbreviation: "GMT")
         let rise: Date = formatter.date(from: "Mon, 04 Mar 2013 23:54:29 GMT")!

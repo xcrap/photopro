@@ -10,14 +10,43 @@
 		E378BE352F4BAEE10059C49A /* SunCalc in Frameworks */ = {isa = PBXBuildFile; productRef = E378BE342F4BAEE10059C49A /* SunCalc */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		9E52D7063B534C22A59FB270 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E378BD932F4BAE2D0059C49A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E378BD9A2F4BAE2D0059C49A;
+			remoteInfo = PhotoPro;
+		};
+		DD07BCCEEDFC4010B407D320 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E378BD932F4BAE2D0059C49A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E378BD9A2F4BAE2D0059C49A;
+			remoteInfo = PhotoPro;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		E378BD9B2F4BAE2D0059C49A /* PhotoPro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoPro.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		346B89701E1B4603ADBBA198 /* PhotoProTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoProTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoProUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		E378BD9D2F4BAE2D0059C49A /* PhotoPro */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PhotoPro;
+			sourceTree = "<group>";
+		};
+		58EE27940AE94092B6BF4143 /* PhotoProTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PhotoProTests;
+			sourceTree = "<group>";
+		};
+		F8F60AC2A6634C89A06A3D0C /* PhotoProUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PhotoProUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -31,6 +60,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		ADDA3787ECD541DFBC60E97D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1CA02FCDA52146289C86AB37 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -38,6 +81,8 @@
 			isa = PBXGroup;
 			children = (
 				E378BD9D2F4BAE2D0059C49A /* PhotoPro */,
+				58EE27940AE94092B6BF4143 /* PhotoProTests */,
+				F8F60AC2A6634C89A06A3D0C /* PhotoProUITests */,
 				E378BD9C2F4BAE2D0059C49A /* Products */,
 			);
 			sourceTree = "<group>";
@@ -46,6 +91,8 @@
 			isa = PBXGroup;
 			children = (
 				E378BD9B2F4BAE2D0059C49A /* PhotoPro.app */,
+				25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */,
+				346B89701E1B4603ADBBA198 /* PhotoProTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -76,6 +123,48 @@
 			productReference = E378BD9B2F4BAE2D0059C49A /* PhotoPro.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B6FBA6E405AC45A7820E1D0B /* PhotoProTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 012A3DF4D89744A69CF4D60F /* Build configuration list for PBXNativeTarget "PhotoProTests" */;
+			buildPhases = (
+				CA0979B2723B40D6970643CD /* Sources */,
+				ADDA3787ECD541DFBC60E97D /* Frameworks */,
+				46479F0BACBC4805AE537614 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A892A1E8625A4D3EBED91462 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				58EE27940AE94092B6BF4143 /* PhotoProTests */,
+			);
+			name = PhotoProTests;
+			productName = PhotoProTests;
+			productReference = 346B89701E1B4603ADBBA198 /* PhotoProTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		636BFE7387F04CCB8591BC5B /* PhotoProUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 32E6AC5093EE47C696C3F390 /* Build configuration list for PBXNativeTarget "PhotoProUITests" */;
+			buildPhases = (
+				6B2B1D0EEF414FBCB3C6910D /* Sources */,
+				1CA02FCDA52146289C86AB37 /* Frameworks */,
+				A111EF9C08FF4AA3A128877D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7736B478D34E49CCB391526B /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F8F60AC2A6634C89A06A3D0C /* PhotoProUITests */,
+			);
+			name = PhotoProUITests;
+			productName = PhotoProUITests;
+			productReference = 25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -86,6 +175,14 @@
 				LastSwiftUpdateCheck = 2620;
 				LastUpgradeCheck = 2620;
 				TargetAttributes = {
+					636BFE7387F04CCB8591BC5B = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = E378BD9A2F4BAE2D0059C49A;
+					};
+					B6FBA6E405AC45A7820E1D0B = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = E378BD9A2F4BAE2D0059C49A;
+					};
 					E378BD9A2F4BAE2D0059C49A = {
 						CreatedOnToolsVersion = 26.2;
 					};
@@ -109,12 +206,28 @@
 			projectRoot = "";
 			targets = (
 				E378BD9A2F4BAE2D0059C49A /* PhotoPro */,
+				636BFE7387F04CCB8591BC5B /* PhotoProUITests */,
+				B6FBA6E405AC45A7820E1D0B /* PhotoProTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		E378BD992F4BAE2D0059C49A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		46479F0BACBC4805AE537614 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A111EF9C08FF4AA3A128877D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -131,7 +244,34 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CA0979B2723B40D6970643CD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B2B1D0EEF414FBCB3C6910D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A892A1E8625A4D3EBED91462 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E378BD9A2F4BAE2D0059C49A /* PhotoPro */;
+			targetProxy = 9E52D7063B534C22A59FB270 /* PBXContainerItemProxy */;
+		};
+		7736B478D34E49CCB391526B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E378BD9A2F4BAE2D0059C49A /* PhotoPro */;
+			targetProxy = DD07BCCEEDFC4010B407D320 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		E378BDA42F4BAE2E0059C49A /* Debug */ = {
@@ -270,8 +410,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -280,9 +419,13 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoPro;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -301,8 +444,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -311,9 +453,67 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoPro;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1723B22574284795B8DA2B2D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoProTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhotoPro.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PhotoPro";
+			};
+			name = Debug;
+		};
+		DB725E9486AD4DC28B3234D4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoProTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhotoPro.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PhotoPro";
+			};
+			name = Release;
+		};
+		C344AF72DAD64DB487713F45 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoProUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = PhotoPro;
+			};
+			name = Debug;
+		};
+		5CE82D85F5204C68ADA0D099 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoProUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = PhotoPro;
 			};
 			name = Release;
 		};
@@ -334,6 +534,24 @@
 			buildConfigurations = (
 				E378BDA72F4BAE2E0059C49A /* Debug */,
 				E378BDA82F4BAE2E0059C49A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		012A3DF4D89744A69CF4D60F /* Build configuration list for PBXNativeTarget "PhotoProTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1723B22574284795B8DA2B2D /* Debug */,
+				DB725E9486AD4DC28B3234D4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		32E6AC5093EE47C696C3F390 /* Build configuration list for PBXNativeTarget "PhotoProUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C344AF72DAD64DB487713F45 /* Debug */,
+				5CE82D85F5204C68ADA0D099 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

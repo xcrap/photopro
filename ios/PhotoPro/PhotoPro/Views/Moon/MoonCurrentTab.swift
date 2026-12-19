@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct MoonCurrentTab: View {
-    @Binding var selectedDate: Date
+    private var selectedDate: Date { plan.date(in: locationStore.timeZone) }
+    @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var locationStore
     @Environment(SettingsStore.self) private var settingsStore
 
@@ -15,25 +16,25 @@ struct MoonCurrentTab: View {
         let moon = moonData
 
         VStack(spacing: Theme.spacingXL) {
-            DateNavigator(selectedDate: $selectedDate)
-
             VStack(spacing: Theme.spacingMD) {
                 MoonPhaseIcon(phase: moon.phase, size: 120, tiltAngle: moon.tiltAngle)
                     .accessibilityHidden(true)
                 Text(moon.phaseName)
                     .font(.title3.weight(.medium))
                     .foregroundStyle(Theme.foreground)
-                Text("\(moon.emoji) \(Int(moon.illumination.rounded()))% illuminated")
+                Text("\(Int(moon.illumination.rounded()))% illuminated")
                     .font(.subheadline)
                     .foregroundStyle(Theme.mutedForeground)
             }
             .frame(maxWidth: .infinity)
 
             VStack(spacing: 0) {
-                InfoRow(icon: "moon.fill", label: "Phase", value: moon.phaseName)
-                Divider().opacity(0.1)
-                InfoRow(icon: "circle.lefthalf.filled", label: "Illumination", value: "\(Int(moon.illumination.rounded()))%")
-                Divider().opacity(0.1)
+                let time = Formatting.formatTime(selectedDate, format: settingsStore.timeFormat, timeZone: locationStore.timeZone)
+                Label(plan.isLive ? "Live at \(time)" : "Position at \(time)", systemImage: "scope")
+                    .font(.headline)
+                    .foregroundStyle(Theme.moonAccent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, Theme.spacingSM)
                 InfoRow(icon: "calendar", label: "Age", value: String(format: "%.1f days", moon.age))
                 Divider().opacity(0.1)
                 InfoRow(icon: "arrow.left.and.right", label: "Distance", value: Formatting.formatDistance(moon.distance),

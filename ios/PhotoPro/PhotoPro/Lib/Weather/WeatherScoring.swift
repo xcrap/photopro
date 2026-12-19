@@ -73,9 +73,9 @@ enum WeatherScoring {
     // MARK: - Summaries
 
     static func summarizeSunset(windScore: Int, highCloudScore: Int, blockingCloudScore: Int) -> String {
-        if blockingCloudScore < 45 { return "Low/mid clouds may block color" }
-        if highCloudScore >= 75 && windScore >= 70 { return "Light wind, ideal red-sky setup" }
-        if windScore < 50 { return "Wind may shake long-lens sunset shots" }
+        if blockingCloudScore < 45 { return "Lower clouds may block sunset color" }
+        if highCloudScore >= 75 && windScore >= 70 && blockingCloudScore >= 70 { return "Light wind and high clouds favor sunset color" }
+        if windScore < 50 { return "Wind may shake a long lens" }
         return "Mixed sunset conditions"
     }
 
@@ -83,7 +83,8 @@ enum WeatherScoring {
         if clearSkyScore < 55 { return "Clouds likely limit night visibility" }
         if windScore < 55 { return "Wind may blur long exposures" }
         if humidityScore < 50 { return "Humidity may reduce sharpness" }
-        return "Clear and stable for long exposures"
+        if clearSkyScore < 80 { return "Look for gaps in the clouds" }
+        return "Mostly clear with light wind"
     }
 
     // MARK: - Full Scoring
@@ -158,6 +159,26 @@ enum WeatherScoring {
         return scoreWeatherConditions(profile: profile, weather: weather, moonIllumination: moonIllumination)
     }
 
+    /// A meteor shower can peak in broad daylight locally. Use only a forecast
+    /// hour with the Sun below civil twilight while the shower is active.
+    static func nightNearPeak(forecast: WeatherForecast, shower: MeteorShowerEvent, now: Date, zone: TimeZone) -> HourlyWeather? {
+        let peak = shower.peakDate
+        let cutoff = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
+        let start = max(cutoff, shower.startDate, peak.addingTimeInterval(-12 * 3600))
+        let end = min(shower.endDate, peak.addingTimeInterval(12 * 3600))
+        guard start <= end else { return nil }
+        var best: HourlyWeather?
+        for index in 0..<forecast.hourly.count {
+            let time = Date(timeIntervalSince1970: forecast.hourly.time[index])
+            guard time >= start, time <= end else { continue }
+            if let best, abs(time.timeIntervalSince(peak)) >= abs(best.time.timeIntervalSince(peak)) { continue }
+            if SunCalculator.getSunPosition(date: time, lat: forecast.latitude, lon: forecast.longitude).altitude <= -6 {
+                best = forecast.point(at: index)
+            }
+        }
+        return best
+    }
+
     // MARK: - Daily Photo Scores
 
     /// Candidate windows for local date `day` (ALGORITHM.md → "Daily photo score"), from the real
@@ -198,79 +219,63 @@ enum WeatherScoring {
         return (sunsetWindow, nightWindow)
     }
 
-    /// Best candidate per local date (at most 7, in date order), with the 24 h trend
-    /// (same profile at observation time + 24 h; ALGORITHM.md → "Daily photo score" / "Trend indicator").
-    /// Hours after midnight count for the previous evening's night. Candidate hours before the start
-    /// of the current hour are skipped, and dates left without candidates are omitted.
-    static func buildDailyPhotoScores(_ forecast: WeatherForecast, now: Date = Date()) -> [DailyPhotoScore] {
-        let timeZone = forecast.timeZone
+    /// Keep a winner per profile and the overall winner for the dashboard. The location's
+    /// resolved zone takes precedence over a zone inferred from the forecast grid.
+    static func buildDailyPhotoScores(
+        _ forecast: WeatherForecast, now: Date = Date(), timeZone resolvedZone: TimeZone? = nil
+    ) -> [DailyPhotoScore] {
+        let timeZone = resolvedZone ?? forecast.timeZone
         let calendar = AstroDateHelper.calendar(for: timeZone)
-        let points = forecast.points.sorted { $0.time < $1.time }
-        guard !points.isEmpty else { return [] }
+        let currentHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let points = forecast.points.filter { $0.time >= currentHour }.sorted { $0.time < $1.time }
+        guard let first = points.first else { return [] }
+        let byTime = Dictionary(points.map { ($0.time, $0) }, uniquingKeysWith: { first, _ in first })
 
-        let currentHourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-
-        // Every local date that appears in the forecast.
-        var days: [Date] = []
-        for point in points {
-            let dayStart = AstroDateHelper.localMidnight(for: point.time, in: timeZone)
-            if days.last != dayStart { days.append(dayStart) }
+        // Never substitute the nearest hour for a missing trend observation.
+        func bestWindow(_ profile: WeatherProfile, contains: (Date) -> Bool) -> PhotoWindow? {
+            var best: (time: Date, conditions: ScoredConditions)?
+            for point in points where contains(point.time) {
+                let score = scoreWeatherConditions(profile: profile, weather: point)
+                if score.score > (best?.conditions.score ?? -1) {
+                    best = (point.time, score)
+                }
+            }
+            guard let best else { return nil }
+            let delta = byTime[best.time.addingTimeInterval(24 * 3600)].map {
+                scoreWeatherConditions(profile: profile, weather: $0).score - best.conditions.score
+            }
+            return PhotoWindow(bestTime: best.time, conditions: best.conditions, trendDelta: delta)
         }
-        // Hours before dawn on the first date belong to the previous evening's night ("tonight").
-        if let first = days.first, let previous = calendar.date(byAdding: .day, value: -1, to: first) {
-            days.insert(AstroDateHelper.localMidnight(for: previous, in: timeZone), at: 0)
+
+        // Include the previous evening for the remaining hours of an overnight shoot.
+        let firstDate = calendar.startOfDay(for: first.time)
+        let previous = AstroDateHelper.addDays(-1, to: firstDate, in: timeZone)
+        var days = [calendar.startOfDay(for: previous)]
+        for point in points {
+            let start = calendar.startOfDay(for: point.time)
+            if days.last != start { days.append(start) }
         }
 
         var results: [DailyPhotoScore] = []
-
         for day in days {
             guard results.count < 7 else { break }
-
-            let windows = candidateWindows(day: day, latitude: forecast.latitude, longitude: forecast.longitude, timeZone: timeZone)
-            var candidates: [(profile: WeatherProfile, weather: HourlyWeather)] = []
-            for point in points where point.time >= currentHourStart {
-                if let sunset = windows.sunset, sunset.contains(point.time) {
-                    candidates.append((.sunset, point))
-                }
-                if let night = windows.night, night.contains(point.time) {
-                    candidates.append((.night, point))
-                }
+            let ranges = candidateWindows(
+                day: day, latitude: forecast.latitude, longitude: forecast.longitude, timeZone: timeZone
+            )
+            let sunset = ranges.sunset.flatMap { bestWindow(.sunset, contains: $0.contains) }
+            let night = ranges.night.flatMap { bestWindow(.night, contains: $0.contains) }
+            // Preserve the original tie break: earliest hour, then sunset for an exact tie.
+            let ranked = [sunset, night].compactMap { $0 }.sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                if $0.bestTime != $1.bestTime { return $0.bestTime < $1.bestTime }
+                return $0.profile == .sunset && $1.profile == .night
             }
-            guard !candidates.isEmpty else { continue }
-
-            var best: (profile: WeatherProfile, weather: HourlyWeather, scored: ScoredConditions)?
-            for candidate in candidates {
-                let scored = scoreWeatherConditions(profile: candidate.profile, weather: candidate.weather)
-                if best == nil || scored.score > (best?.scored.score ?? 0) {
-                    best = (candidate.profile, candidate.weather, scored)
-                }
-            }
-            guard let best else { continue }
-
-            var trend: ScoreTrend?
-            var trendDelta: Int?
-            let nextTime = best.weather.time.addingTimeInterval(24 * 3600)
-            if let next = getScoreForTime(forecast: forecast, time: nextTime, profile: best.profile) {
-                let delta = next.score - best.scored.score
-                trendDelta = delta
-                if delta >= 10 {
-                    trend = .improving
-                } else if delta <= -10 {
-                    trend = .declining
-                } else {
-                    trend = .steady
-                }
-            }
-
+            guard let best = ranked.first else { continue }
             results.append(DailyPhotoScore(
                 date: Formatting.string(from: day, pattern: "yyyy-MM-dd", timeZone: timeZone),
                 displayDate: day,
-                bestTime: best.weather.time,
-                bestProfile: best.profile,
-                score: best.scored.score,
-                conditions: best.scored,
-                trend: trend,
-                trendDelta: trendDelta
+                best: best,
+                alternate: ranked.dropFirst().first
             ))
         }
 

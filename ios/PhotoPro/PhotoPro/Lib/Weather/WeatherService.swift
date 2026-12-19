@@ -27,7 +27,7 @@ private struct OpenMeteoResponse: Decodable {
 
     /// Values are optional: Open-Meteo returns `null` for hours a model doesn't cover.
     struct OpenMeteoHourly: Decodable {
-        var time: [Double]
+        var time: [Double?]
         var wind_speed_10m: [Double?]
         var cloud_cover: [Double?]
         var cloud_cover_low: [Double?]
@@ -57,6 +57,11 @@ enum WeatherService {
         }
 
         let data = try await fetchWithRetry(url: url)
+        try Task.checkCancellation()
+        return try decodeForecast(data, latitude: latitude, longitude: longitude)
+    }
+
+    static func decodeForecast(_ data: Data, latitude: Double, longitude: Double) throws -> WeatherForecast {
         let response = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
         let raw = response.hourly
 
@@ -66,13 +71,15 @@ enum WeatherService {
             cloudCoverMid: [], cloudCoverHigh: [], relativeHumidity2m: []
         )
         for index in raw.time.indices {
-            guard let wind = raw.wind_speed_10m[safe: index] ?? nil,
+            guard let time = raw.time[index],
+                  let wind = raw.wind_speed_10m[safe: index] ?? nil, wind >= 0,
                   let cloud = raw.cloud_cover[safe: index] ?? nil,
                   let low = raw.cloud_cover_low[safe: index] ?? nil,
                   let mid = raw.cloud_cover_mid[safe: index] ?? nil,
                   let high = raw.cloud_cover_high[safe: index] ?? nil,
-                  let humidity = raw.relative_humidity_2m[safe: index] ?? nil else { continue }
-            hourly.time.append(raw.time[index])
+                  let humidity = raw.relative_humidity_2m[safe: index] ?? nil,
+                  [cloud, low, mid, high, humidity].allSatisfy({ (0...100).contains($0) }) else { continue }
+            hourly.time.append(time)
             hourly.windSpeed10m.append(wind)
             hourly.cloudCover.append(Int(cloud.rounded()))
             hourly.cloudCoverLow.append(Int(low.rounded()))
@@ -85,8 +92,8 @@ enum WeatherService {
             throw WeatherServiceError.noData
         }
 
-        let timezone = response.timezone.flatMap { TimeZone(identifier: $0)?.identifier }
-            ?? TimeZone.current.identifier
+        // A missing zone must not persist the device zone as the forecast's location.
+        let timezone = response.timezone.flatMap { TimeZone(identifier: $0)?.identifier } ?? ""
 
         return WeatherForecast(
             latitude: latitude,
@@ -101,6 +108,7 @@ enum WeatherService {
         var lastError: Error = WeatherServiceError.networkError("Weather request failed")
 
         for attempt in 0...retryAttempts {
+            try Task.checkCancellation()
             if attempt > 0 {
                 let delayMs = retryBaseDelayMs * UInt64(pow(2, Double(attempt - 1)))
                 try await Task.sleep(nanoseconds: delayMs * 1_000_000)

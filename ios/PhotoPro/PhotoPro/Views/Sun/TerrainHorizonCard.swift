@@ -30,12 +30,17 @@ enum PlannerColors {
 }
 
 /// Real first/last light over the terrain skyline for one local day.
-struct TerrainLightSummary {
+struct TerrainLightSummary: Sendable {
     let sun: TerrainHorizon.Light
     let moon: TerrainHorizon.Light
     let sunTimes: SunTimes
     let riseSkyline: (angle: Double, distance: Double, sea: Bool)?
     let setSkyline: (angle: Double, distance: Double, sea: Bool)?
+
+    @concurrent
+    static func calculate(profile: HorizonProfile, day: Date, timeZone: TimeZone) async -> Self {
+        Self(profile: profile, day: day, timeZone: timeZone)
+    }
 
     init(profile: HorizonProfile, day: Date, timeZone: TimeZone) {
         let lat = profile.latitude, lon = profile.longitude
@@ -43,7 +48,7 @@ struct TerrainLightSummary {
         moon = TerrainHorizon.light(.moon, on: day, profile: profile, timeZone: timeZone)
         sunTimes = SunCalculator.getSunTimes(date: day, lat: lat, lon: lon, timeZone: timeZone)
         func skyline(_ time: Date?) -> (Double, Double, Bool)? {
-            guard let time else { return nil }
+            guard !profile.isPartial, let time else { return nil }
             let az = PlannerRays.sunAzimuth(at: time, lat: lat, lon: lon)
             return (profile.skyline(atAzimuth: az), profile.skylineDistance(atAzimuth: az), profile.skylineIsSea(atAzimuth: az))
         }
@@ -61,6 +66,78 @@ struct TerrainLightSummary {
     var setLeadMinutes: Int? {
         guard let last = sun.last, let set = sunTimes.sunset else { return nil }
         return Int((set.timeIntervalSince(last) / 60).rounded())
+    }
+}
+
+private struct TerrainRetryButton: View {
+    @Environment(HorizonStore.self) private var horizonStore
+    @Environment(LocationStore.self) private var locationStore
+
+    var body: some View {
+        Button("Retry terrain") {
+            Task { await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude) }
+        }
+        .font(Theme.captionFont.weight(.semibold))
+        .frame(minHeight: 44)
+    }
+}
+
+struct TerrainUnavailableView: View {
+    @Environment(LocationStore.self) private var locationStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.spacingXS) {
+            if abs(locationStore.latitude) > ElevationMosaic.maxLatitude {
+                Text("This latitude is outside the elevation map.")
+                    .foregroundStyle(Theme.mutedForeground)
+            } else {
+                Text("Elevation data is unavailable right now.")
+                    .foregroundStyle(Theme.mutedForeground)
+                TerrainRetryButton()
+            }
+        }
+        .font(Theme.captionFont)
+    }
+}
+
+/// Keep the expensive daily scans independent of the map's clock and camera.
+struct TerrainDayRows: View {
+    let profile: HorizonProfile
+    let day: Date
+    let timeZone: TimeZone
+    let timeFormat: TimeFormat
+    var parts: Set<TerrainLightRows.Part> = [.sun, .moon]
+
+    @State private var result: (key: DayKey, summary: TerrainLightSummary)?
+
+    private struct DayKey: Equatable {
+        let profileID: UUID
+        let start: Date
+        let timeZone: TimeZone
+    }
+
+    var body: some View {
+        let key = DayKey(profileID: profile.id, start: AstroDateHelper.localMidnight(for: day, in: timeZone), timeZone: timeZone)
+        VStack(alignment: .leading, spacing: Theme.spacingSM) {
+            if let result, result.key == key {
+                TerrainLightRows(summary: result.summary, timeZone: timeZone, timeFormat: timeFormat, parts: parts)
+            } else {
+                ProgressView("Calculating light…")
+                    .font(Theme.captionFont)
+            }
+            if profile.isPartial {
+                Text("Some terrain data is missing. Light times are estimates.")
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.mutedForeground)
+                if profile.hasMissingTiles { TerrainRetryButton() }
+            }
+        }
+        .task(id: key) {
+            guard result?.key != key else { return }
+            let summary = await TerrainLightSummary.calculate(profile: profile, day: key.start, timeZone: timeZone)
+            guard !Task.isCancelled else { return }
+            result = (key, summary)
+        }
     }
 }
 
@@ -86,7 +163,9 @@ struct TerrainLightRows: View {
     var body: some View {
         VStack(spacing: 0) {
             if parts.contains(.sun) {
-                if summary.sun.first == nil && summary.sun.last == nil {
+                if summary.sun.visibleAllDay {
+                    InfoRow(icon: "sun.max", label: "Direct sunlight", value: "All day")
+                } else if summary.sun.first == nil && summary.sun.last == nil {
                     InfoRow(icon: "mountain.2", label: "Direct sunlight", value: "—",
                             sublabel: "The Sun doesn't clear the terrain this day")
                 } else {
@@ -103,9 +182,13 @@ struct TerrainLightRows: View {
                 Divider().opacity(0.1)
             }
             if parts.contains(.moon) {
-                InfoRow(icon: "moonrise", label: "Moon clears the terrain", value: time(summary.moon.first))
-                Divider().opacity(0.1)
-                InfoRow(icon: "moonset", label: "Moon drops behind the terrain", value: time(summary.moon.last))
+                if summary.moon.first == nil && summary.moon.last == nil {
+                    InfoRow(icon: "moon", label: "Moon above terrain", value: summary.moon.visibleAllDay ? "All day" : "Never")
+                } else {
+                    InfoRow(icon: "moonrise", label: "Moon clears the terrain", value: time(summary.moon.first))
+                    Divider().opacity(0.1)
+                    InfoRow(icon: "moonset", label: "Moon drops behind the terrain", value: time(summary.moon.last))
+                }
             }
         }
     }
@@ -138,25 +221,23 @@ struct TerrainHorizonCard: View {
                 HStack(spacing: Theme.spacingSM) {
                     ProgressView()
                     Text("Reading terrain…")
-                        .font(.caption)
+                        .font(Theme.captionFont)
                         .foregroundStyle(Theme.mutedForeground)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, Theme.spacingSM)
             case .failed:
-                Text("Elevation data is unavailable right now.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.mutedForeground)
+                TerrainUnavailableView()
             case .loaded(let profile):
                 let timeZone = locationStore.timeZone
-                TerrainLightRows(
-                    summary: TerrainLightSummary(profile: profile, day: date, timeZone: timeZone),
+                TerrainDayRows(
+                    profile: profile, day: date,
                     timeZone: timeZone,
                     timeFormat: settingsStore.timeFormat,
                     parts: [.sun]
                 )
-                Text("Ground \(Int(profile.elevation.rounded())) m. Terrain only: trees and buildings aren't in the elevation data.")
-                    .font(.caption2)
+                Text("Ground \(Int(profile.elevation.rounded())) m. Elevation data excludes trees and buildings.")
+                    .font(Theme.caption2Font)
                     .foregroundStyle(Theme.mutedForeground)
                     .padding(.top, Theme.spacingSM)
             }

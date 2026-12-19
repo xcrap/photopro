@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsPage: View {
     @Environment(LocationStore.self) private var locationStore
     @Environment(SettingsStore.self) private var settingsStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openURL) private var openURL
     @State private var showingLocationDialog = false
     @State private var editingLocation: SavedLocation?
     @State private var manualLat = ""
@@ -52,44 +54,24 @@ struct SettingsPage: View {
                     set: { locationStore.setGpsEnabled($0) }
                 ))
 
-                if locationStore.gpsEnabled {
-                    HStack {
-                        Text("Status")
-                        Spacer()
-                        GpsStatusBadge(
-                            gpsEnabled: locationStore.gpsEnabled,
-                            gpsStatus: locationStore.gpsStatus,
-                            locationName: locationStore.name
-                        )
+                GpsStatusBadge()
+                if locationStore.gpsStatus == .denied {
+                    Button("Open location settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
+                } else if locationStore.gpsStatus == .error {
+                    Button("Try GPS again") { locationStore.requestLocation() }
                 }
 
-                HStack {
-                    Text("Latitude")
-                    Spacer()
-                    Text(String(format: "%.4f", locationStore.latitude))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .monospacedDigit()
-                }
-
-                HStack {
-                    Text("Longitude")
-                    Spacer()
-                    Text(String(format: "%.4f", locationStore.longitude))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .monospacedDigit()
-                }
-
-                HStack {
-                    Text("Time Zone")
-                    Spacer()
-                    Text(locationStore.timeZone.identifier)
-                        .foregroundStyle(Theme.mutedForeground)
-                }
+                LabeledContent("Latitude", value: String(format: "%.4f°", locationStore.latitude))
+                LabeledContent("Longitude", value: String(format: "%.4f°", locationStore.longitude))
+                LabeledContent(locationStore.timeZoneIdentifier == nil ? "Device time zone" : "Time zone",
+                               value: locationStore.timeZone.identifier)
 
                 if !locationStore.gpsEnabled {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                        layout {
                             TextField("Latitude", text: $manualLat)
                                 .coordinateField()
                             TextField("Longitude", text: $manualLon)
@@ -149,10 +131,10 @@ struct SettingsPage: View {
                 if !locationStore.gpsEnabled || locationStore.gpsStatus == .granted {
                     Button("Save Current Location") {
                         locationStore.addSavedLocation(
-                            name: locationStore.name ?? "Current Location",
+                            name: locationStore.displayName,
                             latitude: locationStore.latitude,
                             longitude: locationStore.longitude,
-                            timeZoneIdentifier: locationStore.timeZoneIdentifier
+                            timeZoneIdentifier: locationStore.coordinateTimeZoneIdentifier
                         )
                     }
                 }
@@ -173,7 +155,7 @@ struct SettingsPage: View {
             // MARK: - Data Range
             Section("Data Range") {
                 VStack(alignment: .leading) {
-                    Text("Eclipse Years Range: \(settingsStore.eclipseYearsRange)")
+                    Text("Eclipse range in years (\(settingsStore.eclipseYearsRange))")
                     Slider(
                         value: Binding(
                             get: { Double(settingsStore.eclipseYearsRange) },
@@ -182,6 +164,8 @@ struct SettingsPage: View {
                         in: 1...5,
                         step: 1
                     )
+                    .accessibilityLabel("Eclipse range in years")
+                    .accessibilityValue("\(settingsStore.eclipseYearsRange)")
                 }
             }
         }

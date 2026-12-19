@@ -36,14 +36,14 @@ enum Formatting {
         case .twelveHour:
             return string(from: date, pattern: "h:mm a", timeZone: timeZone)
         case .twentyFourHour:
-            return string(from: date, pattern: "H:mm", timeZone: timeZone)
+            return string(from: date, pattern: "HH:mm", timeZone: timeZone)
         }
     }
 
-    /// "start – end", or `—` when either end is absent.
+    /// "start to end", or `—` when either end is absent.
     static func formatTimeRange(_ start: Date?, _ end: Date?, format: TimeFormat, timeZone: TimeZone) -> String {
         guard let start, let end else { return "—" }
-        return "\(formatTime(start, format: format, timeZone: timeZone)) – \(formatTime(end, format: format, timeZone: timeZone))"
+        return "\(formatTime(start, format: format, timeZone: timeZone)) to \(formatTime(end, format: format, timeZone: timeZone))"
     }
 
     /// Short time-zone name for `date` (e.g. "WEST", "GMT-1").
@@ -82,8 +82,9 @@ enum Formatting {
     }
 
     static func formatDuration(minutes: Double) -> String {
-        let h = Int(minutes / 60)
-        let m = Int(minutes.truncatingRemainder(dividingBy: 60).rounded())
+        let total = Int(minutes.rounded())
+        let h = total / 60
+        let m = total % 60
 
         if h == 0 { return "\(m)m" }
         if m == 0 { return "\(h)h" }

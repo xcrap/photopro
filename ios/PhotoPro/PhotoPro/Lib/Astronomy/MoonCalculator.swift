@@ -30,10 +30,13 @@ enum MoonCalculator {
 
     /// Moonrise/moonset during the local day (location time zone) containing `date`.
     static func getMoonRiseSet(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rise: Date?, set: Date?) {
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        guard let day = calendar.dateInterval(of: .day, for: date) else { return (nil, nil) }
         let times = SunCalc.getMoonTimes(
-            date: AstroDateHelper.localMidnight(for: date, in: timeZone),
+            date: day.start,
             latitude: lat,
-            longitude: lon
+            longitude: lon,
+            until: day.end
         )
         return (times.rise, times.set)
     }
@@ -56,7 +59,7 @@ enum MoonCalculator {
         let age = phase * synodicMonth
 
         // Bright limb tilt as seen by the observer: illumination angle (from celestial north)
-        // minus the parallactic angle (zenith → celestial north). Same as the web app.
+        // minus the parallactic angle (zenith → celestial north).
         let isWaxing = phase <= 0.5
         let zenithAngleDeg = (illumination.angle - position.parallacticAngle) * 180.0 / .pi
         let tiltAngle = -zenithAngleDeg + (isWaxing ? -90 : 90)

@@ -5,6 +5,7 @@ import Observation
 
 private let defaultLatitude = 40.7128
 private let defaultLongitude = -74.006
+private let defaultZone = "America/New_York"
 private let defaultName = "New York, NY"
 
 private let storageKey = "photopro-location"
@@ -20,10 +21,10 @@ final class LocationStore {
     var savedLocations: [SavedLocation] = []
 
     /// IANA time zone of the current location; `nil` until known.
-    private(set) var timeZoneIdentifier: String?
+    private(set) var timeZoneIdentifier: String? = defaultZone
     /// Where `timeZoneIdentifier` came from. A zone found from the coordinates themselves (reverse
     /// geocoding, a searched place, a saved location) wins over the forecast's.
-    private(set) var timeZoneSource: TimeZoneSource = .unknown
+    private(set) var timeZoneSource: TimeZoneSource = .coordinates
 
     enum TimeZoneSource: String, Codable, Sendable {
         case coordinates
@@ -42,6 +43,24 @@ final class LocationStore {
         timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }
 
+    var displayName: String {
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty, name != "Manual", name != "Dropped pin" {
+            return name
+        }
+        return String(format: "%.4f°, %.4f°", latitude, longitude)
+    }
+
+    var statusDescription: String {
+        guard gpsEnabled else { return "Selected location" }
+        switch gpsStatus {
+        case .idle, .requesting: return "Finding GPS location"
+        case .granted: return "GPS location"
+        case .denied: return "GPS access denied"
+        case .error: return "GPS unavailable"
+        }
+    }
+
     /// Coordinates rounded to 3 decimals (same key as the weather cache).
     var coordinateKey: String {
         LocationKey.make(latitude: latitude, longitude: longitude)
@@ -54,8 +73,13 @@ final class LocationStore {
         locationManager.delegate = delegate
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
 
+        // The delegate delivers the initial authorization state. Start just
+        // one GPS request, even when access was granted on a previous launch.
         if gpsEnabled {
-            requestLocation()
+            gpsStatus = .requesting
+            if locationManager.authorizationStatus == .notDetermined {
+                locationManager.requestWhenInUseAuthorization()
+            }
         }
         if timeZoneSource != .coordinates {
             scheduleReverseGeocode(resolveName: false)
@@ -79,6 +103,7 @@ final class LocationStore {
         latitude = lat
         longitude = lon
         self.name = name
+        if !resolveName, name != nil { nameFromGeocoding = false }
 
         if let timeZoneIdentifier, TimeZone(identifier: timeZoneIdentifier) != nil {
             self.timeZoneIdentifier = timeZoneIdentifier
@@ -163,6 +188,7 @@ final class LocationStore {
         if enabled {
             requestLocation()
         } else {
+            locationManager.stopUpdatingLocation()
             gpsStatus = .idle
         }
     }
@@ -193,12 +219,14 @@ final class LocationStore {
         latitude = defaultLatitude
         longitude = defaultLongitude
         name = defaultName
-        timeZoneIdentifier = nil
-        timeZoneSource = .unknown
+        geocodeTask?.cancel()
+        timeZoneIdentifier = defaultZone
+        timeZoneSource = .coordinates
         gpsEnabled = true
         gpsStatus = .idle
         savedLocations = []
         saveToStorage()
+        requestLocation()
     }
 
     // MARK: - Saved Locations
@@ -279,7 +307,7 @@ final class LocationStore {
     }
 
     fileprivate func handleLocationError() {
-        guard gpsEnabled else { return }
+        guard gpsEnabled, gpsStatus == .requesting else { return }
         gpsStatus = .error
     }
 
@@ -320,6 +348,9 @@ final class LocationStore {
         name = state.name
         gpsEnabled = state.gpsEnabled
         savedLocations = state.savedLocations
+        if latitude == defaultLatitude, longitude == defaultLongitude, state.timeZoneIdentifier == nil {
+            return
+        }
         timeZoneIdentifier = state.timeZoneIdentifier
         timeZoneSource = state.timeZoneIdentifier == nil ? .unknown : (state.timeZoneSource ?? .forecast)
     }

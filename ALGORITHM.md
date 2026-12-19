@@ -1,7 +1,7 @@
-# PhotoPro — Shared Algorithm Specification
+# PhotoPro algorithms for iOS
 
 > **Canonical reference** for all prediction and scoring algorithms.
-> Both `web/` (TypeScript) and `ios/` (Swift) must implement these rules identically.
+> The Swift implementation and this document must agree.
 
 ## Time Zones & Day Boundaries
 
@@ -9,7 +9,7 @@ All "local" times and calendar days use the **location's** time zone, not the de
 
 | Rule | Value |
 |------|-------|
-| Location time zone | First available, persisted with saved locations: (1) the zone found from the coordinates themselves — web: offline boundary lookup (`@photostructure/tz-lookup`); iOS: reverse geocoding or a searched place's time zone; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
+| Location time zone | First available, persisted with saved locations: (1) the zone found from the coordinates by reverse geocoding or a searched place's time zone; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
 | Fallback | Device time zone (only until one of the above is known) |
 | Display | Every time and date shown in the UI is formatted in the location time zone |
 
@@ -19,6 +19,10 @@ Day-dependent calculations all use location-local days:
 - Sun times, moonrise/moonset, proximity scan
 - Daily weather grouping and candidate hours
 - Calendar month for folk names, blue moons and black moons
+
+A live selection follows the clock and refreshes on foreground. A pinned date keeps its year, month and day in the location time zone. Moonrise, moonset, terrain and sky path scans use the interval from the start of the selected local day up to the next start of day. A change to daylight saving can shorten or lengthen that interval.
+
+Day differences compare local noons to handle days that begin at 01:00. A pinned date uses local noon for positions and the beginning of the day for event searches. The map slider measures elapsed minutes from the first valid instant of the local date. An event preview retains the exact instant until the user moves the slider.
 
 ## Sun Times
 
@@ -52,8 +56,9 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
   - Decode with `elevation = R·256 + G + B/256 − 32768` metres, with no colour conversion.
   - Clamp negative values (sea) to 0.
 - **Mosaics:** zoom 12 within 4.5 km, zoom 10 within 32 km, and zoom 8 within 170 km of the point. Sample them with bilinear interpolation.
+  - Bound the three mosaics to 7 × 7, 9 × 9 and 11 × 11 tiles respectively, with up to six tile reads at once per mosaic. Wrap at the antimeridian. Outside Mercator coverage (±85.05112878°) report terrain unavailable. Mark incomplete rays as estimates.
   - For a sample point within 4 km of the observer use zoom 12; within 30 km, zoom 10; otherwise zoom 8.
-  - Fall back to zoom 8, then to 0 m.
+  - For a missing fine sample try zoom 8. Missing tiles must stay distinguishable from measured sea level. Indicate incomplete or unavailable coverage and allow a retry.
 - **Observer eye:** ground elevation at the point + 1.7 m.
 - **Rays:** 720 rays, one every 0.5° of azimuth from north.
   - Along each ray, sample from d = 25 m outward with step `max(15 m, 0.008·d)`, up to 160 km.
@@ -72,7 +77,7 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
   - **First light** = the first hidden → visible change.
   - **Last light** = the last visible → hidden change.
   - The same scan for the Moon gives "Moon clears the terrain" and "Moon drops behind the terrain".
-- If the body is never visible that day, both are absent.
+- If the body is never visible that day, both are absent. If it stays visible all day, both are also absent. Distinguish the two cases using the initial visibility.
 
 ## Moon Ephemeris
 
@@ -152,6 +157,8 @@ The night profile **always** includes the moon sub-score. If a caller doesn't pa
 | Fair | ≥ 50 |
 | Poor | < 50 |
 
+The summary describes the forecast independently of its numeric score. At night, prioritize warnings for clear sky or wind scores below 55 and humidity scores below 50, then describe gaps in the clouds for clear sky scores below 80. For sunsets, mention favorable high clouds only when the high cloud score is at least 75 and both wind and blocking cloud scores are at least 70.
+
 ### Daily photo score
 
 Each local date D in the forecast is scored from the **real sun times of D**, as computed by the Sun Times rules with the forecast's coordinates and the location time zone. Hours after midnight belong to the *previous* evening's night ("tonight").
@@ -163,13 +170,13 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 
 - Skip candidate hours that are already in the past (before the start of the current hour).
 - Also evaluate the date *before* the first forecast date. That way the rest of tonight is scored when the forecast starts after midnight.
-- Daily score = the highest-scoring candidate. Keep its hour as the observation time and its profile.
+- Daily score = the highest-scoring candidate. Keep its hour as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
 - A date with no remaining candidates is omitted.
 - Show at most 7 days, in date order.
 
 ### Trend indicator
 
-- Compare the day's score with the score for the **same profile at the same time 24 h later** (observation time + 24 h). Don't compare against the next day's best hour.
+- Compare the day's score with the score for the **same profile at the same time 24 h later** (observation time + 24 h). Omit the trend if the exact hour is missing.
 - Delta ≥ +10 → `↗ improving`. Delta ≤ −10 → `↘ getting worse`. Otherwise `→ steady`.
 
 ### Opportunity ranking (combined score)
@@ -178,7 +185,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
   - azimuthAlignment = `100 − (azimuthDiff / 30) × 100`, clamped
   - timingAlignment = `100 − (timeDiffMinutes / 30) × 100`, clamped
 - Combined score = `0.5 × astronomy + 0.5 × weather` (astronomy only if no forecast covers the event)
-- Weather for an opportunity = sunset profile at the Sun event time.
+- Weather for an opportunity = sunset profile at the Sun event time. Label a score without weather as astronomy only.
 
 ## Proximity Finder (Moon/Sun Photo Opportunities)
 
@@ -205,6 +212,8 @@ Detects moon and sun rise/set events that happen close together in time, with th
    - **Cross pairs** (moonrise+sunset, moonset+sunrise), where the moon is opposite the Sun (the full-moon shot): deviation = `circ(moonAz, sunAz + 180)`.
 4. Keep pairs with deviation ≤ 30° **and** moon illumination ≥ 5% at the midpoint. A moon fainter than that is invisible next to the Sun.
 5. `azimuthDiff` = that deviation. Quality and astronomy score use it as-is.
+
+Display same side deviations as angular separation. Display opposite side deviations as the angle from opposition. The direction to face is the Moon’s bearing at moonrise or moonset.
 
 ## Countdown (Next Photography Event)
 
@@ -253,7 +262,7 @@ Used for meteor showers, comets, and eclipses.
 
 ### Visibility
 
-Uses the altitude-based visibility rating above.
+The visibility label describes the maximum altitude of the radiant. For a meteor forecast, use the nearest remaining hour within 12 hours of the peak during the active period when the local Sun is at or below −6°. Show the actual forecast date and time. Omit the score if there is no such hour.
 
 ## Comets
 
@@ -297,7 +306,7 @@ Calculated from Julian centuries since J2000.0 using:
   - Request `timezone=auto` and `timeformat=unixtime`. Hourly `time` values are then absolute instants, and `timezone` gives the location's IANA zone.
   - Never parse offset-less local timestamps as device time.
   - Prefer `forecast_days=7`, which starts at the location's local today. If you send explicit `start_date` / `end_date` instead, they must be location-local dates formatted with a fixed Gregorian / POSIX locale.
-- **Cache:** localStorage (web) / UserDefaults (iOS), 3-hour TTL.
+- **Cache:** UserDefaults, 3-hour TTL.
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
   - Keep at most the 10 most recent locations.
 - **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.

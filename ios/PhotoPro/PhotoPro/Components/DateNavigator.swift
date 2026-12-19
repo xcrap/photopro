@@ -1,90 +1,100 @@
 import SwiftUI
 
-/// Day picker. Days, "Today" and the date label use the location time zone.
 struct DateNavigator: View {
-    @Binding var selectedDate: Date
-    @Environment(LocationStore.self) private var locationStore
-    @State private var showingDatePicker = false
+    @Environment(PlanningStore.self) private var plan
+    @Environment(LocationStore.self) private var location
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showingPicker = false
 
-    private var timeZone: TimeZone { locationStore.timeZone }
-
-    private var isToday: Bool {
-        AstroDateHelper.isToday(selectedDate, in: timeZone)
-    }
+    private var zone: TimeZone { location.timeZone }
 
     var body: some View {
-        HStack(spacing: 12) {
-            // Left side: nav arrows + today
-            HStack(spacing: 10) {
-                Button {
-                    selectedDate = AstroDateHelper.addDays(-1, to: selectedDate, in: timeZone)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.primary)
-                }
-                .accessibilityLabel("Previous day")
-
-                Button {
-                    selectedDate = AstroDateHelper.addDays(1, to: selectedDate, in: timeZone)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.primary)
-                }
-                .accessibilityLabel("Next day")
-
-                if !isToday {
-                    Button("Today") {
-                        selectedDate = Date()
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.primary)
-                }
-            }
-
-            Spacer()
-
-            // Right side: date label
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
+            : AnyLayout(HStackLayout(spacing: Theme.spacingXS))
+        layout {
             Button {
-                showingDatePicker = true
+                showingPicker = true
             } label: {
-                Text(dateLabel)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.foreground)
+                HStack(spacing: Theme.spacingSM) {
+                    Text(dateLabel)
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "calendar").font(.subheadline)
+                        .foregroundStyle(Theme.primary)
+                }
+                .foregroundStyle(Theme.foreground)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Choose date, \(dateLabel)")
+            .accessibilityIdentifier("planningDate")
+            if typeSize < .xxLarge { Spacer(minLength: 0) }
+            HStack(spacing: 0) {
+                if !plan.isLive {
+                    Button("Today") { plan.today() }
+                        .font(.subheadline.weight(.medium))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .padding(.trailing, Theme.spacingXS)
+                }
+                arrow(-1)
+                arrow(1)
             }
         }
-        .sheet(isPresented: $showingDatePicker) {
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showingPicker) {
             NavigationStack {
-                DatePicker("Select Date", selection: $selectedDate, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .environment(\.timeZone, timeZone)
-                    .environment(\.calendar, AstroDateHelper.calendar(for: timeZone))
-                    .padding()
-                    .preferredColorScheme(.dark)
-                    .navigationTitle("Select Date")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showingDatePicker = false }
-                        }
+                DatePicker("Select date", selection: Binding(
+                    get: { plan.date(in: zone) },
+                    set: { plan.select($0, in: zone) }
+                ), displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .environment(\.timeZone, zone)
+                .environment(\.calendar, AstroDateHelper.calendar(for: zone))
+                .padding()
+                .navigationTitle("Select date")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingPicker = false }
                     }
+                }
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.large])
         }
+    }
+
+    private func arrow(_ step: Int) -> some View {
+        Button {
+            plan.move(by: step, in: zone)
+        } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(step < 0 ? "Previous day" : "Next day")
     }
 
     private var dateLabel: String {
-        if isToday {
-            return "Today, \(Formatting.formatDateShort(selectedDate, timeZone: timeZone))"
-        }
-        return Formatting.formatDate(selectedDate, timeZone: timeZone)
+        if plan.isLive { return "Today, \(Formatting.formatDateShort(plan.now, timeZone: zone))" }
+        return Formatting.formatDate(plan.date(in: zone), timeZone: zone)
     }
 }
 
-#Preview {
-    DateNavigator(selectedDate: .constant(Date()))
-        .padding()
-        .background(Theme.background)
-        .environment(LocationStore())
+private struct PlanningSubtitle: ViewModifier {
+    @Environment(LocationStore.self) private var location
+    @Environment(PlanningStore.self) private var plan
+
+    func body(content: Content) -> some View {
+        let zone = location.timeZone
+        let date = plan.date(in: zone)
+        content.navigationSubtitle("\(location.displayName) · \(Formatting.timeZoneAbbreviation(zone, at: date))")
+    }
+}
+
+extension View {
+    func planningSubtitle() -> some View {
+        modifier(PlanningSubtitle())
+    }
 }

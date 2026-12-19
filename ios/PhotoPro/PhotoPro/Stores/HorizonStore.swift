@@ -14,18 +14,16 @@ final class HorizonStore {
     }
 
     private(set) var state: State = .idle
-    @ObservationIgnored private var currentKey: String?
+    private var currentKey: String?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var readers: Set<UUID> = []
     @ObservationIgnored private var cache: [String: HorizonProfile] = [:]
     @ObservationIgnored private var order: [String] = []
     private static let maxProfiles = 12
 
-    /// State for a location key: a skyline computed for another location reads as loading.
+    /// Avoid displaying another location's result or failure while switching pins.
     func state(for key: String) -> State {
-        if case .loaded(let profile) = state,
-           LocationKey.make(latitude: profile.latitude, longitude: profile.longitude) != key {
-            return .loading
-        }
-        return state
+        currentKey == key ? state : .idle
     }
 
     func profile(for key: String) -> HorizonProfile? {
@@ -33,34 +31,62 @@ final class HorizonStore {
         return nil
     }
 
-    /// Load (or reuse) the skyline for a location. Call from `.task(id: key)`; a newer location
-    /// supersedes this one.
+    /// Sun and Map can both request the same skyline. A reader leaving only
+    /// cancels the shared operation once the last reader has disappeared.
     func load(latitude: Double, longitude: Double) async {
+        guard !Task.isCancelled else { return }
         let key = LocationKey.make(latitude: latitude, longitude: longitude)
-        currentKey = key
+        if currentKey != key {
+            pending?.cancel()
+            pending = nil
+            readers.removeAll()
+            currentKey = key
+        }
         if let cached = cache[key] {
             state = .loaded(cached)
             return
         }
 
-        state = .loading
-        // Let a dragged pin settle before fetching terrain.
-        try? await Task.sleep(for: .milliseconds(250))
-        guard !Task.isCancelled, currentKey == key else { return }
+        if pending == nil {
+            state = .loading
+            pending = Task(priority: .userInitiated) { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                let profile = await TerrainHorizon.compute(latitude: latitude, longitude: longitude)
+                guard !Task.isCancelled, let self, self.currentKey == key else { return }
+                self.pending = nil
+                self.readers.removeAll()
+                self.apply(profile, for: key)
+            }
+        }
 
-        let profile = await Task.detached(priority: .userInitiated) {
-            await TerrainHorizon.compute(latitude: latitude, longitude: longitude)
-        }.value
-        guard currentKey == key else { return }
+        guard let pending else { return }
+        let reader = UUID()
+        readers.insert(reader)
+        await withTaskCancellationHandler {
+            await pending.value
+        } onCancel: {
+            Task { @MainActor in
+                guard self.readers.remove(reader) != nil, self.readers.isEmpty else { return }
+                self.pending?.cancel()
+                self.pending = nil
+                self.state = .idle
+            }
+        }
+    }
 
+    private func apply(_ profile: HorizonProfile, for key: String) {
         guard profile.hasElevationData else {
             state = .failed
             return
         }
-        cache[key] = profile
-        order.removeAll { $0 == key }
-        order.append(key)
-        while order.count > Self.maxProfiles { cache[order.removeFirst()] = nil }
+
+        // Retain successful tiles in the tile cache, but let a later visit or a
+        // retry request missing tiles instead of reusing a degraded skyline.
+        if !profile.hasMissingTiles {
+            cache[key] = profile
+            order.append(key)
+            while order.count > Self.maxProfiles { cache[order.removeFirst()] = nil }
+        }
         state = .loaded(profile)
     }
 }

@@ -17,8 +17,16 @@ struct HorizonProfile: Sendable {
     let distances: [Float]
     /// `true` where the skyline is the open sea rather than land.
     let sea: [Bool]
-    /// `false` when no elevation tiles could be fetched (the skyline is then a flat sea horizon).
+    /// False if the observer's ground elevation is unavailable.
     var hasElevationData = true
+    var isPartial = false
+    var hasMissingTiles = false
+    let id = UUID()
+
+    static func unavailable(latitude: Double, longitude: Double) -> Self {
+        Self(latitude: latitude, longitude: longitude, elevation: 0,
+             angles: [0], distances: [0], sea: [false], hasElevationData: false)
+    }
 
     /// Skyline altitude at any azimuth: linear interpolation between the two neighbouring rays.
     func skyline(atAzimuth azimuth: Double) -> Double {
@@ -46,26 +54,36 @@ enum TerrainHorizon {
     private static let maxDistance = 160_000.0
     private static let levels: [(zoom: Int, radius: Double)] = [(12, 4_500), (10, 32_000), (8, 170_000)]
 
-    /// Build the 720-ray skyline. Fetches ~20 elevation tiles; run off the main actor.
+    /// Load one level at a time so the tile request limit applies to the whole skyline.
+    @concurrent
     static func compute(latitude: Double, longitude: Double, store: TerrainTileStore = .shared) async -> HorizonProfile {
-        let mosaics = await withTaskGroup(of: (Int, ElevationMosaic).self) { group in
-            for (index, level) in levels.enumerated() {
-                group.addTask {
-                    (index, await ElevationMosaic.load(latitude: latitude, longitude: longitude, zoom: level.zoom, radius: level.radius, store: store))
-                }
+        guard abs(latitude) <= ElevationMosaic.maxLatitude, abs(longitude) <= 180 else {
+            return .unavailable(latitude: latitude, longitude: longitude)
+        }
+        var mosaics: [ElevationMosaic] = []
+        for level in levels {
+            guard !Task.isCancelled else {
+                return .unavailable(latitude: latitude, longitude: longitude)
             }
-            var result = [ElevationMosaic?](repeating: nil, count: levels.count)
-            for await (index, mosaic) in group { result[index] = mosaic }
-            return result.compactMap { $0 }
+            mosaics.append(await ElevationMosaic.load(
+                latitude: latitude, longitude: longitude, zoom: level.zoom, radius: level.radius, store: store
+            ))
         }
         return skyline(latitude: latitude, longitude: longitude, mosaics: mosaics)
     }
 
     /// The ray march itself (pure; `mosaics` are zoom 12, 10 and 8).
     static func skyline(latitude: Double, longitude: Double, mosaics: [ElevationMosaic]) -> HorizonProfile {
+        guard mosaics.count == levels.count, !Task.isCancelled else {
+            return .unavailable(latitude: latitude, longitude: longitude)
+        }
         let earth = Geodesy.earthRadius
-        let ground = mosaics[0].sample(latitude: latitude, longitude: longitude)
-        let elevation = ground.isFinite ? max(0, ground) : 0
+        let fine = mosaics[0].sample(latitude: latitude, longitude: longitude)
+        let ground = fine.isFinite ? fine : mosaics[2].sample(latitude: latitude, longitude: longitude)
+        guard ground.isFinite else { return .unavailable(latitude: latitude, longitude: longitude) }
+        let missingTiles = mosaics.contains(where: \.isPartial)
+        var partial = !fine.isFinite || missingTiles
+        let elevation = max(0, ground)
         let eye = elevation + eyeHeight
         let cosLat = cos(latitude * .pi / 180)
         let degreesPerRadian = 180 / Double.pi
@@ -75,6 +93,7 @@ enum TerrainHorizon {
         var sea = [Bool](repeating: true, count: HorizonProfile.rayCount)
 
         for ray in 0..<HorizonProfile.rayCount {
+            if Task.isCancelled { return .unavailable(latitude: latitude, longitude: longitude) }
             let azimuth = Double(ray) * 360 / Double(HorizonProfile.rayCount) * .pi / 180
             let north = cos(azimuth)
             let east = sin(azimuth)
@@ -88,14 +107,18 @@ enum TerrainHorizon {
                 let lon = longitude + (d * east / (earth * cosLat)) * degreesPerRadian
                 let level = d < 4_000 ? 0 : (d < 30_000 ? 1 : 2)
                 var h = mosaics[level].sample(latitude: lat, longitude: lon)
-                if !h.isFinite { h = mosaics[2].sample(latitude: lat, longitude: lon) }
-                if !h.isFinite { h = 0 }
+                if !h.isFinite {
+                    partial = true
+                    if level != 2 { h = mosaics[2].sample(latitude: lat, longitude: lon) }
+                }
+                let measured = h.isFinite
+                if !measured { h = 0 }
                 let drop = (d * d) / (2 * earth) * (1 - refraction)
                 let angle = atan((h - drop - eye) / d)
                 if angle > best {
                     best = angle
                     bestDistance = d
-                    bestSea = h < 1
+                    bestSea = measured && h < 1
                 }
                 d += max(15, d * 0.008)
             }
@@ -107,7 +130,7 @@ enum TerrainHorizon {
 
         return HorizonProfile(latitude: latitude, longitude: longitude, elevation: elevation,
                               angles: angles, distances: distances, sea: sea,
-                              hasElevationData: mosaics.contains { $0.loadedTiles > 0 })
+                              isPartial: partial, hasMissingTiles: missingTiles)
     }
 
     // MARK: - First and last light
@@ -125,6 +148,9 @@ enum TerrainHorizon {
         var first: Date?
         /// Last visible → hidden change (sun: last light; moon: drops behind the terrain).
         var last: Date?
+        /// A day with no crossings can be continuously visible or continuously hidden.
+        var visibleAtStart = false
+        var visibleAllDay: Bool { visibleAtStart && first == nil && last == nil }
     }
 
     /// Apparent altitude and azimuth (degrees, azimuth from north) of the body.
@@ -166,20 +192,23 @@ enum TerrainHorizon {
     /// First and last light over the real skyline for the local day containing `date`:
     /// scan from local midnight every 2 minutes, bisecting each change to within 5 s.
     static func light(_ body: Body, on date: Date, profile: HorizonProfile, timeZone: TimeZone) -> Light {
-        let start = AstroDateHelper.localMidnight(for: date, in: timeZone)
-        let end = AstroDateHelper.addDays(1, to: start, in: timeZone)
-        var light = Light()
-        var previous: (at: Date, up: Bool)?
-        var t = start
-        while t <= end {
-            let up = isVisible(body, at: t, profile: profile)
-            if let previous, up != previous.up {
-                let edge = refine(body, profile: profile, before: previous.at, after: t, rising: up)
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        guard profile.hasElevationData, let day = calendar.dateInterval(of: .day, for: date) else { return Light() }
+        var t = day.start
+        var previous = isVisible(body, at: t, profile: profile)
+        var light = Light(visibleAtStart: previous)
+        let end = day.end.addingTimeInterval(-0.001)
+        while t < end {
+            if Task.isCancelled { return Light() }
+            let next = min(t.addingTimeInterval(120), end)
+            let up = isVisible(body, at: next, profile: profile)
+            if up != previous {
+                let edge = refine(body, profile: profile, before: t, after: next, rising: up)
                 if up, light.first == nil { light.first = edge }
                 if !up { light.last = edge }
             }
-            previous = (t, up)
-            t = t.addingTimeInterval(120)
+            previous = up
+            t = next
         }
         return light
     }

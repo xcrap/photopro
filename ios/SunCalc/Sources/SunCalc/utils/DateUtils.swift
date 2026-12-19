@@ -35,9 +35,4 @@ class DateUtils {
 	class func toDays(date: Date) -> Double {
         return DateUtils.toJulian(date: date) - J2000
 	}
-
-    class func getHoursLater(date: Date, hours: Double) -> Date? {
-        let calendar: Calendar = Calendar(identifier: Calendar.Identifier.gregorian)
-        return calendar.date(byAdding: .second, value: Int(hours*60*60), to: date)
-    }
 }
