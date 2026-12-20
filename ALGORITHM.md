@@ -133,12 +133,12 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
   - Between full evaluations of the series every 4 hours, the geocentric position is interpolated with 4-point Lagrange polynomials (error below 0.00001°).
   - The first rise and the first set inside the interval are kept. An instant equal to the end belongs to the next day.
   - A spell above or below the horizon shorter than 5 minutes can be missed.
-- **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted).
+- **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted). The Moon tab shows `—` with "Moon stays up all day" or "Moon stays below the horizon".
 - In refracted terms the centre is at about −0.34° at rise and set (−0.26° − 34′ + 0.484°). The map's sky path uses −0.34° as the Moon's horizon, so the path meets the rise and set rays.
 
 ### Distance, phases and illumination
 
-- **Moon distance** = Δ. It is used for supermoons and the displayed distance.
+- **Moon distance** = Δ. It is used for supermoons and the displayed distance. Below 362,000 km the Moon tab labels it "Supermoon distance" inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full), otherwise "Near perigee".
 - **Sun apparent longitude** λ☉ = Solar Longitude (below) − 0.00569°.
 - **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon. Both longitudes leave out nutation, so it cancels.
 - **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against SunCalc's own Sun. That Sun trails the equinox of date (by about 0.45° in 2026), so the fraction is within 0.5% and the phase within about an hour, except at new moon, where waxing and waning swap.

@@ -28,17 +28,22 @@ enum MoonCalculator {
         return "\u{1F318}"
     }
 
-    /// Moonrise/moonset during the local day (location time zone) containing `date`.
-    static func getMoonRiseSet(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rise: Date?, set: Date?) {
+    /// SunCalc moon times for the local day (location time zone) containing `date`.
+    private static func moonTimes(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> MoonTimes? {
         let calendar = AstroDateHelper.calendar(for: timeZone)
-        guard let day = calendar.dateInterval(of: .day, for: date) else { return (nil, nil) }
-        let times = SunCalc.getMoonTimes(
+        guard let day = calendar.dateInterval(of: .day, for: date) else { return nil }
+        return SunCalc.getMoonTimes(
             date: day.start,
             latitude: lat,
             longitude: lon,
             until: day.end
         )
-        return (times.rise, times.set)
+    }
+
+    /// Moonrise/moonset during the local day (location time zone) containing `date`.
+    static func getMoonRiseSet(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rise: Date?, set: Date?) {
+        let times = moonTimes(date: date, lat: lat, lon: lon, timeZone: timeZone)
+        return (times?.rise, times?.set)
     }
 
     /// Get comprehensive moon data for a given instant and location.
@@ -46,7 +51,7 @@ enum MoonCalculator {
     static func getMoonData(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> MoonData {
         let illumination = SunCalc.getMoonIllumination(timeAndDate: date)
         let position = SunCalc.getMoonPosition(timeAndDate: date, latitude: lat, longitude: lon)
-        let riseSet = getMoonRiseSet(date: date, lat: lat, lon: lon, timeZone: timeZone)
+        let riseSet = moonTimes(date: date, lat: lat, lon: lon, timeZone: timeZone)
 
         let phase = illumination.phase
         let fraction = illumination.fraction
@@ -74,8 +79,10 @@ enum MoonCalculator {
             altitude: altitudeDeg,
             azimuth: azimuthDeg,
             tiltAngle: tiltAngle,
-            moonrise: riseSet.rise,
-            moonset: riseSet.set
+            moonrise: riseSet?.rise,
+            moonset: riseSet?.set,
+            alwaysUp: riseSet?.alwaysUp ?? false,
+            alwaysDown: riseSet?.alwaysDown ?? false
         )
     }
 

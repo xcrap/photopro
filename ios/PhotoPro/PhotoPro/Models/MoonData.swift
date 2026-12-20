@@ -13,6 +13,20 @@ struct MoonData: Sendable {
     var tiltAngle: Double
     var moonrise: Date?
     var moonset: Date?
+    /// No moonrise or moonset that local day and the Moon is up the whole time.
+    var alwaysUp = false
+    /// No moonrise or moonset that local day and the Moon is below the horizon the whole time.
+    var alwaysDown = false
+
+    /// Why moonrise and moonset are absent, worded like the Sun's polar notice.
+    var riseSetNotice: String? {
+        if alwaysUp { return "Moon stays up all day" }
+        if alwaysDown { return "Moon stays below the horizon" }
+        return nil
+    }
+
+    /// Inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full).
+    var isNearFull: Bool { phase >= 0.475 && phase < 0.525 }
 }
 
 struct FullMoonEvent: Identifiable, Sendable {

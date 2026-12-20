@@ -22,9 +22,9 @@ struct MoonCurrentTab: View {
             )
 
             ObservatoryHeading("Moon times")
-            eventRow("Moonrise", symbol: "moonrise", time: moon.moonrise)
+            eventRow("Moonrise", symbol: "moonrise", time: moon.moonrise, missing: moon.riseSetNotice)
             ObservatoryDivider()
-            eventRow("Moonset", symbol: "moonset", time: moon.moonset)
+            eventRow("Moonset", symbol: "moonset", time: moon.moonset, missing: moon.riseSetNotice)
             if let full {
                 ObservatoryDivider()
                 eventRow("Next full moon", symbol: "moon.circle", time: full.date,
@@ -40,7 +40,8 @@ struct MoonCurrentTab: View {
                                    symbol: "mountain.2", accent: Theme.moonAccent, compact: true)
                     ObservatoryRow("Distance", value: Formatting.formatDistance(moon.distance),
                                    symbol: "arrow.left.and.right", accent: Theme.moonAccent,
-                                   note: moon.distance < MoonEphemeris.supermoonDistanceKm ? "Supermoon distance" : nil,
+                                   note: moon.distance < MoonEphemeris.supermoonDistanceKm
+                                       ? (moon.isNearFull ? "Supermoon distance" : "Near perigee") : nil,
                                    compact: true)
                 }
                 .observatoryPanel()
@@ -75,7 +76,7 @@ struct MoonCurrentTab: View {
     }
 
     @ViewBuilder
-    private func eventRow(_ title: String, symbol: String, time date: Date?, value: String? = nil) -> some View {
+    private func eventRow(_ title: String, symbol: String, time date: Date?, value: String? = nil, missing: String? = nil) -> some View {
         if let date {
             NavigationLink(value: ShotMap(time: date, body: .moon)) {
                 ObservatoryRow(title, value: value ?? time(date), symbol: symbol, accent: Theme.moonAccent)
@@ -84,7 +85,7 @@ struct MoonCurrentTab: View {
             .accessibilityHint("Show on the map at \(time(date))")
         } else {
             ObservatoryRow(title, value: time(nil), symbol: symbol, accent: Theme.moonAccent,
-                           note: "No \(title.lowercased()) this day")
+                           note: missing ?? "No \(title.lowercased()) this day")
         }
     }
 }
