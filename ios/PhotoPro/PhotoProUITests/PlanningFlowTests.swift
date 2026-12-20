@@ -9,10 +9,44 @@ final class PlanningFlowTests: XCTestCase {
         add(attachment)
     }
 
-    func testDatePickerAndLocationControls() {
+    /// A fresh simulator asks for location access at launch. Declining keeps the stored location
+    /// (New York on a fresh install), so the flow does not depend on the simulator's position.
+    private func launch() -> XCUIApplication {
         continueAfterFailure = false
+        addUIInterruptionMonitor(withDescription: "Location access") { alert in
+            for label in ["Don’t Allow", "Don't Allow"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
+            }
+            return false
+        }
         let app = XCUIApplication()
         app.launch()
+        return app
+    }
+
+    private func goBack(_ app: XCUIApplication) {
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+    }
+
+    /// The clock at the start of the map slider's spoken value, "16:32 EST" or "4:32 PM EST".
+    private func clock(_ slider: XCUIElement) -> String {
+        let value = slider.value as? String ?? ""
+        return value.split(separator: " ").dropLast().joined(separator: " ")
+    }
+
+    /// Waits until one of the elements exists and returns it.
+    private func first(of elements: [XCUIElement], timeout: TimeInterval) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let found = elements.first(where: \.exists) { return found }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return nil
+    }
+
+    func testDatePickerAndLocationControls() {
+        let app = launch()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let initialDay = date.label
@@ -29,47 +63,62 @@ final class PlanningFlowTests: XCTestCase {
     }
 
     func testObservatoryNavigation() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
+        let app = launch()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let initialDay = date.label
         let event = app.buttons["lightEventMap"].firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 5))
         capture("LiveHome")
+        // "Sunset, 16:32": the map must open on that exact time.
+        let eventClock = String(event.label.split(separator: ", ").last ?? "")
         event.tap()
-        XCTAssertTrue(app.sliders["mapTimeSlider"].waitForExistence(timeout: 10))
+        let slider = app.sliders["mapTimeSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
         XCTAssertTrue(app.segmentedControls.buttons["Sun"].isSelected)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(clock(slider), eventClock)
+        goBack(app)
         XCTAssertTrue(event.waitForExistence(timeout: 5))
         XCTAssertEqual(date.label, initialDay)
 
+        // The forecast needs the network: expect either its tiles or its unavailable state.
         let sunset = app.buttons["homeForecast.sunset"]
-        if sunset.exists {
+        let outcome = first(of: [sunset, app.staticTexts["Shooting conditions"]], timeout: 15)
+        XCTAssertNotNil(outcome, "Neither a forecast nor the forecast error appeared")
+        let hasForecast = outcome == sunset
+        if hasForecast {
             sunset.tap()
             XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
             capture("Conditions")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            goBack(app)
         }
         for tab in ["Sun", "Moon", "Night", "Week"] {
             app.buttons[tab].firstMatch.tap()
             XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
             XCTAssertEqual(date.label, initialDay)
             capture("Live" + tab)
+            if tab == "Night" {
+                // The toolbar map opens on the tab's body.
+                app.navigationBars[tab].buttons["planOnMap"].tap()
+                XCTAssertTrue(slider.waitForExistence(timeout: 10))
+                XCTAssertTrue(app.segmentedControls.buttons["Moon"].isSelected)
+                goBack(app)
+                XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
+            }
         }
-        let segment = app.segmentedControls.buttons["Night"]
-        if segment.exists {
+        if hasForecast {
+            let segment = app.segmentedControls.buttons["Night"]
+            XCTAssertTrue(segment.waitForExistence(timeout: 5))
             segment.tap()
             XCTAssertTrue(segment.isSelected)
             capture("WeekNight")
+        } else {
+            XCTAssertTrue(app.staticTexts["Forecast unavailable"].exists)
         }
     }
 
     func testSharedDayAndEventPreview() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
+        let app = launch()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let original = date.label
@@ -87,27 +136,46 @@ final class PlanningFlowTests: XCTestCase {
         opportunities.tap()
         let mapLink = app.buttons["opportunityMap"].firstMatch
         XCTAssertTrue(mapLink.waitForExistence(timeout: 8))
+        // The first card's date, "Wed, Dec 23, 2026".
+        let cardDate = app.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", "^[A-Z][a-z]{2}, [A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}$")
+        ).firstMatch
+        XCTAssertTrue(cardDate.exists)
+        let eventDay = String(cardDate.label.dropFirst(5))
         capture("Opportunity")
-        // XCTest scrolls the first result into view on smaller displays.
-        if !mapLink.isHittable {
+        // The first result sits under the tab bar on smaller displays.
+        for _ in 0..<3 where !mapLink.isHittable {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40)))
         }
+        XCTAssertTrue(mapLink.isHittable)
         capture("Alignments")
         mapLink.tap()
+
+        // The map opens on the alignment's day, at its moonrise or moonset.
         let time = app.sliders["mapTimeSlider"]
         XCTAssertTrue(time.waitForExistence(timeout: 10))
         XCTAssertTrue(app.segmentedControls.buttons["Moon"].isSelected)
-        let eventTime = time.value as? String
-        XCTAssertNotNil(eventTime)
+        XCTAssertTrue(date.label.hasSuffix(eventDay), "\(date.label) is not \(eventDay)")
+        let rows = [app.buttons["mapEvent.moonrise"], app.buttons["mapEvent.moonset"]].filter(\.exists)
+        XCTAssertFalse(rows.isEmpty)
+        let eventTime = clock(time)
+        XCTAssertTrue(rows.contains { $0.label.contains(eventTime) }, "No Moon row at \(eventTime)")
         let preview = date.label
         capture("Map")
+
+        // Scrubbing and the event rows change the time, never the day.
         let next = app.buttons["One minute later"]
         let step = next.isEnabled ? next : app.buttons["One minute earlier"]
         step.tap()
-        XCTAssertNotEqual(time.value as? String, eventTime)
+        XCTAssertNotEqual(clock(time), eventTime)
         XCTAssertEqual(date.label, preview)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let row = rows[rows.count - 1]
+        row.tap()
+        XCTAssertTrue(row.label.contains(clock(time)))
+        XCTAssertEqual(date.label, preview)
+
+        goBack(app)
         XCTAssertTrue(opportunities.waitForExistence(timeout: 8))
         XCTAssertEqual(date.label, tomorrow)
         app.buttons["Home"].firstMatch.tap()
