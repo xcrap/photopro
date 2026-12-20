@@ -402,7 +402,10 @@ The visibility label describes the maximum altitude of the radiant and is shown 
 
 ## Zodiac Signs
 
-Determined by ecliptic longitude relative to J2000 epoch, mapped to 30° segments starting from Aries (0°).
+Tropical zodiac: the ecliptic longitude for the equinox of date, in 30° segments starting from Aries (0°).
+
+- **Sun:** with d = days since J2000.0 (UT), `L = 280.460° + 0.9856474°·d`, `g = 357.528° + 0.9856003°·d` and `λ = L + 1.915°·sin g + 0.020°·sin 2g`.
+- **Moon:** the Meeus longitude λ☾ (Moon Ephemeris).
 
 ## Solar Longitude
 

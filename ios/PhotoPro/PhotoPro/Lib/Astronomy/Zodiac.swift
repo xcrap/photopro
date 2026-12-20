@@ -29,9 +29,9 @@ enum Zodiac {
         return (zodiacSigns[0].sign, zodiacSigns[0].symbol)
     }
 
-    /// Calculate the approximate moon zodiac sign.
+    /// The moon's zodiac sign from its Meeus ecliptic longitude (equinox of date).
     static func getMoonZodiacSign(date: Date) -> String {
-        let moonLongitude = getApproxMoonEclipticLongitude(date)
+        let moonLongitude = MoonEphemeris.eclipticLongitude(at: date)
 
         for i in stride(from: zodiacSigns.count - 1, through: 0, by: -1) {
             if moonLongitude >= zodiacSigns[i].startDeg {
@@ -55,27 +55,5 @@ enum Zodiac {
         if eclipticLon < 0 { eclipticLon += 360 }
 
         return eclipticLon
-    }
-
-    /// Approximate the moon's ecliptic longitude for a given date.
-    private static func getApproxMoonEclipticLongitude(_ date: Date) -> Double {
-        let j2000 = Date(timeIntervalSince1970: 946728000)
-        let d = date.timeIntervalSince(j2000) / 86400
-
-        let L = (218.316 + 13.176396 * d).truncatingRemainder(dividingBy: 360)
-        let M = (134.963 + 13.064993 * d).truncatingRemainder(dividingBy: 360)
-        let F = (93.272 + 13.229350 * d).truncatingRemainder(dividingBy: 360)
-
-        let Mrad = M * .pi / 180
-        let Frad = F * .pi / 180
-
-        let longitude = L + 6.289 * sin(Mrad)
-            + 1.274 * sin(2 * Frad - Mrad)
-            + 0.658 * sin(2 * Frad)
-
-        var normalized = longitude.truncatingRemainder(dividingBy: 360)
-        if normalized < 0 { normalized += 360 }
-
-        return normalized
     }
 }
