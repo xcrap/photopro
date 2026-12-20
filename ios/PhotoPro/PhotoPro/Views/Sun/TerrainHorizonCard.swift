@@ -74,11 +74,14 @@ private struct TerrainRetryButton: View {
     @Environment(LocationStore.self) private var locationStore
 
     var body: some View {
-        Button("Retry terrain") {
-            Task { await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude) }
+        Button(horizonStore.isRetrying ? "Retrying terrain…" : "Retry terrain") {
+            Task {
+                await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude, retry: true)
+            }
         }
         .font(Theme.captionFont.weight(.semibold))
         .frame(minHeight: 44)
+        .disabled(horizonStore.isRetrying)
     }
 }
 

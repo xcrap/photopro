@@ -20,7 +20,9 @@ struct HorizonProfile: Sendable {
     /// False if the observer's ground elevation is unavailable.
     var hasElevationData = true
     var isPartial = false
-    var hasMissingTiles = false
+    /// Tiles that could not be read; a retry can fill them.
+    var missingTiles = 0
+    var hasMissingTiles: Bool { missingTiles > 0 }
     let id = UUID()
 
     static func unavailable(latitude: Double, longitude: Double) -> Self {
@@ -78,15 +80,30 @@ enum TerrainHorizon {
             return .unavailable(latitude: latitude, longitude: longitude)
         }
         let earth = Geodesy.earthRadius
+        // A missing sample, the observer's ground included, falls back to the next coarser zoom: 12 → 10 → 8.
         let fine = mosaics[0].sample(latitude: latitude, longitude: longitude)
-        let ground = fine.isFinite ? fine : mosaics[2].sample(latitude: latitude, longitude: longitude)
+        var ground = fine
+        for coarser in mosaics.dropFirst() where !ground.isFinite {
+            ground = coarser.sample(latitude: latitude, longitude: longitude)
+        }
         guard ground.isFinite else { return .unavailable(latitude: latitude, longitude: longitude) }
-        let missingTiles = mosaics.contains(where: \.isPartial)
-        var partial = !fine.isFinite || missingTiles
+        let missingTiles = mosaics.reduce(0) { $0 + $1.cols * $1.rows - $1.loadedTiles }
+        var partial = !fine.isFinite || missingTiles > 0
         let elevation = max(0, ground)
         let eye = elevation + eyeHeight
-        let cosLat = cos(latitude * .pi / 180)
         let degreesPerRadian = 180 / Double.pi
+
+        // Every ray samples the same distances, so their arcs, curvature drops and zoom levels are shared.
+        var steps: [(distance: Double, sinArc: Double, cosArc: Double, drop: Double, level: Int)] = []
+        var d = 25.0
+        while d <= maxDistance {
+            let arc = d / earth
+            steps.append((d, sin(arc), cos(arc), (d * d) / (2 * earth) * (1 - refraction),
+                          d < 4_000 ? 0 : (d < 30_000 ? 1 : 2)))
+            d += max(15, d * 0.008)
+        }
+        let sinLat = sin(latitude * .pi / 180)
+        let cosLat = cos(latitude * .pi / 180)
 
         var angles = [Float](repeating: 0, count: HorizonProfile.rayCount)
         var distances = [Float](repeating: 0, count: HorizonProfile.rayCount)
@@ -101,26 +118,28 @@ enum TerrainHorizon {
             var bestDistance = maxDistance
             var bestSea = true
 
-            var d = 25.0
-            while d <= maxDistance {
-                let lat = latitude + (d * north / earth) * degreesPerRadian
-                let lon = longitude + (d * east / (earth * cosLat)) * degreesPerRadian
-                let level = d < 4_000 ? 0 : (d < 30_000 ? 1 : 2)
-                var h = mosaics[level].sample(latitude: lat, longitude: lon)
+            for step in steps {
+                // Great-circle destination, as in Geodesy.destination, but with the longitude
+                // left continuous across the date line because the mosaics extend past ±180°.
+                let sinSampleLat = sinLat * step.cosArc + cosLat * step.sinArc * north
+                let lat = asin(sinSampleLat) * degreesPerRadian
+                let lon = longitude
+                    + atan2(east * step.sinArc * cosLat, step.cosArc - sinLat * sinSampleLat) * degreesPerRadian
+                var h = mosaics[step.level].sample(latitude: lat, longitude: lon)
                 if !h.isFinite {
                     partial = true
-                    if level != 2 { h = mosaics[2].sample(latitude: lat, longitude: lon) }
+                    for coarser in mosaics[(step.level + 1)...] where !h.isFinite {
+                        h = coarser.sample(latitude: lat, longitude: lon)
+                    }
                 }
                 let measured = h.isFinite
                 if !measured { h = 0 }
-                let drop = (d * d) / (2 * earth) * (1 - refraction)
-                let angle = atan((h - drop - eye) / d)
+                let angle = atan((h - step.drop - eye) / step.distance)
                 if angle > best {
                     best = angle
-                    bestDistance = d
+                    bestDistance = step.distance
                     bestSea = measured && h < 1
                 }
-                d += max(15, d * 0.008)
             }
 
             angles[ray] = Float(best * degreesPerRadian)
@@ -130,7 +149,7 @@ enum TerrainHorizon {
 
         return HorizonProfile(latitude: latitude, longitude: longitude, elevation: elevation,
                               angles: angles, distances: distances, sea: sea,
-                              isPartial: partial, hasMissingTiles: missingTiles)
+                              isPartial: partial, missingTiles: missingTiles)
     }
 
     // MARK: - First and last light

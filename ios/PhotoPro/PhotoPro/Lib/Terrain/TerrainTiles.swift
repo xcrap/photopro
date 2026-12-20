@@ -8,7 +8,7 @@ import ImageIO
 actor TerrainTileStore {
     static let shared = TerrainTileStore()
 
-    static let urlTemplate = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+    static let urlTemplate = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"
     static let tileSize = 256
     private static let maxCachedTiles = 160 // 128 KB each
 
@@ -23,7 +23,11 @@ actor TerrainTileStore {
 
     init(configuration: URLSessionConfiguration = .default) {
         // Elevation tiles never change, so a disk cache lets the skyline work offline later.
-        configuration.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024)
+        // Its own directory keeps it apart from URLCache.shared, which the weather requests use.
+        let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appending(path: "TerrainTiles", directoryHint: .isDirectory)
+        configuration.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024,
+                                          directory: directory)
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         configuration.timeoutIntervalForRequest = 12
         configuration.httpMaximumConnectionsPerHost = 6

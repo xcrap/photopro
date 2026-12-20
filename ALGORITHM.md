@@ -67,16 +67,19 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
 
 ### Skyline
 
-- **Elevation data:** Mapzen Terrarium tiles (`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`).
+- **Elevation data:** Mapzen Terrarium tiles (`https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png`).
+  - Keep them in a disk cache of their own (`Caches/TerrainTiles`, 200 MB), apart from the weather requests' shared cache.
   - Decode with `elevation = R·256 + G + B/256 − 32768` metres, with no colour conversion.
   - Clamp negative values (sea) to 0.
 - **Mosaics:** zoom 12 within 4.5 km, zoom 10 within 32 km, and zoom 8 within 170 km of the point. Sample them with bilinear interpolation.
   - Bound the three mosaics to 7 × 7, 9 × 9 and 11 × 11 tiles respectively, with up to six tile reads at once per mosaic. Wrap at the antimeridian. Outside Mercator coverage (±85.05112878°) report terrain unavailable. Mark incomplete rays as estimates.
   - For a sample point within 4 km of the observer use zoom 12; within 30 km, zoom 10; otherwise zoom 8.
-  - For a missing fine sample try zoom 8. Missing tiles must stay distinguishable from measured sea level. Indicate incomplete or unavailable coverage and allow a retry.
+  - For a missing sample, including the observer's own ground, try the next coarser zoom: 12, then 10, then 8. Missing tiles must stay distinguishable from measured sea level. Indicate incomplete or unavailable coverage and allow a retry.
+  - Keep a skyline with missing tiles on screen. Request its missing tiles again in the background only on Retry, or on a later visit at least 5 minutes after the last request. Replace it only when the new skyline has fewer missing tiles; a complete skyline is final.
 - **Observer eye:** ground elevation at the point + 1.7 m.
 - **Rays:** 720 rays, one every 0.5° of azimuth from north.
   - Along each ray, sample from d = 25 m outward with step `max(15 m, 0.008·d)`, up to 160 km.
+  - Each sample is the great-circle destination at distance d along the ray's initial bearing, on a sphere of radius R (below). Keep its longitude continuous across ±180°, as the mosaics are.
   - At each sample: `drop = d² / (2R) · (1 − 0.13)` with R = 6,371,008.8 m (Earth's curvature minus terrestrial refraction), and angle = `atan((h − drop − eye) / d)`.
   - Skyline angle for the ray = the maximum angle, in degrees. Keep its distance, and whether that point is sea (`h < 1`).
 - **Skyline at any azimuth:** linear interpolation between the two neighbouring rays.
@@ -189,7 +192,7 @@ Summary, first match: clear sky or all layers clear below 55 → "Clouds may hid
 | Fair | ≥ 50 |
 | Poor | < 50 |
 
-The summary describes the forecast independently of its numeric score. At night, prioritize warnings for clear sky or wind scores below 55 and humidity scores below 50, then describe gaps in the clouds for clear sky scores below 80. For sunsets, mention favorable high clouds only when the high cloud score is at least 75 and both wind and blocking cloud scores are at least 70.
+The summary describes the forecast independently of its numeric score. At night, prioritize warnings for clear sky or wind scores below 55 and humidity scores below 50, then describe gaps in the clouds for clear sky scores below 80. For sunsets, first warn about lower clouds when the blocking cloud score is below 45. Then mention favorable high clouds only when the high cloud score is at least 75 and both wind and blocking cloud scores are at least 70. Otherwise warn about wind when the wind score is below 50.
 
 ### Daily photo score
 
@@ -218,6 +221,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
   - timingAlignment = `100 − (timeDiffMinutes / 30) × 100`, clamped
 - Combined score = `0.5 × astronomy + 0.5 × weather` (astronomy only if no forecast covers the event)
 - Weather for an opportunity = sunset profile at the Sun event time. Label a score without weather as astronomy only.
+- Event weather (opportunities, eclipses, comets, full moons) uses the forecast hour nearest the event instant, and only within 2 hours of it. Otherwise the event has no weather score.
 
 ## Proximity Finder (Moon/Sun Photo Opportunities)
 
@@ -378,10 +382,16 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
   - Request `timezone=auto` and `timeformat=unixtime`. Hourly `time` values are then absolute instants, and `timezone` gives the location's IANA zone.
   - Never parse offset-less local timestamps as device time.
   - Prefer `forecast_days=7`, which starts at the location's local today. If you send explicit `start_date` / `end_date` instead, they must be location-local dates formatted with a fixed Gregorian / POSIX locale.
+  - Send `latitude` and `longitude` rounded to 3 decimals, the cache key's precision. The forecast keeps the requested coordinates.
+- **Requests:** a dedicated session with a 15 s request timeout.
+  - Make up to 3 attempts, 0.5 s and 1 s apart. Retry only a timed-out, lost or refused connection and HTTP 408 or 5xx. Any other failure, such as being offline or HTTP 404, fails at once.
+  - Honour `Retry-After` (seconds or an HTTP date) by waiting at least that long before the next attempt, and retry a 429 only when it carries one. A `Retry-After` above 10 s fails at once.
+  - A body that cannot be decoded, or that has no complete hour, means no forecast ("Weather forecast is unavailable").
 - **Cache:** UserDefaults, 3-hour TTL.
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
   - Keep at most the 10 most recent locations.
 - **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.
+- **Failed refresh:** with a cached forecast, warn that it is shown instead of live weather. The next automatic check, within 30 minutes, clears the warning if the cache is still fresh; a new fetch also clears it.
 
 ## Appendix — Meeus Table 47.A (Moon longitude and distance)
 

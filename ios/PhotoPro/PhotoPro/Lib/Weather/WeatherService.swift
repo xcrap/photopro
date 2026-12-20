@@ -3,7 +3,10 @@ import Foundation
 private let hourlyParams = "wind_speed_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m"
 private let retryAttempts = 2
 private let retryBaseDelayMs: UInt64 = 500
-private let retryableStatusCodes: Set<Int> = [408, 429, 500, 502, 503, 504]
+/// A longer `Retry-After` fails at once rather than keep the forecast loading.
+private let maxRetryAfterSeconds = 10.0
+/// Only a dropped or stalled connection can succeed a moment later. Offline cannot.
+private let transientErrors: Set<URLError.Code> = [.timedOut, .networkConnectionLost, .cannotConnectToHost]
 
 enum WeatherServiceError: Error, LocalizedError {
     case requestFailed(Int)
@@ -38,14 +41,24 @@ private struct OpenMeteoResponse: Decodable {
 }
 
 enum WeatherService {
+    /// A stalled link gives up after 15 s rather than the default 60 s.
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 15
+        return URLSession(configuration: configuration)
+    }()
+
     /// Fetch the 7-day hourly forecast from Open-Meteo (ALGORITHM.md → "Weather Data Source"):
     /// `timezone=auto` + `timeformat=unixtime`, so hourly times are absolute instants and the
     /// response carries the location's IANA time zone. `forecast_days=7` starts at local today.
-    static func fetchForecast(latitude: Double, longitude: Double, days: Int = 7) async throws -> WeatherForecast {
+    /// The coordinates are sent at the cache key's precision; the forecast keeps the requested ones.
+    static func fetchForecast(
+        latitude: Double, longitude: Double, days: Int = 7, session: URLSession = WeatherService.session
+    ) async throws -> WeatherForecast {
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(latitude)),
-            URLQueryItem(name: "longitude", value: String(longitude)),
+            URLQueryItem(name: "latitude", value: String(format: "%.3f", latitude)),
+            URLQueryItem(name: "longitude", value: String(format: "%.3f", longitude)),
             URLQueryItem(name: "hourly", value: hourlyParams),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "timeformat", value: "unixtime"),
@@ -56,13 +69,19 @@ enum WeatherService {
             throw WeatherServiceError.networkError("Invalid URL")
         }
 
-        let data = try await fetchWithRetry(url: url)
+        let data = try await fetchWithRetry(url: url, session: session)
         try Task.checkCancellation()
         return try decodeForecast(data, latitude: latitude, longitude: longitude)
     }
 
     static func decodeForecast(_ data: Data, latitude: Double, longitude: Double) throws -> WeatherForecast {
-        let response = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
+        let response: OpenMeteoResponse
+        do {
+            response = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
+        } catch {
+            // An unreadable body is a missing forecast, not a message for the user.
+            throw WeatherServiceError.noData
+        }
         let raw = response.hourly
 
         // Keep only hours where every value is present.
@@ -104,26 +123,29 @@ enum WeatherService {
         )
     }
 
-    private static func fetchWithRetry(url: URL) async throws -> Data {
+    private static func fetchWithRetry(url: URL, session: URLSession) async throws -> Data {
         var lastError: Error = WeatherServiceError.networkError("Weather request failed")
+        var retryAfter = 0.0
 
         for attempt in 0...retryAttempts {
             try Task.checkCancellation()
             if attempt > 0 {
                 let delayMs = retryBaseDelayMs * UInt64(pow(2, Double(attempt - 1)))
-                try await Task.sleep(nanoseconds: delayMs * 1_000_000)
+                try await Task.sleep(for: .seconds(max(Double(delayMs) / 1000, retryAfter)))
             }
 
             let data: Data
             let response: URLResponse
             do {
-                (data, response) = try await URLSession.shared.data(from: url)
+                (data, response) = try await session.data(from: url)
             } catch let error as URLError where error.code == .cancelled {
                 throw CancellationError()
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 lastError = WeatherServiceError.networkError(error.localizedDescription)
+                guard let code = (error as? URLError)?.code, transientErrors.contains(code) else { throw lastError }
+                retryAfter = 0
                 continue
             }
 
@@ -137,11 +159,29 @@ enum WeatherService {
             }
 
             lastError = WeatherServiceError.requestFailed(httpResponse.statusCode)
+            // Retry timeouts and server errors, and a rate limit only when it says how long to wait.
             // Client errors (400 etc.) won't succeed on retry.
-            guard retryableStatusCodes.contains(httpResponse.statusCode) else { throw lastError }
+            let status = httpResponse.statusCode
+            let wait = retryAfterSeconds(httpResponse)
+            guard status == 408 || (500...599).contains(status) || (status == 429 && wait != nil),
+                  (wait ?? 0) <= maxRetryAfterSeconds else { throw lastError }
+            retryAfter = wait ?? 0
         }
 
         throw lastError
+    }
+
+    /// `Retry-After` in seconds, given as a number of seconds or as an HTTP date.
+    static func retryAfterSeconds(_ response: HTTPURLResponse, now: Date = Date()) -> Double? {
+        guard let value = response.value(forHTTPHeaderField: "Retry-After")?
+            .trimmingCharacters(in: .whitespaces) else { return nil }
+        if let seconds = Int(value) { return seconds >= 0 ? Double(seconds) : nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: value).map { max(0, $0.timeIntervalSince(now)) }
     }
 }
 

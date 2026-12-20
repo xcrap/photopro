@@ -1,0 +1,370 @@
+import CoreLocation
+import Foundation
+import Synchronization
+import Testing
+@testable import PhotoPro
+
+// MARK: - Terrain ray march
+
+struct TerrainRayMarchTests {
+    /// Measured ground around a point: 3 × 3 tiles at zoom 12, 5 × 5 at zoom 10 and 7 × 7 at zoom 8.
+    /// `nil` metres is a mosaic whose tiles all failed. `peak` raises a 9 × 3 pixel block to 3,000 m.
+    /// Longitudes stay continuous past ±180°, as the loader keeps them.
+    private func mosaic(zoom: Int, around latitude: Double, _ longitude: Double, metres: Int16? = 0,
+                        peak: (latitude: Double, longitude: Double)? = nil) -> ElevationMosaic {
+        let radius = zoom == 12 ? 1 : (zoom == 10 ? 2 : 3)
+        let side = 2 * radius + 1
+        let x0 = Int(floor(ElevationMosaic.worldX(longitude, zoom: zoom) / 256)) - radius
+        let y0 = Int(floor(ElevationMosaic.worldY(latitude, zoom: zoom) / 256)) - radius
+        let stride = side * 256
+        var data = [Int16](repeating: metres ?? ElevationMosaic.missing, count: stride * stride)
+        if let peak {
+            let px = Int(floor(ElevationMosaic.worldX(peak.longitude, zoom: zoom))) - x0 * 256
+            let py = Int(floor(ElevationMosaic.worldY(peak.latitude, zoom: zoom))) - y0 * 256
+            for row in (py - 1)...(py + 1) {
+                for col in (px - 4)...(px + 4) { data[row * stride + col] = 3_000 }
+            }
+        }
+        return ElevationMosaic(zoom: zoom, x0: x0, y0: y0, cols: side, rows: side, data: data,
+                               loadedTiles: metres == nil ? 0 : side * side)
+    }
+
+    /// A point along a great circle, with its longitude unwrapped next to the observer's.
+    private func destination(_ latitude: Double, _ longitude: Double, bearing: Double, meters: Double) -> (latitude: Double, longitude: Double) {
+        let point = Geodesy.destination(from: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+                                        bearing: bearing, meters: meters)
+        var lon = point.longitude
+        if lon - longitude > 180 { lon -= 360 }
+        if lon - longitude < -180 { lon += 360 }
+        return (point.latitude, lon)
+    }
+
+    private func skyline(_ latitude: Double, _ longitude: Double, peak: (latitude: Double, longitude: Double)) -> HorizonProfile {
+        TerrainHorizon.skyline(latitude: latitude, longitude: longitude, mosaics: [
+            mosaic(zoom: 12, around: latitude, longitude),
+            mosaic(zoom: 10, around: latitude, longitude),
+            mosaic(zoom: 8, around: latitude, longitude, peak: peak)
+        ])
+    }
+
+    @Test func aDistantPeakDueEastIsFoundOnTheEastRayAtHighLatitude() {
+        // At 60°N a flat latitude/longitude ray would pass 3 km north of this peak and find it near 91°.
+        let peak = destination(60, 10, bearing: 90, meters: 150_000)
+        let profile = skyline(60, 10, peak: peak)
+        let highest = profile.angles.indices.max { profile.angles[$0] < profile.angles[$1] }
+        #expect(!profile.isPartial)
+        #expect(highest == 180)
+        #expect(profile.angles[180] > 0.5)
+        #expect(abs(profile.skylineDistance(atAzimuth: 90) - 150_000) < 1_500)
+        #expect(!profile.skylineIsSea(atAzimuth: 90))
+        #expect(profile.skylineIsSea(atAzimuth: 91))
+    }
+
+    @Test func raysCrossTheDateLineInBothDirections() {
+        for (longitude, bearing) in [(179.99, 90.0), (-179.99, 270.0)] {
+            let peak = destination(-16.5, longitude, bearing: bearing, meters: 100_000)
+            #expect(abs(peak.longitude) > 180)
+            let profile = skyline(-16.5, longitude, peak: peak)
+            #expect(!profile.isPartial)
+            #expect(profile.angles[Int(bearing * 2)] > 0.5)
+            // The block is 9 pixels of about 590 m along the ray; its near edge forms the skyline.
+            #expect(abs(profile.skylineDistance(atAzimuth: bearing) - 100_000) < 2_700)
+        }
+    }
+
+    @Test func missingSamplesTryZoomTenBeforeZoomEight() {
+        // Zoom 12 failed, zoom 10 holds a 50 m plateau and zoom 8 is the sea.
+        let profile = TerrainHorizon.skyline(latitude: 60, longitude: 10, mosaics: [
+            mosaic(zoom: 12, around: 60, 10, metres: nil),
+            mosaic(zoom: 10, around: 60, 10, metres: 50),
+            mosaic(zoom: 8, around: 60, 10, metres: 0)
+        ])
+        #expect(profile.elevation == 50)
+        #expect(profile.isPartial)
+        #expect(profile.missingTiles == 9)
+        // Near samples come from the plateau at the observer's own ground, not the sea far below it.
+        #expect(abs(profile.skyline(atAzimuth: 45) + 0.039) < 0.001)
+
+        let nothing = TerrainHorizon.skyline(latitude: 60, longitude: 10, mosaics: [
+            mosaic(zoom: 12, around: 60, 10, metres: nil),
+            mosaic(zoom: 10, around: 60, 10, metres: nil),
+            mosaic(zoom: 8, around: 60, 10, metres: nil)
+        ])
+        #expect(!nothing.hasElevationData)
+    }
+}
+
+// MARK: - Horizon store
+
+/// Hands out skylines in order and counts the computations.
+private final class SkylineSource: Sendable {
+    private let state: Mutex<(profiles: [HorizonProfile], calls: Int)>
+
+    init(_ profiles: [HorizonProfile]) {
+        state = Mutex((profiles, 0))
+    }
+
+    var calls: Int { state.withLock { $0.calls } }
+
+    func next() -> HorizonProfile {
+        state.withLock { state in
+            state.calls += 1
+            return state.profiles.isEmpty ? .unavailable(latitude: 0, longitude: 0) : state.profiles.removeFirst()
+        }
+    }
+}
+
+@MainActor
+struct HorizonStoreTests {
+    private let latitude = 46.5
+    private let longitude = 7.9
+    private var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func profile(missingTiles: Int, angle: Float = 0) -> HorizonProfile {
+        HorizonProfile(latitude: latitude, longitude: longitude, elevation: 500,
+                       angles: [angle], distances: [1_000], sea: [false],
+                       isPartial: missingTiles > 0, missingTiles: missingTiles)
+    }
+
+    private func finishRetry(_ store: HorizonStore) async throws {
+        for _ in 0..<400 where store.isRetrying {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!store.isRetrying)
+    }
+
+    @Test func aPartialSkylineStaysOnScreenAndIsRetriedOnlyAfterAPause() async throws {
+        let partial = profile(missingTiles: 3)
+        let complete = profile(missingTiles: 0, angle: 2)
+        let source = SkylineSource([partial, complete])
+        let store = HorizonStore { _, _ in source.next() }
+
+        await store.load(latitude: latitude, longitude: longitude, now: start)
+        #expect(store.profile(for: key)?.id == partial.id)
+
+        // Revisiting the tab within the pause reuses the degraded skyline without downloading.
+        await store.load(latitude: latitude, longitude: longitude, now: start.addingTimeInterval(60))
+        #expect(store.profile(for: key)?.id == partial.id)
+        #expect(!store.isRetrying)
+        #expect(source.calls == 1)
+
+        // After the pause the partial skyline stays loaded while the retry runs.
+        await store.load(latitude: latitude, longitude: longitude,
+                         now: start.addingTimeInterval(HorizonStore.retryInterval + 1))
+        #expect(store.isRetrying)
+        #expect(store.profile(for: key)?.id == partial.id)
+        try await finishRetry(store)
+        #expect(store.profile(for: key)?.id == complete.id)
+        #expect(source.calls == 2)
+
+        // A complete skyline is never downloaded again.
+        await store.load(latitude: latitude, longitude: longitude, retry: true,
+                         now: start.addingTimeInterval(4 * HorizonStore.retryInterval))
+        #expect(!store.isRetrying)
+        #expect(store.profile(for: key)?.id == complete.id)
+        #expect(source.calls == 2)
+    }
+
+    @Test func retryKeepsThePartialSkylineUntilMoreTilesArrive() async throws {
+        let partial = profile(missingTiles: 3)
+        let unavailable = HorizonProfile.unavailable(latitude: latitude, longitude: longitude)
+        let same = profile(missingTiles: 3)
+        let better = profile(missingTiles: 1, angle: 1)
+        let source = SkylineSource([partial, unavailable, same, better])
+        let store = HorizonStore { _, _ in source.next() }
+        await store.load(latitude: latitude, longitude: longitude, now: start)
+
+        // Offline and equally incomplete retries keep the skyline, and its id, on screen.
+        for _ in 0..<2 {
+            await store.load(latitude: latitude, longitude: longitude, retry: true, now: start.addingTimeInterval(10))
+            try await finishRetry(store)
+            #expect(store.profile(for: key)?.id == partial.id)
+        }
+        await store.load(latitude: latitude, longitude: longitude, retry: true, now: start.addingTimeInterval(20))
+        try await finishRetry(store)
+        #expect(store.profile(for: key)?.id == better.id)
+        #expect(store.profile(for: key)?.hasMissingTiles == true)
+        #expect(source.calls == 4)
+    }
+}
+
+// MARK: - Weather requests
+
+/// Replays canned replies to the weather session and records each request.
+final class WeatherStubProtocol: URLProtocol {
+    enum Reply: Sendable {
+        case http(Int, headers: [String: String] = [:], body: Data = Data())
+        case failure(URLError.Code)
+    }
+
+    private static let state = Mutex<(replies: [Reply], requests: [URL])>(([], []))
+
+    static func session(_ replies: [Reply]) -> URLSession {
+        state.withLock { $0 = (replies, []) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [WeatherStubProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    static var requests: [URL] { state.withLock { $0.requests } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let reply = Self.state.withLock { state -> Reply in
+            state.requests.append(url)
+            // An unexpected extra request gets a failure that is never retried.
+            return state.replies.isEmpty ? .failure(.resourceUnavailable) : state.replies.removeFirst()
+        }
+        switch reply {
+        case .failure(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .http(let status, let headers, let body):
+            guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                 headerFields: headers) else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+/// One Open-Meteo hour, as the API returns it.
+private func forecastBody() throws -> Data {
+    try JSONSerialization.data(withJSONObject: [
+        "timezone": "Atlantic/Azores",
+        "hourly": [
+            "time": [1_800_000_000], "wind_speed_10m": [5], "cloud_cover": [10], "cloud_cover_low": [0],
+            "cloud_cover_mid": [0], "cloud_cover_high": [50], "relative_humidity_2m": [60]
+        ]
+    ])
+}
+
+/// The stub's replies are shared, so these run one at a time.
+@Suite(.serialized)
+struct WeatherServiceRequestTests {
+    private func failure(_ replies: [WeatherStubProtocol.Reply]) async -> WeatherServiceError? {
+        do {
+            _ = try await WeatherService.fetchForecast(latitude: 37.741, longitude: -25.67,
+                                                       session: WeatherStubProtocol.session(replies))
+            return nil
+        } catch {
+            return error as? WeatherServiceError
+        }
+    }
+
+    @Test func sendsRoundedCoordinatesAndKeepsTheRequestedOnes() async throws {
+        #expect(WeatherService.session.configuration.timeoutIntervalForRequest == 15)
+        let session = WeatherStubProtocol.session([.http(200, body: try forecastBody())])
+        let forecast = try await WeatherService.fetchForecast(latitude: 37.741_49, longitude: -25.670_51, session: session)
+        let url = try #require(WeatherStubProtocol.requests.first)
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(items.first { $0.name == "latitude" }?.value == "37.741")
+        #expect(items.first { $0.name == "longitude" }?.value == "-25.671")
+        #expect(forecast.latitude == 37.741_49)
+        #expect(forecast.cacheKey == LocationKey.make(latitude: 37.741_49, longitude: -25.670_51))
+        #expect(WeatherStubProtocol.requests.count == 1)
+    }
+
+    @Test func offlineAndClientErrorsFailWithoutRetrying() async {
+        let offline = await failure([.failure(.notConnectedToInternet)])
+        let isNetworkError = if case .networkError(_)? = offline { true } else { false }
+        #expect(isNetworkError)
+        #expect(WeatherStubProtocol.requests.count == 1)
+
+        let missing = await failure([.http(404)])
+        #expect(missing?.errorDescription == "Weather request failed (404)")
+        #expect(WeatherStubProtocol.requests.count == 1)
+    }
+
+    @Test func timeoutsAndServerErrorsAreRetried() async throws {
+        let session = WeatherStubProtocol.session([
+            .failure(.timedOut), .http(503), .http(200, body: try forecastBody())
+        ])
+        let forecast = try await WeatherService.fetchForecast(latitude: 37.741, longitude: -25.67, session: session)
+        #expect(forecast.hourly.count == 1)
+        #expect(WeatherStubProtocol.requests.count == 3)
+    }
+
+    @Test func aRateLimitWaitsForAShortRetryAfter() async throws {
+        let session = WeatherStubProtocol.session([
+            .http(429, headers: ["Retry-After": "1"]), .http(200, body: try forecastBody())
+        ])
+        let elapsed = try await ContinuousClock().measure {
+            _ = try await WeatherService.fetchForecast(latitude: 37.741, longitude: -25.67, session: session)
+        }
+        #expect(elapsed >= .seconds(1))
+        #expect(WeatherStubProtocol.requests.count == 2)
+    }
+
+    @Test func aRateLimitWithoutAShortRetryAfterFailsAtOnce() async {
+        let replies: [WeatherStubProtocol.Reply] = [
+            .http(429), .http(429, headers: ["Retry-After": "120"]), .http(503, headers: ["Retry-After": "3600"])
+        ]
+        for reply in replies {
+            let error = await failure([reply, reply, reply])
+            #expect(error?.errorDescription?.hasPrefix("Weather request failed") == true)
+            #expect(WeatherStubProtocol.requests.count == 1)
+        }
+    }
+
+    @Test func anUnreadableBodyIsReportedAsNoForecast() async {
+        let error = await failure([.http(200, body: Data("<html>Bad gateway</html>".utf8))])
+        #expect(error?.errorDescription == "Weather forecast is unavailable")
+        #expect(WeatherStubProtocol.requests.count == 1)
+    }
+
+    @Test func retryAfterIsSecondsOrAnHTTPDate() throws {
+        let url = try #require(URL(string: "https://api.open-meteo.com/v1/forecast"))
+        func wait(_ value: String) -> Double? {
+            let response = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": value])
+            return response.flatMap {
+                WeatherService.retryAfterSeconds($0, now: Date(timeIntervalSince1970: 1_445_412_475))
+            }
+        }
+        #expect(wait("7") == 7)
+        #expect(wait("Wed, 21 Oct 2015 07:28:00 GMT") == 5)
+        #expect(wait("-3") == nil)
+        #expect(wait("soon") == nil)
+    }
+}
+
+// MARK: - Weather store and Home
+
+@MainActor
+struct WeatherWarningTests {
+    @Test func aFailedRefreshOfAFreshForecastClearsAtTheNextCheck() async throws {
+        let suite = "WeatherTerrainFixTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
+        let fresh = try WeatherService.decodeForecast(try forecastBody(), latitude: 37.741, longitude: -25.67)
+        await WeatherStore(defaults: defaults) { _, _ in fresh }.fetchForecast(latitude: 37.741, longitude: -25.67)
+
+        let offline = WeatherStore(defaults: defaults) { _, _ in throw URLError(.notConnectedToInternet) }
+        await offline.fetchForecast(latitude: 37.741, longitude: -25.67, force: true)
+        #expect(offline.forecast != nil)
+        #expect(offline.error == "Live weather unavailable. Showing cached forecast.")
+        #expect(offline.nextCheck(after: Date(), timeZone: zone) <= 30 * 60)
+
+        // The next automatic check finds the cache fresh, so nothing is fetched and the warning goes.
+        await offline.fetchForecast(latitude: 37.741, longitude: -25.67)
+        #expect(offline.error == nil)
+        #expect(!offline.isLoading)
+    }
+
+    @Test func homeSaysTheDateHasNoForecastBeforeAFailedRefresh() {
+        let failed = "Live weather unavailable. Showing cached forecast."
+        let saved = ShootingForecast.emptyMessage(hasForecast: true, error: failed)
+        #expect(saved.text == "No forecast for this date. Check Week for available hours.")
+        #expect(saved.detail == failed)
+        let none = ShootingForecast.emptyMessage(hasForecast: false, error: "The Internet connection appears to be offline.")
+        #expect(none.text == "The Internet connection appears to be offline.")
+        #expect(none.detail == nil)
+        #expect(ShootingForecast.emptyMessage(hasForecast: true, error: nil).detail == nil)
+    }
+}

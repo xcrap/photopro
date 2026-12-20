@@ -6,6 +6,8 @@ import Observation
 @MainActor
 @Observable
 final class HorizonStore {
+    typealias Compute = @Sendable (Double, Double) async -> HorizonProfile
+
     enum State {
         case idle
         case loading
@@ -14,12 +16,27 @@ final class HorizonStore {
     }
 
     private(set) var state: State = .idle
+    /// A skyline with missing tiles stays loaded while they are requested again.
+    private(set) var isRetrying = false
     private var currentKey: String?
+    @ObservationIgnored private let compute: Compute
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var readers: Set<UUID> = []
-    @ObservationIgnored private var cache: [String: HorizonProfile] = [:]
+    @ObservationIgnored private var cache: [String: Entry] = [:]
     @ObservationIgnored private var order: [String] = []
     private static let maxProfiles = 12
+    /// Missing tiles are requested again on Retry, or on a later visit after this pause.
+    static let retryInterval: TimeInterval = 5 * 60
+
+    private struct Entry {
+        var profile: HorizonProfile
+        /// When the tiles were last requested.
+        var requested: Date
+    }
+
+    init(compute: @escaping Compute = { await TerrainHorizon.compute(latitude: $0, longitude: $1) }) {
+        self.compute = compute
+    }
 
     /// Avoid displaying another location's result or failure while switching pins.
     func state(for key: String) -> State {
@@ -33,29 +50,46 @@ final class HorizonStore {
 
     /// Sun and Map can both request the same skyline. A reader leaving only
     /// cancels the shared operation once the last reader has disappeared.
-    func load(latitude: Double, longitude: Double) async {
+    /// A skyline with missing tiles is retried in the background, without readers,
+    /// after `retryInterval` or at once with `retry`; only a location change cancels it.
+    func load(latitude: Double, longitude: Double, retry: Bool = false, now: Date = Date()) async {
         guard !Task.isCancelled else { return }
         let key = LocationKey.make(latitude: latitude, longitude: longitude)
         if currentKey != key {
             pending?.cancel()
             pending = nil
             readers.removeAll()
+            isRetrying = false
             currentKey = key
         }
         if let cached = cache[key] {
-            state = .loaded(cached)
+            state = .loaded(cached.profile)
+            // Keep a skyline with missing tiles on screen and request them again in the background.
+            guard cached.profile.hasMissingTiles, pending == nil,
+                  retry || now.timeIntervalSince(cached.requested) >= Self.retryInterval else { return }
+            cache[key]?.requested = now
+            isRetrying = true
+            let compute = self.compute
+            pending = Task(priority: retry ? .userInitiated : .utility) { [weak self] in
+                let profile = await compute(latitude, longitude)
+                guard !Task.isCancelled, let self, self.currentKey == key else { return }
+                self.pending = nil
+                self.isRetrying = false
+                self.apply(profile, for: key, requested: now)
+            }
             return
         }
 
         if pending == nil {
             state = .loading
+            let compute = self.compute
             pending = Task(priority: .userInitiated) { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                let profile = await TerrainHorizon.compute(latitude: latitude, longitude: longitude)
+                let profile = await compute(latitude, longitude)
                 guard !Task.isCancelled, let self, self.currentKey == key else { return }
                 self.pending = nil
                 self.readers.removeAll()
-                self.apply(profile, for: key)
+                self.apply(profile, for: key, requested: now)
             }
         }
 
@@ -74,19 +108,23 @@ final class HorizonStore {
         }
     }
 
-    private func apply(_ profile: HorizonProfile, for key: String) {
+    private func apply(_ profile: HorizonProfile, for key: String, requested: Date) {
+        let cached = cache[key]
         guard profile.hasElevationData else {
-            state = .failed
+            state = cached.map { .loaded($0.profile) } ?? .failed
             return
         }
 
-        // Retain successful tiles in the tile cache, but let a later visit or a
-        // retry request missing tiles instead of reusing a degraded skyline.
-        if !profile.hasMissingTiles {
-            cache[key] = profile
-            order.append(key)
-            while order.count > Self.maxProfiles { cache[order.removeFirst()] = nil }
+        // Cache a degraded skyline too, so a revisit does not hide it to download again.
+        // A retry replaces it only when more of its tiles have arrived.
+        if let cached, profile.missingTiles >= cached.profile.missingTiles {
+            state = .loaded(cached.profile)
+            return
         }
+        cache[key] = Entry(profile: profile, requested: requested)
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > Self.maxProfiles { cache[order.removeFirst()] = nil }
         state = .loaded(profile)
     }
 }

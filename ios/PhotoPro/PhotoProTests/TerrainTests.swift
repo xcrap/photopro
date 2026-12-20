@@ -38,7 +38,9 @@ struct TerrainTests {
         let profile = TerrainHorizon.skyline(latitude: 0, longitude: 0, mosaics: [
             missing, mosaic(zoom: 10, metres: 50), mosaic(zoom: 8, metres: nil)
         ])
-        #expect(!profile.hasElevationData)
+        // The missing zoom-12 ground falls back to zoom 10 before zoom 8.
+        #expect(profile.hasElevationData)
+        #expect(profile.elevation == 50)
     }
 
     @Test func polarDayAndPolarNightHaveNoCrossingsButDifferentVisibility() throws {

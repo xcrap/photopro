@@ -29,17 +29,31 @@ struct ShootingForecast: View {
         } else if weather.isLoading || weather.forecast == nil && weather.error == nil {
             ProgressView("Checking conditions").frame(maxWidth: .infinity, minHeight: 88)
         } else {
+            let message = Self.emptyMessage(hasForecast: weather.forecast != nil, error: weather.error)
             VStack(alignment: .leading, spacing: Theme.spacingSM) {
                 Label("Shooting conditions", systemImage: "cloud.sun").font(.headline)
-                Text(weather.error ?? "No forecast for this date. Check Week for available hours.")
+                Text(message.text)
                     .foregroundStyle(Theme.mutedForeground)
                     .font(.subheadline)
+                if let detail = message.detail {
+                    Text(detail)
+                        .foregroundStyle(Theme.scoreFair)
+                        .font(.footnote)
+                }
                 if weather.error != nil {
                     Button("Try again") { Task { await weather.refresh(at: location) } }
                 }
             }
             .surfaceCard()
         }
+    }
+
+    /// With a saved forecast, the missing date is the news and a failed refresh comes second.
+    static func emptyMessage(hasForecast: Bool, error: String?) -> (text: String, detail: String?) {
+        guard !hasForecast, let error else {
+            return ("No forecast for this date. Check Week for available hours.", error)
+        }
+        return (error, nil)
     }
 
     struct Choice: Identifiable {
