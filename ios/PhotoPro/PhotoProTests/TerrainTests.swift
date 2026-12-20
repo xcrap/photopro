@@ -64,7 +64,7 @@ struct TerrainTests {
         let now = try Date("2026-08-05T23:45:00Z", strategy: .iso8601)
         let event = try #require(Countdown.getNextEvent(now: now, latitude: 37.741, longitude: -25.67, timeZone: zone))
         #expect(event.type == .moonrise)
-        #expect(abs(event.secondsUntil - 30 * 60) < 60)
+        #expect(abs(event.secondsUntil - 27 * 60) < 60)
     }
 
     @Test func countdownIncludesTheLastHourOfALongDay() throws {
@@ -72,7 +72,7 @@ struct TerrainTests {
         let now = try Date("2026-11-02T03:50:00Z", strategy: .iso8601)
         let event = try #require(Countdown.getNextEvent(now: now, latitude: 40.7128, longitude: -74.006, timeZone: zone))
         #expect(event.type == .moonrise)
-        #expect(abs(event.secondsUntil - 15 * 60) < 60)
+        #expect(abs(event.secondsUntil - 24 * 60) < 60)
         #expect(AstroDateHelper.isSameDay(now, event.time, in: zone))
     }
 }

@@ -29,11 +29,11 @@ struct PlanningTests {
         let date = try Date("2027-01-22T01:00:00Z", strategy: .iso8601)
         let events = ProximityFinder.findProximityEvents(startDate: date, days: 1, lat: 37.741, lon: -25.67, timeZone: zone)
         var event = try #require(events.first { $0.type == .moonsetSunrise })
-        #expect(event.alignmentDescription == "2.0° from opposite")
+        #expect(event.alignmentDescription == "2.6° from opposite")
         #expect(event.combinedScore(weather: nil) == nil)
         #expect(event.combinedScore(weather: 0) == (event.astronomyScore + 1) / 2)
         event.type = .moonriseSunrise
-        #expect(event.alignmentDescription == "2.0° apart")
+        #expect(event.alignmentDescription == "2.6° apart")
         event.timeDiffMinutes = 0.1
         #expect(event.timingDescription == "Moonrise within a minute of sunrise")
     }

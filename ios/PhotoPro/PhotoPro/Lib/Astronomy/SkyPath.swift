@@ -13,9 +13,9 @@ enum SkyPath {
         var altitude: Double
     }
 
-    /// Altitude at which SunCalc's rise/set happen, so the path meets the horizon exactly at the
-    /// rise/set directions: the Sun's geometric altitude −0.833°, the Moon's (refracted) +0.133°.
-    static func horizon(_ body: Body) -> Double { body == .sun ? -0.833 : 0.133 }
+    /// Altitude at which SunCalc's rise/set happen, so the path meets the horizon exactly at the rise/set directions:
+    /// the Sun's geometric altitude −0.833°, the Moon's refracted centre −0.34° (upper limb on the apparent horizon).
+    static func horizon(_ body: Body) -> Double { body == .sun ? -0.833 : -0.34 }
 
     private static func raw(_ body: Body, _ date: Date, _ lat: Double, _ lon: Double) -> (azimuth: Double, altitude: Double) {
         switch body {

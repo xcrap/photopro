@@ -87,10 +87,15 @@ SunCalc.getMoonPosition(timeAndDate: date, latitude: latitude, longitude: longit
 
 Returns an object with the following properties:
 
- * `altitude`: moon altitude above the horizon in radians
- * `azimuth`: moon azimuth in radians
- * `distance`: distance to moon in kilometers
+ * `altitude`: topocentric apparent altitude of the centre of the moon above the horizon in radians, refraction included
+ * `azimuth`: moon azimuth in radians (from south, positive westward, like the sun's)
+ * `distance`: geocentric distance to moon in kilometers
  * `parallacticAngle`: parallactic angle of the moon in radians
+
+In this fork the Moon follows Meeus, "Astronomical Algorithms" (2nd ed.): chapter 47 for longitude, latitude
+and distance (evaluated at TT = UT + 69 s), chapter 22 for nutation, apparent sidereal time, and chapter 40
+for the parallax of an observer at sea level. `getMoonEclipticPosition(timeAndDate:)` returns the chapter 47
+longitude, latitude (degrees, mean equinox of date) and distance.
 
 
 ## Moon illumination
@@ -137,6 +142,8 @@ if let day = calendar.dateInterval(of: .day, for: selectedDate) {
 The scan includes the start and excludes the end. Passing the next local midnight handles both short and long daylight saving days. Omitting `until` scans 24 elapsed hours from the supplied instant.
 
 The optional dates `rise` and `set` give the first crossing of each kind. If neither crossing occurs, `alwaysUp` and `alwaysDown` distinguish continuous visibility from continuous absence.
+
+Rise and set are when the upper limb touches the apparent horizon (the USNO convention: the centre's topocentric geometric altitude is −(semi-diameter + 34′)). The window is sampled every 5 minutes and each crossing is bisected to under a second.
 
 # License
 

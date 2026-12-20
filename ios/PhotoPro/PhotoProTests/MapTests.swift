@@ -56,7 +56,7 @@ struct MapTests {
         let day = PlannerDay(containing: preview.store.date(in: zone), in: zone)
         let ray = PlannerRays.position(.moon, at: day.matching(event, from: zone), lat: 37.74, lon: -25.67)
         #expect(ray.time == event)
-        #expect(abs(ray.azimuth - 298.42) < 0.1)
+        #expect(abs(ray.azimuth - 299.01) < 0.1)
         #expect(!preview.dayChanged)
         preview.apply(to: shared, in: zone)
         #expect(shared.pinnedDay == original)
@@ -81,7 +81,7 @@ struct MapTests {
     }
 
     @Test func clearanceAndRealHorizonUseTheSameUpperEdge() throws {
-        let time = try Date("2027-01-22T09:06:13Z", strategy: .iso8601)
+        let time = try Date("2027-01-22T08:57:30Z", strategy: .iso8601)
         for elevation: Float in [0, 15] {
             let profile = HorizonProfile(latitude: 37.74, longitude: -25.67, elevation: 0,
                                          angles: [elevation], distances: [1000], sea: [false])

@@ -56,23 +56,37 @@ public class SunCalc {
 		return SunPosition(azimuth: azimuth, altitude: altitude)
 	}
 
+	/// Topocentric position of the Moon's centre (see `MoonPosition`): Meeus ch. 47 with nutation,
+	/// apparent sidereal time, parallax (Meeus ch. 40) and then refraction.
 	public class func getMoonPosition(timeAndDate: Date, latitude: Double, longitude: Double) -> MoonPosition {
 		let lw: Double = Constants.RAD() * -longitude
 		let phi: Double = Constants.RAD() * latitude
         let d: Double = DateUtils.toDays(date: timeAndDate)
 
         let c: GeocentricCoordinates = MoonUtils.getMoonCoords(d: d)
-        let H: Double = PositionUtils.getSiderealTime(d: d, lw: lw) - c.rightAscension
-        var h: Double = PositionUtils.getAltitude(h: H, phi: phi, dec: c.declination)
+        let geocentricH: Double = MoonUtils.getSiderealTime(d: d, lw: lw, equationOfEquinoxes: c.equationOfEquinoxes) - c.rightAscension
+        let topocentric = MoonUtils.getTopocentric(
+            hourAngle: geocentricH, declination: c.declination, distance: c.distance, observer: MoonUtils.getObserver(phi: phi))
+        let H: Double = topocentric.hourAngle
+        let dec: Double = topocentric.declination
+        var h: Double = PositionUtils.getAltitude(h: H, phi: phi, dec: dec)
 
 		// formula 14.1 of "Astronomical Algorithms" 2nd edition by Jean Meeus (Willmann-Bell, Richmond) 1998.
-		let pa: Double = atan2(sin(H), tan(phi) * cos(c.declination) - sin(c.declination) * cos(H))
+		let pa: Double = atan2(sin(H), tan(phi) * cos(dec) - sin(dec) * cos(H))
 
 		// altitude correction for refraction (matches JS suncalc 1.9: h = h + astroRefraction(h))
 		h += PositionUtils.getAstroRefraction(h: h)
 
-		let azimuth = PositionUtils.getAzimuth(h: H, phi: phi, dec: c.declination)
+		let azimuth = PositionUtils.getAzimuth(h: H, phi: phi, dec: dec)
 		return MoonPosition(azimuth: azimuth, altitude: h, distance: c.distance, parallacticAngle: pa)
+	}
+
+	/// Geocentric ecliptic longitude, latitude and distance of the Moon (Meeus ch. 47, mean equinox of
+	/// date, no nutation), evaluated at TT = UT + ΔT.
+	public class func getMoonEclipticPosition(timeAndDate: Date) -> MoonEclipticPosition {
+		let T: Double = MoonUtils.getCenturies(d: DateUtils.toDays(date: timeAndDate))
+		let c = MoonUtils.getEclipticCoords(T: T)
+		return MoonEclipticPosition(longitude: c.longitude, latitude: c.latitude, distance: c.distance)
 	}
 
 	public class func getMoonIllumination(timeAndDate: Date) -> MoonIllumination {
@@ -98,54 +112,47 @@ public class SunCalc {
 
     /// Scan [date, end). Supply the next local midnight for a civil day of any length.
     /// Omitting end preserves the original 24 hour window.
+    ///
+    /// Rise and set are when the Moon's upper limb touches the apparent horizon: the topocentric
+    /// geometric altitude of its centre is −(semi-diameter + 34′), the USNO convention. The window is
+    /// sampled every 5 minutes and each sign change is bisected on that altitude to under a second.
     public class func getMoonTimes(
         date: Date, latitude: Double, longitude: Double, until end: Date? = nil
     ) -> MoonTimes {
         let limit = end ?? date.addingTimeInterval(DAY_SECONDS)
-        let correction = 0.133 * Constants.RAD()
-        func height(at time: Date) -> Double {
-            getMoonPosition(timeAndDate: time, latitude: latitude, longitude: longitude).altitude - correction
-        }
+        let span = limit.timeIntervalSince(date)
+        guard span > 0 else { return MoonTimes(rise: nil, set: nil, alwaysUp: false, alwaysDown: false) }
+        let track = MoonTrack(start: date, seconds: span, latitude: latitude, longitude: longitude)
 
         var rise: Date?
         var set: Date?
-        var start = date
-        var h0 = height(at: date)
+        var start = 0.0
+        var h0 = track.upperLimb(seconds: 0)
         let startsAbove = h0 > 0
 
-        // Fit SunCalc's quadratic on [-1, 1]. Shorten the final two-hour
-        // interval to end exactly at the day boundary, including fractional offsets.
-        while start < limit && (rise == nil || set == nil) {
-            let stop = min(start.addingTimeInterval(7200), limit)
-            let half = stop.timeIntervalSince(start) / 2
-            let h1 = height(at: start.addingTimeInterval(half))
-            let h2 = height(at: stop)
-            let a = (h0 + h2) / 2 - h1
-            let b = (h2 - h0) / 2
-
-            func record(_ root: Double) {
-                guard root >= -1, root <= 1 else { return }
-                let time = start.addingTimeInterval((1 + root) * half)
-                guard time < limit else { return }
-                let slope = 2 * a * root + b
-                if slope > 0, rise == nil { rise = time }
-                if slope < 0, set == nil { set = time }
-            }
-
-            let discriminant = b * b - 4 * a * h1
-            if abs(a) < 1e-14 {
-                if b != 0 { record(-h1 / b) }
-            } else if discriminant > 0 {
-                let center = -b / (2 * a)
-                let offset = sqrt(discriminant) / (2 * abs(a))
-                record(center - offset)
-                record(center + offset)
+        // The last interval is shortened to end exactly at the day boundary.
+        while start < span && (rise == nil || set == nil) {
+            let stop = min(start + 300, span)
+            let h1 = track.upperLimb(seconds: stop)
+            let up = h1 > 0
+            if up != (h0 > 0) {
+                var lo = start
+                var hi = stop
+                while hi - lo > 0.5 {
+                    let mid = (lo + hi) / 2
+                    if (track.upperLimb(seconds: mid) > 0) == up { hi = mid } else { lo = mid }
+                }
+                let time = date.addingTimeInterval((lo + hi) / 2)
+                if time < limit {
+                    if up, rise == nil { rise = time }
+                    if !up, set == nil { set = time }
+                }
             }
             start = stop
-            h0 = h2
+            h0 = h1
         }
 
-        let noCrossing = date < limit && rise == nil && set == nil
+        let noCrossing = rise == nil && set == nil
         return MoonTimes(rise: rise, set: set, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
     }
 

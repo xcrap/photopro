@@ -89,7 +89,7 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
 
 - **Apparent altitude:**
   - Sun: SunCalc's altitude plus astronomical refraction `R(h) = 0.0002967 / tan(h + 0.00312536 / (h + 0.08901179))` radians, with h clamped to ≥ 0.
-  - Moon: SunCalc's moon altitude (which already includes refraction).
+  - Moon: SunCalc's moon altitude as is. It is already topocentric (parallax included) and refracted with the same `R(h)`, for the centre of the disc (see Moon Ephemeris).
 - **Visible** when the upper limb clears the skyline: `apparentAltitude + semiDiameter > skyline(azimuth)`. Semi-diameter is 0.27° for the Sun and 0.26° for the Moon.
 - Scan the local day from local midnight every 2 minutes, then bisect each visibility change to within 5 s.
   - **First light** = the first hidden → visible change.
@@ -111,18 +111,47 @@ The map draws the Sun's or the Moon's path over the selected local day like a su
 
 ## Moon Ephemeris
 
-SunCalc's moon distance (`385001 − 20905·cos M`) can never go below 364,096 km and its phase is only accurate to about ±3 h, so these are computed with Meeus, *Astronomical Algorithms* ch. 47 (full periodic terms in the appendix):
+The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once in the SunCalc fork (`MoonUtils`; periodic terms in the appendices). Every Moon call uses it: `getMoonPosition`, `getMoonTimes` and `getMoonIllumination`. `MoonEphemeris` (distance, full and new moon instants) reads the same series through `getMoonEclipticPosition`.
 
-- **Moon distance** = `385000.56 + Σr / 1000` km (geocentric). Used for supermoons and the displayed distance.
-- **Moon ecliptic longitude** λ☾ = `L′ + Σl / 1,000,000` degrees, where Σl includes the additive terms `3958·sin A1 + 1962·sin(L′ − F) + 318·sin A2`.
+- **Time:** the series take Terrestrial Time, TT = UT + ΔT, with ΔT = 69 s (the measured value for 2020–2026). A 10 s error in ΔT moves the Moon by less than 0.002°.
+- **Ecliptic position** (ch. 47), with the fundamental arguments of the appendix plus `A3 = 313.45 + 481266.484 T`:
+  - Longitude λ☾ = `L′ + Σl / 1,000,000` degrees. Σl is Table 47.A plus `3958·sin A1 + 1962·sin(L′ − F) + 318·sin A2`.
+  - Latitude β = `Σb / 1,000,000` degrees. Σb is Table 47.B plus `−2235·sin L′ + 382·sin A3 + 175·sin(A1 − F) + 175·sin(A1 + F) + 127·sin(L′ − M′) − 115·sin(L′ + M′)`.
+  - Distance Δ = `385000.56 + Σr / 1000` km (geocentric, Table 47.A).
+  - λ☾ and β are geometric, for the mean equinox of date (no nutation).
+- **Apparent place:** nutation Δψ and Δε from the short series of ch. 22 (terms in Ω, 2L☉, 2L☾ and 2Ω). The obliquity is ε = ε₀ (22.2) + Δε. RA and Dec come from λ☾ + Δψ, β and ε.
+- **Hour angle** = Greenwich mean sidereal time (12.4, from UT) + Δψ·cos ε + east longitude − RA.
+- **Topocentric place** (ch. 40): parallax for an observer at sea level on the ellipsoid (ρ sin φ′ and ρ cos φ′ from ch. 11, sin π = 6378.14 km / Δ). Altitude and azimuth use the topocentric hour angle and declination with the geodetic latitude. So does the parallactic angle (14.1), which the phase icon uses to tilt the lit side.
+- **Refraction:** JS suncalc 1.9 `astroRefraction`, `R(h) = 0.0002967 / tan(h + 0.00312536 / (h + 0.08901179))` radians, with the true altitude clamped at ≥ 0 (so 0.484° at and below the horizon).
+- `getMoonPosition`: `altitude` is the topocentric apparent altitude of the centre of the disc, refraction included. `azimuth` keeps SunCalc's convention (from south, positive westward); callers convert it to from north. `distance` is geocentric.
+
+### Moonrise and moonset
+
+- Rise or set happens when the upper limb is on the apparent horizon (USNO convention). At that moment the centre's topocentric geometric altitude is −(SD + 34′), with SD = 0.2725 × the horizontal parallax and 34′ of standard horizontal refraction.
+- `getMoonTimes` searches the interval from the start of the local day to the next start of day (23 or 25 hours on clock-change days, 24 hours if no end is given).
+  - It samples every 5 minutes and bisects each sign change on that altitude to under 1 s.
+  - Between full evaluations of the series every 4 hours, the geocentric position is interpolated with 4-point Lagrange polynomials (error below 0.00001°).
+  - The first rise and the first set inside the interval are kept. An instant equal to the end belongs to the next day.
+  - A spell above or below the horizon shorter than 5 minutes can be missed.
+- **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted).
+- In refracted terms the centre is at about −0.34° at rise and set (−0.26° − 34′ + 0.484°). The map's sky path uses −0.34° as the Moon's horizon, so the path meets the rise and set rays.
+
+### Distance, phases and illumination
+
+- **Moon distance** = Δ. It is used for supermoons and the displayed distance.
 - **Sun apparent longitude** λ☉ = Solar Longitude (below) − 0.00569°.
-- **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon.
+- **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon. Both longitudes leave out nutation, so it cancels.
+- **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against SunCalc's own Sun. That Sun trails the equinox of date (by about 0.45° in 2026), so the fraction is within 0.5% and the phase within about an hour, except at new moon, where waxing and waning swap.
 
-Accuracy: about 1–2 min for new/full moon times, and a few km for distance. Check against Meeus example 47.a (1992-04-12 00:00 UTC):
-- λ☾ = 133.162655°
-- distance = 368,409.7 km
+### Accuracy
 
-SunCalc is still used for rise/set times, altitude/azimuth, and illumination fraction.
+- Meeus example 47.a (1992-04-12 0h TD) is reproduced: λ☾ = 133.162655°, β = −3.229126°, Δ = 368,409.7 km, apparent α = 134.68847° and δ = 13.76837° (within 0.0001°).
+- JPL Horizons and USNO, New York, Lisbon, Edinburgh and Tromsø, 2026–2027:
+  - Altitude and azimuth are within 0.003°.
+  - Rise and set are within 2 s at mid latitudes and 11 s at Tromsø, with no phantom or missing events.
+  - USNO's published rise and set times agree to their rounding to the minute.
+  - Distance is within 45 km (the series is truncated).
+  - New and full moon instants are within 1.4 min of USNO's published times (median 0.5 min).
 
 ## Full & New Moon Detection
 
@@ -407,7 +436,7 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
 
 ## Appendix — Meeus Table 47.A (Moon longitude and distance)
 
-Argument = `D·D + M·M + M′·M′ + F·F`, with these fundamental arguments (degrees, T = Julian centuries since J2000.0):
+Argument = `D·D + M·M + M′·M′ + F·F`, with these fundamental arguments (degrees, T = Julian centuries of TT since J2000.0):
 
 ```
 L′ = 218.3164477 + 481267.88123421 T − 0.0015786 T² + T³/538841 − T⁴/65194000
@@ -487,3 +516,73 @@ E  = 1 − 0.002516 T − 0.0000074 T²
 | 1 | 1 | -1 | 0 | 299 | 0 |
 | 2 | 0 | 3 | 0 | 294 | 0 |
 | 2 | 0 | -1 | -2 | 0 | 8752 |
+
+## Appendix — Meeus Table 47.B (Moon latitude)
+
+Same arguments and fundamental arguments as Table 47.A (plus `A3 = 313.45 + 481266.484 T`).
+
+- Σb = Σ coefficient × sin(argument), in 10⁻⁶ degrees, plus the additive terms listed under Moon Ephemeris.
+- Multiply a term by `E` when |M| = 1, and by `E²` when |M| = 2.
+
+| D | M | M′ | F | Σb |
+|---|---|----|---|----|
+| 0 | 0 | 0 | 1 | 5128122 |
+| 0 | 0 | 1 | 1 | 280602 |
+| 0 | 0 | 1 | -1 | 277693 |
+| 2 | 0 | 0 | -1 | 173237 |
+| 2 | 0 | -1 | 1 | 55413 |
+| 2 | 0 | -1 | -1 | 46271 |
+| 2 | 0 | 0 | 1 | 32573 |
+| 0 | 0 | 2 | 1 | 17198 |
+| 2 | 0 | 1 | -1 | 9266 |
+| 0 | 0 | 2 | -1 | 8822 |
+| 2 | -1 | 0 | -1 | 8216 |
+| 2 | 0 | -2 | -1 | 4324 |
+| 2 | 0 | 1 | 1 | 4200 |
+| 2 | 1 | 0 | -1 | -3359 |
+| 2 | -1 | -1 | 1 | 2463 |
+| 2 | -1 | 0 | 1 | 2211 |
+| 2 | -1 | -1 | -1 | 2065 |
+| 0 | 1 | -1 | -1 | -1870 |
+| 4 | 0 | -1 | -1 | 1828 |
+| 0 | 1 | 0 | 1 | -1794 |
+| 0 | 0 | 0 | 3 | -1749 |
+| 0 | 1 | -1 | 1 | -1565 |
+| 1 | 0 | 0 | 1 | -1491 |
+| 0 | 1 | 1 | 1 | -1475 |
+| 0 | 1 | 1 | -1 | -1410 |
+| 0 | 1 | 0 | -1 | -1344 |
+| 1 | 0 | 0 | -1 | -1335 |
+| 0 | 0 | 3 | 1 | 1107 |
+| 4 | 0 | 0 | -1 | 1021 |
+| 4 | 0 | -1 | 1 | 833 |
+| 0 | 0 | 1 | -3 | 777 |
+| 4 | 0 | -2 | 1 | 671 |
+| 2 | 0 | 0 | -3 | 607 |
+| 2 | 0 | 2 | -1 | 596 |
+| 2 | -1 | 1 | -1 | 491 |
+| 2 | 0 | -2 | 1 | -451 |
+| 0 | 0 | 3 | -1 | 439 |
+| 2 | 0 | 2 | 1 | 422 |
+| 2 | 0 | -3 | -1 | 421 |
+| 2 | 1 | -1 | 1 | -366 |
+| 2 | 1 | 0 | 1 | -351 |
+| 4 | 0 | 0 | 1 | 331 |
+| 2 | -1 | 1 | 1 | 315 |
+| 2 | -2 | 0 | -1 | 302 |
+| 0 | 0 | 1 | 3 | -283 |
+| 2 | 1 | 1 | -1 | -229 |
+| 1 | 1 | 0 | -1 | 223 |
+| 1 | 1 | 0 | 1 | 223 |
+| 0 | 1 | -2 | -1 | -220 |
+| 2 | 1 | -1 | -1 | -220 |
+| 1 | 0 | 1 | 1 | -185 |
+| 2 | -1 | -2 | -1 | 181 |
+| 0 | 1 | 2 | 1 | -177 |
+| 4 | 0 | -2 | -1 | 176 |
+| 4 | -1 | -1 | -1 | 166 |
+| 1 | 0 | 1 | -1 | -164 |
+| 4 | 0 | 1 | -1 | 132 |
+| 1 | 0 | -1 | -1 | -119 |
+| 4 | -1 | 0 | -1 | 115 |
+| 2 | -2 | 0 | 1 | 107 |
