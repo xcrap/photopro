@@ -92,27 +92,16 @@ enum Countdown {
         )
     }
 
-    /// Next event from one day's sun/moon data (plus an optional meteor shower).
-    static func getNextEvent(
-        now: Date,
-        sunTimes: SunTimes,
-        moonData: MoonData,
-        latitude: Double? = nil,
-        timeZone: TimeZone = .current
-    ) -> CountdownEvent? {
-        var candidates = dayCandidates(sunTimes: sunTimes, moonrise: moonData.moonrise, moonset: moonData.moonset)
-        if let latitude, let meteor = meteorCandidate(now: now, latitude: latitude, timeZone: timeZone) {
-            candidates.append(meteor)
-        }
-        return nearest(candidates, now: now)
-    }
-
-    /// Next photography event across today and tomorrow (location-local days),
-    /// plus ZHR ≥ 50 meteor showers peaking within 30 days (ALGORITHM.md → "Countdown").
+    /// Next photography event across today and tomorrow (location-local days) and yesterday's
+    /// Sun events, plus ZHR ≥ 50 meteor showers peaking within 30 days (ALGORITHM.md → "Countdown").
     static func getNextEvent(now: Date, latitude: Double, longitude: Double, timeZone: TimeZone) -> CountdownEvent? {
         var candidates: [Candidate] = []
         let calendar = AstroDateHelper.calendar(for: timeZone)
         guard let today = calendar.dateInterval(of: .day, for: now) else { return nil }
+        // At high latitudes yesterday's sunset or evening twilight can fall after local midnight.
+        let yesterday = SunCalculator.getSunTimes(date: today.start.addingTimeInterval(-1),
+                                                  lat: latitude, lon: longitude, timeZone: timeZone)
+        candidates.append(contentsOf: dayCandidates(sunTimes: yesterday, moonrise: nil, moonset: nil))
         for day in [today.start, today.end] {
             let sun = SunCalculator.getSunTimes(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
             let moon = MoonCalculator.getMoonRiseSet(date: day, lat: latitude, lon: longitude, timeZone: timeZone)

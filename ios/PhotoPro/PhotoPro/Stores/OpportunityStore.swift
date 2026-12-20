@@ -10,19 +10,38 @@ struct OpportunityQuery: Hashable, Sendable {
 
     @MainActor
     init(location: LocationStore, plan: PlanningStore) {
-        zone = location.timeZone
-        coordinateKey = location.coordinateKey
-        start = AstroDateHelper.localMidnight(for: plan.date(in: zone), in: zone)
+        self.init(day: plan.date(in: location.timeZone), coordinateKey: location.coordinateKey, zone: location.timeZone)
+    }
+
+    init(day: Date, coordinateKey: String, zone: TimeZone) {
+        self.zone = zone
+        self.coordinateKey = coordinateKey
+        start = AstroDateHelper.localMidnight(for: day, in: zone)
     }
 }
 
 @MainActor
 @Observable
 final class OpportunityStore {
+    nonisolated static let days = 365
+    /// Live mode keeps an alignment in progress until this long after its later event.
+    nonisolated static let grace: TimeInterval = 15 * 60
     private var scans: [(query: OpportunityQuery, events: [ProximityEvent])] = []
 
-    func upcoming(for query: OpportunityQuery, from start: Date) -> [ProximityEvent]? {
-        scans.first { $0.query == query }?.events.filter { min($0.sunTime, $0.moonTime) >= start }
+    /// Alignments from `start`. A pinned day lists those that begin on or after `start`, and live
+    /// mode keeps one until 15 minutes after its later event. Until the scan for a new local day
+    /// finishes, the most recent scan for the same place and time zone that covers it stands in.
+    func upcoming(for query: OpportunityQuery, from start: Date, live: Bool) -> [ProximityEvent]? {
+        let scan = scans.first { $0.query == query } ?? scans.first { covers($0.query, query) }
+        return scan?.events.filter { event in
+            live ? max(event.sunTime, event.moonTime).addingTimeInterval(Self.grace) >= start
+                 : min(event.sunTime, event.moonTime) >= start
+        }
+    }
+
+    private func covers(_ scanned: OpportunityQuery, _ query: OpportunityQuery) -> Bool {
+        scanned.coordinateKey == query.coordinateKey && scanned.zone == query.zone && scanned.start <= query.start
+            && query.start < AstroDateHelper.addDays(Self.days, to: scanned.start, in: query.zone)
     }
 
     func load(_ query: OpportunityQuery, latitude: Double, longitude: Double) async {
@@ -36,9 +55,11 @@ final class OpportunityStore {
         if scans.count > 4 { scans.removeLast() }
     }
 
+    /// Starts a day early so that live mode still lists an alignment in progress across midnight.
     @concurrent
     private static func scan(_ query: OpportunityQuery, latitude: Double, longitude: Double) async -> [ProximityEvent] {
-        ProximityFinder.findProximityEvents(startDate: query.start, days: 365, lat: latitude, lon: longitude, timeZone: query.zone)
+        let dayBefore = AstroDateHelper.addDays(-1, to: AstroDateHelper.localNoon(for: query.start, in: query.zone), in: query.zone)
+        return ProximityFinder.findProximityEvents(startDate: dayBefore, days: days + 1, lat: latitude, lon: longitude, timeZone: query.zone)
             .sorted { min($0.sunTime, $0.moonTime) < min($1.sunTime, $1.moonTime) }
     }
 }

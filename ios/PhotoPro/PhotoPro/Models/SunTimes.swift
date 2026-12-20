@@ -17,6 +17,24 @@ enum PolarState: Sendable {
     }
 }
 
+/// How a golden or blue hour runs on one local day (ALGORITHM.md → "Photographer hours").
+/// The lower and upper altitudes are −4° and +6° for the golden hour, −6° and −4° for the blue hour.
+/// A crossing that does not happen stays `nil` and is never replaced by another time.
+enum LightSpan: Sendable {
+    /// A morning and an evening window, each between its two crossings.
+    case morningAndEvening
+    /// The Sun never reaches the upper altitude: one window from the lower altitude
+    /// rising to the lower altitude setting.
+    case allDay
+    /// The Sun never sinks to the lower altitude: the morning window runs until the upper
+    /// altitude rising, and the evening window from the upper altitude setting through the night.
+    case throughTheNight
+    /// The Sun stays between the two altitudes all day and all night.
+    case allDayAndNight
+    /// The Sun stays above or below both altitudes all day.
+    case none
+}
+
 /// Sun event times for one local day. An event is `nil` when the Sun never reaches its
 /// altitude that day (polar day/night) — never substitute another time.
 struct SunTimes: Sendable {
@@ -42,6 +60,8 @@ struct SunTimes: Sendable {
     var nightStart: Date?
     var nightEnd: Date?
     var polarState: PolarState = .none
+    var goldenHourSpan: LightSpan = .morningAndEvening
+    var blueHourSpan: LightSpan = .morningAndEvening
 }
 
 struct SunPosition: Sendable {

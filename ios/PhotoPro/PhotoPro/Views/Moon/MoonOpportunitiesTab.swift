@@ -9,7 +9,7 @@ struct MoonOpportunitiesTab: View {
 
     var body: some View {
         let query = OpportunityQuery(location: location, plan: plan)
-        if let events = opportunities.upcoming(for: query, from: plan.eventsStart(in: query.zone)) {
+        if let events = opportunities.upcoming(for: query, from: plan.eventsStart(in: query.zone), live: plan.isLive) {
             let scored = events.map { RankedOpportunity(event: $0, weather: weather) }
             let covered = scored.count { $0.conditions != nil }
             let filtered = goodWeatherOnly ? scored.filter { ($0.conditions?.score ?? 0) >= 70 } : scored

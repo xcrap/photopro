@@ -13,7 +13,7 @@ struct HomePage: View {
         let date = plan.date(in: zone)
         let reference = plan.eventsStart(in: zone)
         let query = OpportunityQuery(location: location, plan: plan)
-        let next = opportunities.upcoming(for: query, from: reference)?.first
+        let next = opportunities.upcoming(for: query, from: reference, live: plan.isLive)?.first
         let full = FullMoonFinder.findFullMoons(startDate: reference, months: 2, timeZone: zone).first
 
         ScrollView {

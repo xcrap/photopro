@@ -53,8 +53,9 @@ enum ProximityQuality: Sendable {
 }
 
 struct ProximityEvent: Identifiable, Sendable {
-    var id: String { "\(date.timeIntervalSince1970)-\(type.rawValue)" }
-    /// Local midnight of the day the pair belongs to (location time zone).
+    /// The two instants identify a pair: with pairs across midnight, one local day can hold two of the same type.
+    var id: String { "\(type.rawValue)-\(moonTime.timeIntervalSince1970)-\(sunTime.timeIntervalSince1970)" }
+    /// Local midnight of the day of the pair's earlier event (location time zone).
     var date: Date
     var type: ProximityType
     var timeDiffMinutes: Double

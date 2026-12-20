@@ -46,8 +46,20 @@ Day differences compare local noons to handle days that begin at 01:00. A pinned
   - Golden hour PM = +6° setting
   - Blue hour PM = −4° setting
 - **Polar day/night:** when the Sun never reaches an event's altitude on that day, the event is **absent** (`null` / `nil`). Never substitute another time.
-  - UI shows `—`, plus "Sun stays up all day" (sun altitude > 0 at solar noon and no sunset) or "Sun stays below the horizon" (no sunrise and altitude < 0 at solar noon).
+  - UI shows `—`, plus "Sun stays up all day" (sun altitude > 0 at solar noon and no sunset) or "Sun stays below the horizon" (no sunrise and altitude < 0 at solar noon). SunCalc gives the rising and setting at each altitude as a pair, both or neither, so a day with a sunrise but no sunset does not occur.
   - Countdown and other features skip absent events.
+- **Windows the Sun does not leave:** a golden or blue hour lies between a lower and an upper altitude (golden −4° and +6°, blue −6° and −4°). When the Sun misses one of them on a day, the windows follow the table below. The missing crossings stay absent and are never replaced by another time, and an open end is shown as open.
+
+  | Crossings that day | Window |
+  |--------------------|--------|
+  | Lower and upper | Morning (lower rising → upper rising) and evening (upper setting → lower setting) |
+  | Lower only (the Sun never reaches the upper altitude) | **All day:** one window from the lower rising to the lower setting, e.g. golden hour 10:31–16:22 at Reykjavik on 21 December |
+  | Upper only (the Sun never sinks to the lower altitude) | **Through the night:** the morning window runs until the upper rising, and the evening window from the upper setting until the next upper rising, with an open end, e.g. golden hour from 22:08 at Reykjavik on 21 June |
+  | Neither, Sun altitude at solar noon between the two | **All day and night** (only within 5° of the poles) |
+  | Neither otherwise | No window |
+
+  - The Sun tab shows an all-day window as one row ("10:31 to 16:22"), and open ends as "Until 04:53" and "From 22:08".
+  - The light timeline and the countdown still use only the crossings that happen.
 
 ## Terrain Horizon (Real First/Last Light)
 
@@ -221,19 +233,37 @@ Detects moon and sun rise/set events that happen close together in time, with th
 
 ### Logic
 
-1. For each local day in the scan range, compute all 4 event pairs:
+1. For each local day D in the scan range, pair D's moonrise and moonset (moon times for the local day) with the sunrise and sunset of the Sun-times days D − 1, D and D + 1 (each from `getTimes` at local noon):
    - (moonrise, sunrise)
    - (moonrise, sunset)
    - (moonset, sunrise)
    - (moonset, sunset)
-2. Keep pairs whose time difference is ≤ 30 min.
-3. At the midpoint of the two events, compute the azimuth deviation using circular math, `circ(a, b) = min(|a − b|, 360 − |a − b|)`:
+
+   Around midsummer at high latitudes, sunset falls near local midnight. A moonrise just after midnight then pairs with the sunset of the previous Sun-times day, which can fall either side of midnight. Examples: Reykjavik on 28 June 2029 (moonrise 00:02, sunset 00:03 from 27 June's Sun times) and Fairbanks on 17 July 2027 (sunset 23:56, moonrise 00:08 on 18 July).
+2. Keep pairs whose time difference is ≤ 30 min. Remove duplicates by (moon time, Sun time).
+3. A pair belongs to the local day of its **earlier** event. A scan returns only pairs that belong to its days, so a pair is never listed on two days. To find a pair that belongs to the last day but whose moon event falls after the final midnight, the scan also reads the moon times of the following day.
+4. At the midpoint of the two events, compute the azimuth deviation using circular math, `circ(a, b) = min(|a − b|, 360 − |a − b|)`:
    - **Same-event pairs** (moonrise+sunrise, moonset+sunset), where the moon is beside the Sun: deviation = `circ(moonAz, sunAz)`.
    - **Cross pairs** (moonrise+sunset, moonset+sunrise), where the moon is opposite the Sun (the full-moon shot): deviation = `circ(moonAz, sunAz + 180)`.
-4. Keep pairs with deviation ≤ 30° **and** moon illumination ≥ 5% at the midpoint. A moon fainter than that is invisible next to the Sun.
-5. `azimuthDiff` = that deviation. Quality and astronomy score use it as-is.
+5. Keep pairs with deviation ≤ 30° **and** moon illumination ≥ 5% at the midpoint. A moon fainter than that is invisible next to the Sun.
+6. `azimuthDiff` = that deviation. Quality and astronomy score use it as-is.
 
 Display same side deviations as angular separation. Display opposite side deviations as the angle from opposition. The direction to face is the Moon’s bearing at moonrise or moonset.
+
+### Quality
+
+| Quality | Rule |
+|---------|------|
+| Excellent | `azimuthDiff` ≤ 5° **and** time difference ≤ 10 min |
+| Good | `azimuthDiff` ≤ 10° **and** time difference ≤ 20 min |
+| Fair | Any other pair that passed the thresholds |
+
+### Listing
+
+- The annual scan is keyed by location, time zone and local day. It covers 365 days from the selected day and also the day before, so an alignment that straddles midnight is still found after midnight. The 30-second clock update never starts a scan.
+- A pinned day lists alignments whose earlier event is at or after the start of that day.
+- Live mode keeps an alignment until 15 minutes after its later event, so it stays listed while it happens.
+- Until the scan for a new local day finishes, show the most recent finished scan for the same location and time zone, filtered by the new start. Use it only if that scan starts on or before the new day and less than 365 days before it.
 
 ## Countdown (Next Photography Event)
 
@@ -245,7 +275,7 @@ Display same side deviations as angular separation. Display opposite side deviat
 
 ### Logic
 
-1. Collect all candidate event times for today and tomorrow (location-local days).
+1. Collect all candidate event times for today and tomorrow (location-local days), plus yesterday's Sun events. At high latitudes an evening event of yesterday's Sun times can fall after local midnight, e.g. Reykjavik's sunset at 00:05 on 22 June 2026 belongs to 21 June.
 2. Filter for future events only (`time > now`).
 3. Sort chronologically.
 4. Return the nearest event with `secondsUntil`.

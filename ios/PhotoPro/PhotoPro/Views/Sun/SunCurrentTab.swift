@@ -29,17 +29,20 @@ struct SunCurrentTab: View {
                 .padding(.top, Theme.spacingXL)
 
             ObservatoryHeading("Photography hours")
-            window("Morning blue hour", symbol: "sun.horizon", start: times.blueHourMorningStart,
-                   end: times.blueHourMorningEnd, accent: Theme.moonAccent)
-            ObservatoryDivider()
-            window("Morning golden hour", symbol: "sunrise", start: times.goldenHourMorningStart,
-                   end: times.goldenHourMorningEnd, accent: Theme.sunAccent)
-            ObservatoryDivider()
-            window("Evening golden hour", symbol: "sunset", start: times.goldenHourStart,
-                   end: times.goldenHourEnd, accent: Theme.sunAccent)
-            ObservatoryDivider()
-            window("Evening blue hour", symbol: "sun.horizon", start: times.blueHourEveningStart,
-                   end: times.blueHourEveningEnd, accent: Theme.moonAccent)
+            let blue = windows("Blue hour", span: times.blueHourSpan, lower: "−6°", upper: "−4°",
+                               morning: (times.blueHourMorningStart, times.blueHourMorningEnd),
+                               evening: (times.blueHourEveningStart, times.blueHourEveningEnd),
+                               symbols: ("sun.horizon", "sun.horizon", "sun.horizon"), accent: Theme.moonAccent)
+            let golden = windows("Golden hour", span: times.goldenHourSpan, lower: "−4°", upper: "6°",
+                                 morning: (times.goldenHourMorningStart, times.goldenHourMorningEnd),
+                                 evening: (times.goldenHourStart, times.goldenHourEnd),
+                                 symbols: ("sunrise", "sunset", "sun.min"), accent: Theme.sunAccent)
+            let hours = [blue.morning, golden.morning, golden.evening, blue.evening].compactMap { $0 }
+            ForEach(hours.indices, id: \.self) { index in
+                if index > 0 { ObservatoryDivider() }
+                let hour = hours[index]
+                event(hour.title, symbol: hour.symbol, at: hour.link, window: hour.value, accent: hour.accent, note: hour.note)
+            }
 
             ObservatoryHeading("Twilight")
             VStack(spacing: 0) {
@@ -97,21 +100,53 @@ struct SunCurrentTab: View {
                                detail: detail, progress: min(1, max(0, progress)), accent: Theme.sunAccent)
     }
 
-    private func window(_ title: String, symbol: String, start: Date?, end: Date?, accent: Color) -> some View {
+    private struct HourRow {
+        let title: String
+        let symbol: String
         let value: String
-        if let start, let end {
-            value = "\(time(start)) to \(time(end))"
-        } else {
-            value = time(nil)
+        var note: String?
+        let link: Date?
+        let accent: Color
+    }
+
+    /// The morning and evening rows of a golden or blue hour (ALGORITHM.md → "Photographer hours").
+    /// A window that runs all day gets one row; a window open at one end shows only the boundary
+    /// the Sun crosses, never another time in place of the missing one.
+    private func windows(_ name: String, span: LightSpan, lower: String, upper: String,
+                         morning: (start: Date?, end: Date?), evening: (start: Date?, end: Date?),
+                         symbols: (morning: String, evening: String, allDay: String),
+                         accent: Color) -> (morning: HourRow, evening: HourRow?) {
+        let morningTitle = "Morning \(name.lowercased())"
+        let eveningTitle = "Evening \(name.lowercased())"
+        func range(_ start: Date?, _ end: Date?) -> String {
+            guard let start, let end else { return time(nil) }
+            return "\(time(start)) to \(time(end))"
         }
-        return event(title, symbol: symbol, at: end == nil ? nil : start, window: value, accent: accent)
+        switch span {
+        case .allDay:
+            return (HourRow(title: name, symbol: symbols.allDay, value: range(morning.start, evening.end),
+                            note: "The Sun stays below \(upper) all day", link: morning.start, accent: accent), nil)
+        case .allDayAndNight:
+            return (HourRow(title: name, symbol: symbols.allDay, value: "All day",
+                            note: "The Sun stays between \(lower) and \(upper)", link: nil, accent: accent), nil)
+        case .throughTheNight:
+            return (HourRow(title: morningTitle, symbol: symbols.morning, value: "Until \(time(morning.end))",
+                            note: "Continues from the night", link: morning.end, accent: accent),
+                    HourRow(title: eveningTitle, symbol: symbols.evening, value: "From \(time(evening.start))",
+                            note: "Continues through the night", link: evening.start, accent: accent))
+        case .morningAndEvening, .none:
+            return (HourRow(title: morningTitle, symbol: symbols.morning, value: range(morning.start, morning.end),
+                            link: morning.end == nil ? nil : morning.start, accent: accent),
+                    HourRow(title: eveningTitle, symbol: symbols.evening, value: range(evening.start, evening.end),
+                            link: evening.end == nil ? nil : evening.start, accent: accent))
+        }
     }
 
     @ViewBuilder
     private func event(_ title: String, symbol: String, at date: Date?, window: String? = nil,
-                       accent: Color = Theme.sunAccent, compact: Bool = false) -> some View {
+                       accent: Color = Theme.sunAccent, note: String? = nil, compact: Bool = false) -> some View {
         let value = window ?? time(date)
-        let row = ObservatoryRow(title, value: value, symbol: symbol, accent: accent, compact: compact)
+        let row = ObservatoryRow(title, value: value, symbol: symbol, accent: accent, note: note, compact: compact)
         if let date {
             NavigationLink(value: ShotMap(time: date, body: .sun)) {
                 row.frame(minHeight: 44).contentShape(Rectangle())

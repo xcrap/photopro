@@ -20,6 +20,7 @@ enum SunCalculator {
                 polarState = .alwaysDown
             }
         }
+        let noonAltitude = { times.solarNoon.map { getSunPosition(date: $0, lat: lat, lon: lon).altitude } }
 
         return SunTimes(
             sunrise: times.sunrise,
@@ -41,8 +42,26 @@ enum SunCalculator {
             nauticalDusk: times.nauticalDusk,
             nightStart: times.night,
             nightEnd: times.nightEnd,
-            polarState: polarState
+            polarState: polarState,
+            goldenHourSpan: span(lowerRise: times.blueHourEnd, upperRise: times.goldenHourEnd, lower: -4, upper: 6,
+                                 noonAltitude: noonAltitude),
+            blueHourSpan: span(lowerRise: times.dawn, upperRise: times.blueHourEnd, lower: -6, upper: -4,
+                               noonAltitude: noonAltitude)
         )
+    }
+
+    /// How a window between two altitudes runs (ALGORITHM.md → "Photographer hours"). SunCalc gives
+    /// each altitude's rising and setting as a pair, so the rising crossings tell which ones happen.
+    private static func span(lowerRise: Date?, upperRise: Date?, lower: Double, upper: Double,
+                             noonAltitude: () -> Double?) -> LightSpan {
+        switch (lowerRise != nil, upperRise != nil) {
+        case (true, true): return .morningAndEvening
+        case (true, false): return .allDay
+        case (false, true): return .throughTheNight
+        case (false, false):
+            guard let altitude = noonAltitude(), altitude > lower, altitude < upper else { return .none }
+            return .allDayAndNight
+        }
     }
 
     /// Get the sun's position in degrees (azimuth from north, clockwise).
