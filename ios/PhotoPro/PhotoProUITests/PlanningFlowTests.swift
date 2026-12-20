@@ -28,6 +28,44 @@ final class PlanningFlowTests: XCTestCase {
         capture("Settings")
     }
 
+    func testObservatoryNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let date = app.buttons["planningDate"].firstMatch
+        XCTAssertTrue(date.waitForExistence(timeout: 12))
+        let initialDay = date.label
+        let event = app.buttons["lightEventMap"].firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        capture("LiveHome")
+        event.tap()
+        XCTAssertTrue(app.sliders["mapTimeSlider"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.segmentedControls.buttons["Sun"].isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        XCTAssertEqual(date.label, initialDay)
+
+        let sunset = app.buttons["homeForecast.sunset"]
+        if sunset.exists {
+            sunset.tap()
+            XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
+            capture("Conditions")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        for tab in ["Sun", "Moon", "Night", "Week"] {
+            app.buttons[tab].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
+            XCTAssertEqual(date.label, initialDay)
+            capture("Live" + tab)
+        }
+        let segment = app.segmentedControls.buttons["Night"]
+        if segment.exists {
+            segment.tap()
+            XCTAssertTrue(segment.isSelected)
+            capture("WeekNight")
+        }
+    }
+
     func testSharedDayAndEventPreview() {
         continueAfterFailure = false
         let app = XCUIApplication()

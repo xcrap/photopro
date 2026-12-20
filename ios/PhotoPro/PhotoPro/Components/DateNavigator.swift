@@ -17,11 +17,11 @@ struct DateNavigator: View {
                 showingPicker = true
             } label: {
                 HStack(spacing: Theme.spacingSM) {
+                    Image(systemName: "calendar").font(.subheadline)
+                        .foregroundStyle(Theme.primary)
                     Text(dateLabel)
                         .font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.leading)
-                    Image(systemName: "calendar").font(.subheadline)
-                        .foregroundStyle(Theme.primary)
                 }
                 .foregroundStyle(Theme.foreground)
                 .frame(minHeight: 44)
@@ -40,6 +40,7 @@ struct DateNavigator: View {
                 arrow(-1)
                 arrow(1)
             }
+            .padding(.trailing, typeSize >= .xxLarge ? 0 : -10)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showingPicker) {
@@ -69,7 +70,7 @@ struct DateNavigator: View {
             plan.move(by: step, in: zone)
         } label: {
             Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
-                .font(.body.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -79,22 +80,5 @@ struct DateNavigator: View {
     private var dateLabel: String {
         if plan.isLive { return "Today, \(Formatting.formatDateShort(plan.now, timeZone: zone))" }
         return Formatting.formatDate(plan.date(in: zone), timeZone: zone)
-    }
-}
-
-private struct PlanningSubtitle: ViewModifier {
-    @Environment(LocationStore.self) private var location
-    @Environment(PlanningStore.self) private var plan
-
-    func body(content: Content) -> some View {
-        let zone = location.timeZone
-        let date = plan.date(in: zone)
-        content.navigationSubtitle("\(location.displayName) · \(Formatting.timeZoneAbbreviation(zone, at: date))")
-    }
-}
-
-extension View {
-    func planningSubtitle() -> some View {
-        modifier(PlanningSubtitle())
     }
 }

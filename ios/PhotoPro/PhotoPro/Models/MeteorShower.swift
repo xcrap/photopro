@@ -25,6 +25,7 @@ struct MeteorShowerEvent: Identifiable {
     var parentBody: String
     var description: String
     var moonIllumination: Double
+    var maxRadiantAltitude: Double
     var visibilityRating: String
     var isActive: Bool
 }

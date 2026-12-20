@@ -1,59 +1,90 @@
 import SwiftUI
 
 struct MoonCurrentTab: View {
-    private var selectedDate: Date { plan.date(in: locationStore.timeZone) }
     @Environment(PlanningStore.self) private var plan
-    @Environment(LocationStore.self) private var locationStore
-    @Environment(SettingsStore.self) private var settingsStore
-
-    private var moonData: MoonData {
-        MoonCalculator.getMoonData(
-            date: selectedDate, lat: locationStore.latitude, lon: locationStore.longitude, timeZone: locationStore.timeZone
-        )
-    }
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+    @Environment(\.compactPhone) private var compact
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let moon = moonData
+        let zone = location.timeZone
+        let date = plan.date(in: zone)
+        let moon = MoonCalculator.getMoonData(date: date, lat: location.latitude, lon: location.longitude, timeZone: zone)
+        let full = FullMoonFinder.findFullMoons(startDate: plan.eventsStart(in: zone), months: 2, timeZone: zone).first
+        let phase = String(moon.phaseName.prefix(1)) + moon.phaseName.dropFirst().lowercased()
 
-        VStack(spacing: Theme.spacingXL) {
-            VStack(spacing: Theme.spacingMD) {
-                MoonPhaseIcon(phase: moon.phase, size: 120, tiltAngle: moon.tiltAngle)
+        VStack(alignment: .leading, spacing: 0) {
+            ObservatoryDial(
+                title: "Illumination", symbol: "moon.fill",
+                value: "\(Int(moon.illumination.rounded()))%", detail: phase,
+                progress: min(1, max(0, moon.illumination / 100)), accent: Theme.moonAccent
+            )
+
+            ObservatoryHeading("Moon times")
+            eventRow("Moonrise", symbol: "moonrise", time: moon.moonrise)
+            ObservatoryDivider()
+            eventRow("Moonset", symbol: "moonset", time: moon.moonset)
+            if let full {
+                ObservatoryDivider()
+                eventRow("Next full moon", symbol: "moon.circle", time: full.date,
+                         value: Formatting.formatDateShort(full.date, timeZone: zone))
+            }
+
+            ObservatoryHeading(plan.isLive ? "Current position" : "Position at \(time(date))")
+            NavigationLink(value: ShotMap(time: date, body: .moon)) {
+                VStack(spacing: 0) {
+                    ObservatoryRow("Azimuth", value: "\(Formatting.formatDegrees(moon.azimuth)) \(Formatting.formatAzimuthDirection(moon.azimuth))",
+                                   symbol: "scope", accent: Theme.moonAccent, compact: true)
+                    ObservatoryRow("Altitude", value: Formatting.formatDegrees(moon.altitude),
+                                   symbol: "mountain.2", accent: Theme.moonAccent, compact: true)
+                    ObservatoryRow("Distance", value: Formatting.formatDistance(moon.distance),
+                                   symbol: "arrow.left.and.right", accent: Theme.moonAccent,
+                                   note: moon.distance < MoonEphemeris.supermoonDistanceKm ? "Supermoon distance" : nil,
+                                   compact: true)
+                }
+                .observatoryPanel()
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Show the Moon on the map at \(time(date))")
+
+            ObservatoryHeading("Moon phase", aside: plan.isLive ? "Live at \(time(date))" : time(date))
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingSM))
+                : AnyLayout(HStackLayout(spacing: Theme.spacingLG))
+            layout {
+                MoonPhaseIcon(phase: moon.phase, size: compact ? 76 : 96, tiltAngle: moon.tiltAngle)
                     .accessibilityHidden(true)
-                Text(moon.phaseName)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(Theme.foreground)
-                Text("\(Int(moon.illumination.rounded()))% illuminated")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mutedForeground)
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    Text(phase).font(Theme.headlineFont)
+                    Text(String(format: "Age %.1f days", moon.age))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.primary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
 
-            VStack(spacing: 0) {
-                let time = Formatting.formatTime(selectedDate, format: settingsStore.timeFormat, timeZone: locationStore.timeZone)
-                Label(plan.isLive ? "Live at \(time)" : "Position at \(time)", systemImage: "scope")
-                    .font(.headline)
-                    .foregroundStyle(Theme.moonAccent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, Theme.spacingSM)
-                InfoRow(icon: "calendar", label: "Age", value: String(format: "%.1f days", moon.age))
-                Divider().opacity(0.1)
-                InfoRow(icon: "arrow.left.and.right", label: "Distance", value: Formatting.formatDistance(moon.distance),
-                        sublabel: moon.distance < MoonEphemeris.supermoonDistanceKm ? "Supermoon distance" : nil)
-                Divider().opacity(0.1)
-                InfoRow(icon: "mountain.2", label: "Altitude", value: Formatting.formatDegrees(moon.altitude))
-                Divider().opacity(0.1)
-                InfoRow(icon: "safari", label: "Azimuth", value: "\(Formatting.formatDegrees(moon.azimuth)) \(Formatting.formatAzimuthDirection(moon.azimuth))")
+    private func time(_ date: Date?) -> String {
+        Formatting.formatTime(date, format: settings.timeFormat, timeZone: location.timeZone)
+    }
 
-                Divider().opacity(0.1)
-                InfoRow(icon: "arrow.up", label: "Moonrise",
-                        value: Formatting.formatTime(moon.moonrise, format: settingsStore.timeFormat, timeZone: locationStore.timeZone),
-                        sublabel: moon.moonrise == nil ? "No moonrise this day" : nil)
-                Divider().opacity(0.1)
-                InfoRow(icon: "arrow.down", label: "Moonset",
-                        value: Formatting.formatTime(moon.moonset, format: settingsStore.timeFormat, timeZone: locationStore.timeZone),
-                        sublabel: moon.moonset == nil ? "No moonset this day" : nil)
+    @ViewBuilder
+    private func eventRow(_ title: String, symbol: String, time date: Date?, value: String? = nil) -> some View {
+        if let date {
+            NavigationLink(value: ShotMap(time: date, body: .moon)) {
+                ObservatoryRow(title, value: value ?? time(date), symbol: symbol, accent: Theme.moonAccent)
             }
-            .surfaceCard(accent: Theme.moonAccent)
+            .buttonStyle(.plain)
+            .accessibilityHint("Show on the map at \(time(date))")
+        } else {
+            ObservatoryRow(title, value: time(nil), symbol: symbol, accent: Theme.moonAccent,
+                           note: "No \(title.lowercased()) this day")
         }
     }
 }

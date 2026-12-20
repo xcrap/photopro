@@ -2,24 +2,26 @@ import SwiftUI
 
 enum Theme {
     // MARK: - Base Colors
-    static let background = Color(red: 0.008, green: 0.016, blue: 0.039)   // #02040a
-    static let foreground = Color(red: 0.98, green: 0.98, blue: 0.98)      // #fafafa
-    static let card = Color(red: 0.035, green: 0.035, blue: 0.043)         // #09090b
-    static let cardForeground = Color(red: 0.98, green: 0.98, blue: 0.98)  // #fafafa
+    static let background = Color(red: 4 / 255, green: 6 / 255, blue: 9 / 255) // #040609
+    static let foreground = Color(red: 246 / 255, green: 247 / 255, blue: 250 / 255) // #f6f7fa
+    static let card = Color(red: 16 / 255, green: 19 / 255, blue: 24 / 255) // #101318
+    static let cardForeground = Color(red: 246 / 255, green: 247 / 255, blue: 250 / 255) // #f6f7fa
+
+    static let hairline = Color.white.opacity(0.095)
 
     // MARK: - Primary
-    static let primary = Color(red: 0.659, green: 0.722, blue: 0.847)      // #a8b8d8
+    static let primary = Color(red: 195 / 255, green: 202 / 255, blue: 214 / 255) // #c3cad6
     static let primaryForeground = Color(red: 0.008, green: 0.016, blue: 0.039)
 
     // MARK: - Secondary & Muted
     static let secondary = Color(red: 0.122, green: 0.161, blue: 0.216)    // #1f2937
     static let secondaryForeground = Color(red: 0.953, green: 0.957, blue: 0.965) // #f3f4f6
     static let muted = Color(red: 0.122, green: 0.161, blue: 0.216)        // #1f2937
-    static let mutedForeground = Color(red: 0.612, green: 0.639, blue: 0.686) // #9ca3af
+    static let mutedForeground = Color(red: 156 / 255, green: 165 / 255, blue: 181 / 255) // #9ca5b5
 
     // MARK: - Feature Accents
-    static let moonAccent = Color(red: 0.659, green: 0.722, blue: 0.847)   // #a8b8d8
-    static let sunAccent = Color(red: 0.984, green: 0.749, blue: 0.141)    // #fbbf24
+    static let moonAccent = Color(red: 173 / 255, green: 196 / 255, blue: 255 / 255) // #adc4ff
+    static let sunAccent = Color(red: 255 / 255, green: 191 / 255, blue: 106 / 255) // #ffbf6a
     static let eclipseAccent = Color(red: 0.957, green: 0.447, blue: 0.718) // #f472b6
     static let proximityAccent = Color(red: 0.176, green: 0.831, blue: 0.749) // #2dd4bf
     static let cometAccent = Color(red: 0.133, green: 0.827, blue: 0.933)  // #22d3ee
@@ -51,6 +53,7 @@ enum Theme {
     static let caption2Font: Font = .caption2
 
     // MARK: - Spacing
+    static let pageInset: CGFloat = 18
     static let spacingXS: CGFloat = 4
     static let spacingSM: CGFloat = 8
     static let spacingMD: CGFloat = 12

@@ -3,7 +3,6 @@ import SwiftUI
 struct SectionPicker: View {
     let titles: [String]
     @Binding var selection: Int
-    let accent: Color
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
 
@@ -18,17 +17,18 @@ struct SectionPicker: View {
             .pickerStyle(.segmented)
         } else {
             // Keep the overview and alignments directly reachable on small phones.
-            HStack(spacing: Theme.spacingXS) {
+            HStack(spacing: 0) {
                 ForEach(0..<2, id: \.self) { index in
                     Button { selection = index } label: {
                         segment(titles[index], active: selection == index, isMenu: false)
-                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selection == index ? .isSelected : [])
                 }
                 menu(start: 2)
             }
+            .padding(3)
+            .background(.white.opacity(0.105), in: Capsule())
         }
     }
 
@@ -59,15 +59,13 @@ struct SectionPicker: View {
 
     private func segment(_ title: String, active: Bool, isMenu: Bool) -> some View {
         HStack(spacing: Theme.spacingXS) {
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title).font(.footnote.weight(.medium)).lineLimit(typeSize >= .xxLarge ? nil : 1).minimumScaleFactor(0.85)
             if isMenu { Image(systemName: "chevron.down").font(.caption.bold()) }
         }
-        .foregroundStyle(active ? Theme.background : accent)
-        .padding(.horizontal, Theme.spacingSM)
-        .padding(.vertical, Theme.spacingSM)
-        .frame(maxWidth: .infinity)
-        .background(active ? accent : Theme.secondary.opacity(0.55), in: Capsule())
-        .frame(minHeight: 44)
+        .foregroundStyle(Theme.foreground)
+        .padding(.horizontal, Theme.spacingXS)
+        .frame(maxWidth: .infinity, minHeight: typeSize >= .xxLarge ? 44 : 26)
+        .background(active ? Color.white.opacity(0.27) : .clear, in: Capsule())
         .contentShape(Rectangle())
     }
 }

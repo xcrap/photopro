@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @State private var compact = false
     @State private var opportunities = OpportunityStore()
     @Environment(LocationStore.self) private var location
     @State private var plan = PlanningStore()
@@ -26,6 +27,10 @@ struct ContentView: View {
             }
         }
         .tint(Theme.primary)
+        .environment(\.compactPhone, compact)
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.size.width < 389 && geometry.size.height < 720
+        } action: { compact = $0 }
         .environment(plan)
         .environment(opportunities)
         .task(id: query) {

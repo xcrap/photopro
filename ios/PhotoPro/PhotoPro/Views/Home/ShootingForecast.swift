@@ -5,68 +5,116 @@ struct ShootingForecast: View {
     @Environment(WeatherStore.self) private var weather
     @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var location
-    @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var zone: TimeZone { location.timeZone }
-
-    private var selectedDay: DailyPhotoScore? {
-        // After midnight the remaining hours of last night's window come first.
-        weather.dailyScores.first { day in
-            AstroDateHelper.isSameDay(day.displayDate, date, in: zone) ||
-            (plan.isLive && AstroDateHelper.isSameDay(day.bestTime, date, in: zone))
+    var body: some View {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: Theme.spacingMD))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.spacingMD))
+        let choices = Self.windows(in: weather.dailyScores, pinnedDate: plan.isLive ? nil : date, zone: location.timeZone)
+        if !choices.isEmpty {
+            VStack(spacing: Theme.spacingSM) {
+                ForecastWarning()
+                layout {
+                    ForEach(choices) { option in
+                        NavigationLink(value: WeekDetail(coordinateKey: location.coordinateKey, dayID: option.dayID, profile: option.id)) {
+                            ForecastTile(window: option.window)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows conditions and map planning")
+                        .accessibilityIdentifier("homeForecast.\(option.id.rawValue)")
+                    }
+                }
+            }
+        } else if weather.isLoading || weather.forecast == nil && weather.error == nil {
+            ProgressView("Checking conditions").frame(maxWidth: .infinity, minHeight: 88)
+        } else {
+            VStack(alignment: .leading, spacing: Theme.spacingSM) {
+                Label("Shooting conditions", systemImage: "cloud.sun").font(.headline)
+                Text(weather.error ?? "No forecast for this date. Check Week for available hours.")
+                    .foregroundStyle(Theme.mutedForeground)
+                    .font(.subheadline)
+                if weather.error != nil {
+                    Button("Try again") { Task { await weather.refresh(at: location) } }
+                }
+            }
+            .surfaceCard()
         }
     }
+
+    struct Choice: Identifiable {
+        let dayID: String
+        let window: PhotoWindow
+        var id: WeatherProfile { window.profile }
+    }
+
+    /// The next sunset and night may belong to different evenings. A pinned day
+    /// stays on that evening, including the hours after midnight of its night.
+    static func windows(in days: [DailyPhotoScore], pinnedDate: Date?, zone: TimeZone) -> [Choice] {
+        let eligible = days.filter { day in
+            pinnedDate.map { AstroDateHelper.isSameDay(day.displayDate, $0, in: zone) } ?? true
+        }
+        return [WeatherProfile.sunset, .night].compactMap { profile in
+            for day in eligible {
+                if let window = day.windows.first(where: { $0.profile == profile }) {
+                    return Choice(dayID: day.id, window: window)
+                }
+            }
+            return nil
+        }
+    }
+}
+
+private struct ForecastTile: View {
+    let window: PhotoWindow
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+    @Environment(PlanningStore.self) private var plan
+    @Environment(\.compactPhone) private var compact
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            if let day = selectedDay {
-                let score = day.conditions
-                let color = Theme.scoreColor(for: score.score)
-                let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-                layout {
-                    Text(title(for: day))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.scoreGood)
-                    if typeSize < .xxLarge { Spacer(minLength: 0) }
-                    WeatherBadge(conditions: score, showRating: true)
+        let night = window.profile == .night
+        let day = plan.isLive && AstroDateHelper.isSameDay(plan.now, window.bestTime, in: location.timeZone)
+            ? "Today" : Formatting.formatDateShort(window.bestTime, timeZone: location.timeZone)
+        let time = Formatting.formatTime(window.bestTime, format: settings.timeFormat, timeZone: location.timeZone)
+        VStack(alignment: .leading, spacing: compact ? 6 : 9) {
+            Label(night ? "Night" : "Sunset", systemImage: night ? "moon.stars.fill" : "sunset.fill")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(night ? Theme.moonAccent : Theme.sunAccent)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.spacingXS) {
+                    score.fixedSize()
+                    Spacer(minLength: 0)
+                    rating.fixedSize()
                 }
-                NavigationLink(value: ShotMap(time: day.bestTime, body: day.bestProfile == .night ? .moon : .sun)) {
-                    VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                        Text(day.bestProfile == .night ? "Night photography" : "Sunset photography")
-                            .font(.title3.bold())
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Best at \(Formatting.formatTime(day.bestTime, format: settings.timeFormat, timeZone: zone)) on \(Formatting.formatDateShort(day.bestTime, timeZone: zone))")
-                                .font(.body.monospacedDigit())
-                            Spacer(minLength: 0)
-                            Image(systemName: "map").foregroundStyle(Theme.scoreGood)
-                        }
-                    }
-                    .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    score
+                    rating
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Show the best hour on the map")
-                Divider().padding(.vertical, Theme.spacingXS)
-                Text(score.summary).font(.subheadline).foregroundStyle(color)
-                Text("\(score.cloudCover)% cloud cover, \(Int(score.windSpeed.rounded())) km/h wind")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mutedForeground)
-                if weather.isStale { Label("Saved forecast", systemImage: "clock").foregroundStyle(Theme.scoreFair) }
-            } else if weather.isLoading {
-                ProgressView("Checking conditions")
-            } else {
-                Label("Shooting conditions", systemImage: "cloud.sun").font(.headline)
-                Text(weather.error ?? (plan.isLive ? "No forecast for tonight." : "No forecast for this date. Check Week for available nights."))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .font(.subheadline)
             }
+            Text("\(day) at \(time)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Theme.mutedForeground)
+                .minimumScaleFactor(0.9)
         }
-        .surfaceCard(accent: Theme.scoreGood)
+        .padding(.vertical, compact ? 5 : 7)
+        .observatoryPanel()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
-    private func title(for day: DailyPhotoScore) -> String {
-        if !plan.isLive { return "Selected evening" }
-        return AstroDateHelper.isSameDay(day.displayDate, date, in: zone) ? "Tonight" : "Before dawn"
+    private var score: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text("\(window.score)")
+                .font(.system(.title2, design: .rounded, weight: .semibold))
+            Text("/100").font(.caption).foregroundStyle(Theme.mutedForeground)
+        }
+    }
+
+    private var rating: some View {
+        Text(window.conditions.rating)
+            .font(.subheadline)
+            .foregroundStyle(Theme.primary)
     }
 }
 

@@ -56,6 +56,51 @@ struct WeatherTests {
         #expect(Formatting.formatDateTime(day.bestTime, format: .twentyFourHour, timeZone: zone) == "Jan 2, 02:00")
     }
 
+    @Test func weekComparesOnlyTheChosenProfileAndKeepsTheEarliestTie() throws {
+        let nextSunset = sunset.addingTimeInterval(86_400)
+        let data = try forecast(
+            hours: [sunset, night, nextSunset, nextSunset.addingTimeInterval(86_400)],
+            wind: [15, 5, 6, 6]
+        )
+        let days = WeatherScoring.buildDailyPhotoScores(data, now: sunset)
+        let sunsets = WeekComparison(days: days, profile: .sunset, selectedDate: nil, zone: zone)
+        let nights = WeekComparison(days: days, profile: .night, selectedDate: night, zone: zone)
+
+        #expect(sunsets.rows.count == 3)
+        #expect(sunsets.rows.first?.window?.bestTime == sunset)
+        #expect(sunsets.best?.window?.bestTime == nextSunset)
+        #expect(nights.best?.window?.bestTime == night)
+        #expect(nights.best?.id == "2027-01-01")
+        #expect(nights.selectedID == "2027-01-02")
+    }
+
+    @Test func weekKeepsAnOvernightRowWhenSunsetHasElapsed() throws {
+        let data = try forecast(hours: [sunset, night], wind: [8, 5])
+        let days = WeatherScoring.buildDailyPhotoScores(data, now: night)
+        let sunsets = WeekComparison(days: days, profile: .sunset, selectedDate: nil, zone: zone)
+        let nights = WeekComparison(days: days, profile: .night, selectedDate: night, zone: zone)
+
+        #expect(sunsets.rows.count == 1)
+        #expect(sunsets.rows.first?.window == nil)
+        #expect(sunsets.best == nil)
+        #expect(nights.selectedID == "2027-01-01")
+        #expect(nights.best?.window?.bestTime == night)
+    }
+
+    @MainActor
+    @Test func homeShowsNextWindowsWithoutBorrowingOtherEveningsForAPinnedDay() throws {
+        let nextSunset = sunset.addingTimeInterval(86_400)
+        let data = try forecast(hours: [sunset, night, nextSunset], wind: [5, 6, 8])
+        let days = WeatherScoring.buildDailyPhotoScores(data, now: night)
+        let live = ShootingForecast.windows(in: days, pinnedDate: nil, zone: zone)
+        #expect(live.map(\.dayID) == ["2027-01-02", "2027-01-01"])
+        #expect(live.map(\.window.bestTime) == [nextSunset, night])
+        let pinned = ShootingForecast.windows(in: days, pinnedDate: sunset, zone: zone)
+        #expect(pinned.map(\.window.bestTime) == [night])
+        let earlier = sunset.addingTimeInterval(-86_400)
+        #expect(ShootingForecast.windows(in: days, pinnedDate: earlier, zone: zone).isEmpty)
+    }
+
     @Test func trendRequiresTheExactHourAndUsesTheSameProfile() throws {
         let nearby = try forecast(hours: [night, night.addingTimeInterval(23 * 3600)], wind: [5, 20])
         let first = try #require(WeatherScoring.buildDailyPhotoScores(nearby, now: sunset).first)

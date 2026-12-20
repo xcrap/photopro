@@ -4,11 +4,13 @@ PhotoPro helps photographers plan shoots around light, weather and celestial eve
 
 ## Using PhotoPro
 
-1. **Home** shows the location, local date, next event, shooting conditions and next Sun and Moon alignment. Tap the place to change it or select a saved spot.
-2. **Week** compares sunset and night forecasts. Tap a score for its breakdown. An overnight window shows the actual date of the shoot.
-3. **Sun** shows sunrise, sunset, golden and blue hours, twilight, terrain clearance and solar eclipses.
-4. **Moon** shows the current phase and position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
-5. **Night** lists meteor showers and comets for the location.
+1. **Home** shows the next event and its local time, the next available sunset and night scores, and a light timeline. Tap the dial or a light event to see it on the map. Expand the Moon row for rise, set and full moon times.
+2. **Week** compares the available sunset or night windows across the forecast. The dial highlights the best score for the selected profile. Tap a row or the dial for conditions, trends and a map preview. Overnight windows show the actual date of the shoot.
+3. **Sun** shows remaining daylight or time to sunrise, golden and blue hours, twilight, terrain clearance and solar eclipses.
+4. **Moon** shows illumination, phase, position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
+5. **Night** shows the next meteor peak, viewing conditions, upcoming showers and comets.
+
+Open the gear on Home or the location control on the other tabs to change places or select a saved spot. Tap a forecast tile on Home to open its details. Tap the score in the details to see how it was calculated.
 
 Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. Moving the slider changes the preview. Going back keeps the original date unless you explicitly change the date on the map.
 

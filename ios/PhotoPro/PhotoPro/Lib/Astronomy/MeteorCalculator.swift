@@ -67,6 +67,7 @@ enum MeteorCalculator {
                 parentBody: shower.parentBody,
                 description: shower.description,
                 moonIllumination: moonIll.fraction * 100,
+                maxRadiantAltitude: maxAltitude,
                 visibilityRating: visibility.label,
                 isActive: isActive
             )

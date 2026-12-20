@@ -1,102 +1,112 @@
 import SwiftUI
 
+struct WeekDetail: Hashable {
+    let coordinateKey: String
+    let dayID: String
+    let profile: WeatherProfile
+}
+
 struct WeatherPage: View {
     @Environment(LocationStore.self) private var location
     @Environment(WeatherStore.self) private var weather
     @Environment(SettingsStore.self) private var settings
     @Environment(PlanningStore.self) private var plan
+    @Environment(\.compactPhone) private var compact
+    @State private var section = 0
 
     private var zone: TimeZone { location.timeZone }
+    private var profile: WeatherProfile { section == 0 ? .sunset : .night }
+    private var accent: Color { profile == .sunset ? Theme.sunAccent : Theme.moonAccent }
 
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.spacingLG) {
-                    DateNavigator()
-                    forecastHeader
-
-                    if !plan.isLive {
-                        plannedDateLink(reader)
-                    }
-
-                    if weather.forecast != nil, let error = weather.error {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.scoreFair)
-                    }
-
-                    if weather.dailyScores.isEmpty {
-                        emptyForecast
-                    } else {
-                        ForEach(weather.dailyScores) { day in
-                            DayScoreCard(day: day)
-                                .id(day.id)
-                        }
-                    }
+        ScrollView {
+            VStack(spacing: 0) {
+                DateNavigator()
+                    .padding(.bottom, 10)
+                ForecastWarning()
+                if weather.dailyScores.isEmpty {
+                    emptyForecast
+                } else {
+                    comparison
                 }
-                .padding(.horizontal, Theme.spacingLG)
-                .padding(.bottom, Theme.spacingXL)
-            }
-            .refreshable { await refresh() }
-        }
-        .background(Theme.background)
-        .navigationTitle("Weather")
-        .toolbarTitleDisplayMode(.inline)
-        .mapDestinations()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    if weather.isLoading {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                if weather.forecast != nil {
+                    ForecastFooter()
                 }
-                .disabled(weather.isLoading)
-                .accessibilityLabel(weather.isLoading ? "Refreshing forecast" : "Refresh forecast")
             }
+            .padding(.horizontal, Theme.pageInset)
+            .padding(.bottom, Theme.spacingXL)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-    }
-
-    private var forecastHeader: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingXS) {
-            Text("Next 7 days")
-                .font(Theme.titleFont)
-                .accessibilityAddTraits(.isHeader)
-            Text("\(location.displayName) · \(Formatting.timeZoneAbbreviation(zone, at: plan.now))")
-                .font(.subheadline)
-                .foregroundStyle(Theme.primary)
-            if let date = weather.lastUpdated {
-                let timestamp = Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
-                Text(weather.isStale ? "Cached forecast from \(timestamp)" : "Updated \(timestamp)")
-                    .font(.caption)
-                    .foregroundStyle(weather.isStale ? Theme.scoreFair : Theme.mutedForeground)
-            }
+        .scrollBounceBehavior(.always)
+        .refreshable { await weather.refresh(at: location) }
+        .navigationDestination(for: WeekDetail.self) { target in
+            ForecastDetailPage(target: target)
         }
+        .observatoryPage("Week", mapBody: profile == .sunset ? .sun : .moon)
     }
 
     @ViewBuilder
-    private func plannedDateLink(_ reader: ScrollViewProxy) -> some View {
-        let date = plan.date(in: zone)
-        let label = Formatting.formatDateShort(date, timeZone: zone)
-        let match = weather.dailyScores.first { AstroDateHelper.isSameDay($0.displayDate, date, in: zone) }
-            ?? weather.dailyScores.first { day in
-                day.windows.contains { AstroDateHelper.isSameDay($0.bestTime, date, in: zone) }
-            }
-        if let match {
-            Button {
-                reader.scrollTo(match.id, anchor: .top)
-            } label: {
-                Label("Jump to \(label)", systemImage: "arrow.down.to.line")
-                    .frame(minHeight: 44)
-            }
-        } else if !weather.dailyScores.isEmpty {
-            Text("No remaining forecast windows for \(label).")
+    private var comparison: some View {
+        let selectedDate = plan.isLive ? nil : plan.date(in: zone)
+        let week = WeekComparison(days: weather.dailyScores, profile: profile, selectedDate: selectedDate, zone: zone)
+        if let selectedDate, week.selectedID == nil {
+            Text("No remaining forecast windows for \(Formatting.formatDateShort(selectedDate, timeZone: zone)).")
                 .font(.subheadline)
                 .foregroundStyle(Theme.mutedForeground)
+                .padding(.bottom, Theme.spacingSM)
         }
+
+        if let best = week.best, let window = best.window {
+            let day = Formatting.string(from: window.bestTime, pattern: "EEE, MMM d", timeZone: zone)
+            let time = Formatting.formatTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
+            let title = profile == .sunset ? "Best sunset" : "Best night"
+            NavigationLink(value: destination(for: best)) {
+                ObservatoryDial(
+                    title: title, symbol: profile == .sunset ? "sunset.fill" : "moon.stars.fill",
+                    value: "\(window.score)", suffix: "/100", detail: "\(day) at \(time)",
+                    progress: Double(window.score) / 100, accent: accent, isScore: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title), \(day) at \(time)")
+            .accessibilityValue("\(window.score) out of 100, \(window.conditions.rating)")
+            .accessibilityHint("Shows conditions and map planning")
+        } else {
+            Label("No upcoming \(profile.rawValue) hours", systemImage: "calendar.badge.clock")
+                .font(.headline)
+                .foregroundStyle(Theme.mutedForeground)
+                .padding(.vertical, Theme.spacingXL)
+        }
+
+        SectionPicker(titles: ["Sunset", "Night"], selection: $section)
+            .padding(.top, compact ? 12 : 21)
+            .padding(.bottom, compact ? 4 : 11)
+
+        ForEach(week.rows) { row in
+            let selected = row.id == week.selectedID
+            NavigationLink(value: destination(for: row)) {
+                WeekRow(row: row, accent: accent, isBest: row.id == week.best?.id)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: Theme.radiusSM)
+                                .fill(accent.opacity(0.13))
+                                .padding(.horizontal, -Theme.spacingSM)
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityHint("Shows conditions and map planning")
+
+            if row.id != week.rows.last?.id {
+                Rectangle().fill(Theme.hairline).frame(height: 0.6)
+            }
+        }
+    }
+
+    private func destination(for row: WeekComparison.Row) -> WeekDetail {
+        WeekDetail(coordinateKey: location.coordinateKey, dayID: row.id, profile: row.window?.profile ?? row.day.bestProfile)
     }
 
     @ViewBuilder
@@ -111,7 +121,7 @@ struct WeatherPage: View {
             } description: {
                 Text(weather.error ?? "Check your connection and try again.")
             } actions: {
-                Button("Try again") { Task { await refresh() } }
+                Button("Try again") { Task { await weather.refresh(at: location) } }
             }
         } else {
             ContentUnavailableView(
@@ -120,183 +130,93 @@ struct WeatherPage: View {
             )
         }
     }
+}
 
-    private func refresh() async {
-        await weather.fetchForecast(
-            latitude: location.latitude, longitude: location.longitude, force: true,
-            timeZone: location.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
-        )
+struct ForecastDetailPage: View {
+    let target: WeekDetail
+    @Environment(LocationStore.self) private var location
+    @Environment(WeatherStore.self) private var weather
+
+    var body: some View {
+        ScrollView {
+            if target.coordinateKey == location.coordinateKey,
+               let day = weather.dailyScores.first(where: { $0.id == target.dayID }) {
+                VStack(spacing: Theme.spacingSM) {
+                    ForecastWarning()
+                    DayScoreCard(day: day, initialProfile: target.profile)
+                    ForecastFooter()
+                }
+                .padding(Theme.pageInset)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            } else {
+                ContentUnavailableView(
+                    "Forecast has changed", systemImage: "calendar.badge.clock",
+                    description: Text("Check Week for the available hours at this location.")
+                )
+            }
+        }
+        .refreshable { await weather.refresh(at: location) }
+        .background(Theme.background)
+        .navigationTitle("Conditions")
+        .navigationSubtitle(location.displayName)
+        .toolbarTitleDisplayMode(.inline)
     }
 }
 
-private struct DayScoreCard: View {
-    let day: DailyPhotoScore
-
-    @Environment(PlanningStore.self) private var plan
-    @Environment(LocationStore.self) private var location
-    @Environment(SettingsStore.self) private var settings
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var selectedProfile: WeatherProfile?
-
-    private var zone: TimeZone { location.timeZone }
-    private var window: PhotoWindow {
-        day.windows.first { $0.profile == selectedProfile } ?? day.best
-    }
+struct ForecastWarning: View {
+    @Environment(WeatherStore.self) private var weather
 
     var body: some View {
-        let selected = window
-        let conditions = selected.conditions
-        VStack(alignment: .leading, spacing: Theme.spacingMD) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    dateHeading.fixedSize()
-                    Spacer(minLength: Theme.spacingSM)
-                    WeatherBadge(conditions: conditions, showRating: true).fixedSize()
-                }
-                VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                    dateHeading
-                    WeatherBadge(conditions: conditions, showRating: true)
-                }
-            }
+        if weather.forecast != nil, weather.error != nil || weather.isStale {
+            Label(weather.error ?? "Showing a saved forecast.", systemImage: "exclamationmark.triangle")
+                .font(.subheadline)
+                .foregroundStyle(Theme.scoreFair)
+                .padding(.bottom, Theme.spacingSM)
+        }
+    }
+}
 
-            if day.alternate == nil {
-                timeLabel(selected)
-            } else {
-                let layout = typeSize >= .xxLarge
-                    ? AnyLayout(VStackLayout(spacing: Theme.spacingSM))
-                    : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.spacingSM))
-                layout {
-                    ForEach(day.windows) { option in
-                        windowButton(option, selected: option.profile == selected.profile)
+struct ForecastFooter: View {
+    @Environment(WeatherStore.self) private var weather
+    @Environment(SettingsStore.self) private var settings
+    @Environment(LocationStore.self) private var location
+    private var zone: TimeZone { location.timeZone }
+
+    var body: some View {
+        HStack(spacing: Theme.spacingSM) {
+            if let date = weather.lastUpdated {
+                let timestamp = Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
+                Text(weather.isStale ? "Cached forecast from \(timestamp)" : "Updated \(timestamp)")
+                    .font(.caption)
+                    .foregroundStyle(weather.isStale ? Theme.scoreFair : Theme.mutedForeground)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task { await weather.refresh(at: location) }
+            } label: {
+                Group {
+                    if weather.isLoading {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.clockwise")
                     }
                 }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
             }
-
-            VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                Text(conditions.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.foreground)
-                trendLabel(selected)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            metrics(conditions)
-
-            NavigationLink(value: ShotMap(time: selected.bestTime, body: selected.profile == .sunset ? .sun : .moon)) {
-                Label("Plan on map", systemImage: "map")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Theme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.radiusMD))
-            }
-            .accessibilityLabel("Plan \(selected.profile.rawValue) on map, \(timeText(selected))")
+            .disabled(weather.isLoading)
+            .accessibilityLabel(weather.isLoading ? "Refreshing forecast" : "Refresh forecast")
         }
-        .surfaceCard(accent: Theme.scoreColor(for: selected.score))
+        .padding(.top, Theme.spacingLG)
     }
+}
 
-    private var dateHeading: some View {
-        let offset = AstroDateHelper.dayDifference(from: plan.now, to: day.displayDate, in: zone)
-        let shortDate = Formatting.formatDateShort(day.displayDate, timeZone: zone)
-        let label = switch offset {
-        case -1: "Early this morning"
-        case 0: "Today, \(shortDate)"
-        case 1: "Tomorrow, \(shortDate)"
-        default: Formatting.formatWeekdayDate(day.displayDate, timeZone: zone)
-        }
-        return Text(label)
-            .font(Theme.headlineFont)
-            .foregroundStyle(Theme.foreground)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Keep the evening grouping, but show the actual date of a shoot after midnight.
-    private func timeText(_ option: PhotoWindow) -> String {
-        if AstroDateHelper.isSameDay(day.displayDate, option.bestTime, in: zone) {
-            return Formatting.formatTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
-        }
-        return Formatting.formatDateTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
-    }
-
-    private func timeLabel(_ option: PhotoWindow) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
-            : AnyLayout(HStackLayout(spacing: Theme.spacingXS))
-        return VStack(alignment: .leading, spacing: Theme.spacingXS) {
-            layout {
-                Label(option.profile.rawValue.capitalized, systemImage: option.profile == .sunset ? "sunset.fill" : "moon.stars.fill")
-                    .foregroundStyle(option.profile == .sunset ? Theme.sunAccent : Theme.moonAccent)
-                if day.alternate != nil {
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    HStack(spacing: Theme.spacingXS) {
-                        if day.bestProfile == option.profile {
-                            Image(systemName: "star.fill").foregroundStyle(Theme.sunAccent)
-                                .accessibilityLabel("Best of the day")
-                        }
-                        Text("\(option.score)").monospacedDigit()
-                    }
-                }
-            }
-            .font(.caption.weight(.semibold))
-            Text(timeText(option))
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .multilineTextAlignment(.leading)
-        }
-        .foregroundStyle(Theme.foreground)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func windowButton(_ option: PhotoWindow, selected: Bool) -> some View {
-        let accent = option.profile == .sunset ? Theme.sunAccent : Theme.moonAccent
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
-        return Button {
-            selectedProfile = option.profile
-        } label: {
-            timeLabel(option)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(Theme.spacingSM)
-                .background(selected ? accent.opacity(0.12) : Theme.foreground.opacity(0.035), in: shape)
-                .overlay(shape.strokeBorder(selected ? accent : Theme.border, lineWidth: selected ? 2 : 1))
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(option.profile.rawValue.capitalized), \(timeText(option))")
-        .accessibilityValue("\(option.score) out of 100, \(option.conditions.rating)\(option.profile == day.bestProfile ? ", best of the day" : "")")
-        .accessibilityHint("Shows these conditions and updates the map link")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private func trendLabel(_ option: PhotoWindow) -> some View {
-        if let trend = option.trend, let delta = option.trendDelta {
-            let change = delta > 0 ? "+\(delta)" : "\(delta)"
-            Text("\(trend.label) in 24 hours (\(change))")
-                .font(.caption)
-                .foregroundStyle(trend == .improving ? Theme.scoreExcellent : trend == .declining ? Theme.scoreFair : Theme.mutedForeground)
-        }
-    }
-
-    private func metrics(_ conditions: ScoredConditions) -> some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingSM))
-            : AnyLayout(HStackLayout(spacing: Theme.spacingSM))
-        return layout {
-            metric("Wind", icon: "wind", value: "\(Int(conditions.windSpeed.rounded())) km/h")
-            metric("Clouds", icon: "cloud", value: "\(conditions.cloudCover)%")
-            metric("Humidity", icon: "humidity", value: "\(conditions.humidity)%")
-        }
-    }
-
-    private func metric(_ label: String, icon: String, value: String) -> some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(HStackLayout(spacing: Theme.spacingSM))
-            : AnyLayout(VStackLayout(spacing: Theme.spacingXS))
-        return layout {
-            Label(label, systemImage: icon)
-                .font(.caption)
-                .foregroundStyle(Theme.mutedForeground)
-            Text(value)
-                .font(.subheadline.weight(.medium).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: typeSize >= .xxLarge ? .leading : .center)
-        .accessibilityElement(children: .combine)
+extension WeatherStore {
+    func refresh(at location: LocationStore) async {
+        await fetchForecast(
+            latitude: location.latitude, longitude: location.longitude, force: true,
+            timeZone: location.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+        )
     }
 }
