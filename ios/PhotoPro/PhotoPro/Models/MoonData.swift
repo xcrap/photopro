@@ -4,7 +4,8 @@ struct MoonData: Sendable {
     var phase: Double
     var phaseName: String
     var illumination: Double
-    var age: Double
+    /// Elapsed days since the last calculated new moon.
+    var age: Double?
     /// Geocentric distance from the Meeus ephemeris (km).
     var distance: Double
     var emoji: String

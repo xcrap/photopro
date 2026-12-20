@@ -90,7 +90,7 @@ private struct ForecastTile: View {
         let night = window.profile == .night
         let day = plan.isLive && AstroDateHelper.isSameDay(plan.now, window.bestTime, in: location.timeZone)
             ? "Today" : Formatting.formatDateShort(window.bestTime, timeZone: location.timeZone)
-        let time = Formatting.formatTime(window.bestTime, format: settings.timeFormat, timeZone: location.timeZone)
+        let time = Formatting.formatForecastTime(window.bestTime, format: settings.timeFormat, timeZone: location.timeZone)
         VStack(alignment: .leading, spacing: compact ? 6 : 9) {
             Label(night ? "Night" : "Sunset", systemImage: night ? "moon.stars.fill" : "sunset.fill")
                 .font(.subheadline.weight(.medium))
@@ -110,6 +110,7 @@ private struct ForecastTile: View {
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Theme.mutedForeground)
                 .minimumScaleFactor(0.9)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, compact ? 5 : 7)
         .observatoryPanel()
@@ -142,7 +143,7 @@ struct BestDays: View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: Theme.spacingMD) {
             Text("Best of the week").font(.headline).accessibilityAddTraits(.isHeader)
-            if weather.isStale { Label("Saved forecast", systemImage: "clock").foregroundStyle(Theme.scoreFair) }
+            ForecastWarning()
             ForEach(weather.getTopDays(count: 3)) { day in
                 layout {
                     VStack(alignment: .leading, spacing: Theme.spacingXS) {

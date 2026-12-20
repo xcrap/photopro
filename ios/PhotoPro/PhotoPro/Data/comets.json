@@ -1,17 +1,88 @@
 [
   {
     "id": "2P",
-    "name": "Comet Encke (2P/Encke)",
+    "name": "Comet Encke (2P)",
     "peakStart": "2027-01-15T00:00:00Z",
     "peakEnd": "2027-02-01T00:00:00Z",
     "peakDate": "2027-01-27T18:00:00Z",
     "magnitude": 6,
     "visibility": {
       "hemisphere": "northern",
-      "declinationRange": { "min": -7, "max": 2 }
+      "declinationRange": {
+        "min": -7,
+        "max": 2
+      }
     },
     "bestViewingTime": "Early evening, soon after dusk",
     "direction": "West-southwest, low",
-    "description": "Short-period comet (3.3-year orbit) on its best return for northern observers since 2003. Predicted to brighten rapidly through January to about magnitude 5-7 in Aquarius, low in the evening twilight. Perihelion is on 10 February 2027, by which time it is lost in the Sun's glare. Comet brightness predictions are uncertain."
+    "description": "Watch for Encke low in Aquarius during evening twilight in January. By perihelion on 10 February 2027 the Sun’s glare will make it difficult to see."
+  },
+  {
+    "id": "45P",
+    "name": "45P/Honda-Mrkos-Pajdušáková",
+    "peakStart": "2027-07-22T00:00:00Z",
+    "peakEnd": "2027-09-11T00:00:00Z",
+    "peakDate": "2027-08-28T00:00:00Z",
+    "magnitude": 8.2,
+    "visibility": {
+      "hemisphere": "both",
+      "declinationRange": {
+        "min": 11,
+        "max": 20
+      }
+    },
+    "bestViewingTime": "Before dawn",
+    "description": "Look low in the east as the morning sky starts to brighten. The comet moves closer to the Sun in the sky during August, so a clear horizon helps."
+  },
+  {
+    "id": "104P",
+    "name": "Comet Kowal 2 (104P)",
+    "peakStart": "2027-09-20T00:00:00Z",
+    "peakEnd": "2027-11-01T00:00:00Z",
+    "peakDate": "2027-10-07T00:00:00Z",
+    "magnitude": 14.9,
+    "visibility": {
+      "hemisphere": "both",
+      "declinationRange": {
+        "min": 5,
+        "max": 20
+      }
+    },
+    "bestViewingTime": "Before dawn",
+    "description": "A faint morning target. A tracking mount and a sequence of exposures can help separate the moving comet from background stars."
+  },
+  {
+    "id": "22P",
+    "name": "Comet Kopff (22P)",
+    "peakStart": "2028-06-15T00:00:00Z",
+    "peakEnd": "2028-08-01T00:00:00Z",
+    "peakDate": "2028-07-08T00:00:00Z",
+    "magnitude": 10.8,
+    "visibility": {
+      "hemisphere": "both",
+      "declinationRange": {
+        "min": -17,
+        "max": -11
+      }
+    },
+    "bestViewingTime": "Late evening",
+    "description": "Choose a dark site with a clear view of the southern sky from northern latitudes. The coma may appear diffuse near the July approach to Earth."
+  },
+  {
+    "id": "19P",
+    "name": "Comet Borrelly (19P)",
+    "peakStart": "2028-11-20T00:00:00Z",
+    "peakEnd": "2029-01-01T00:00:00Z",
+    "peakDate": "2028-12-07T00:00:00Z",
+    "magnitude": 9.6,
+    "visibility": {
+      "hemisphere": "both",
+      "declinationRange": {
+        "min": -26,
+        "max": 27
+      }
+    },
+    "bestViewingTime": "Early evening",
+    "description": "The comet moves north through December. Try an early evening session around its close approach to Earth, away from city lights."
   }
 ]

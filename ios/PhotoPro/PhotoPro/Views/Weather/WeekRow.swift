@@ -26,7 +26,8 @@ struct WeekRow: View {
 
         Group {
             if let window = row.window {
-                let time = Formatting.formatTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
+                let time = Formatting.formatForecastTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
+                let repeated = Formatting.repeatedTimeOffset(at: window.bestTime, in: zone) != nil
                 let overnight = !AstroDateHelper.isSameDay(date, window.bestTime, in: zone)
                 let dateTime = Formatting.formatDateTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
                 let value = Text("\(window.score)")
@@ -58,7 +59,10 @@ struct WeekRow: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .foregroundStyle(Theme.mutedForeground)
-                            .frame(width: settings.timeFormat == .twelveHour ? timeWidth * 1.65 : timeWidth, alignment: .leading)
+                            // Only a repeated clock needs extra room. Let the bar yield that space.
+                            .frame(width: repeated ? nil : (settings.timeFormat == .twelveHour ? timeWidth * 1.65 : timeWidth),
+                                   alignment: .leading)
+                            .layoutPriority(repeated ? 1 : 0)
 
                             scoreBar(window.score)
                             value.frame(width: scoreWidth, alignment: .trailing)

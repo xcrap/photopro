@@ -23,13 +23,23 @@ final class PlaceSearchModel: NSObject {
     }
 
     var query = "" {
-        didSet { updateQuery() }
+        didSet {
+            if oldValue != query { updateQuery() }
+        }
     }
     private(set) var suggestions: [Suggestion] = []
-    private(set) var isSearching = false
+    private var selectionID: UUID?
+    @ObservationIgnored private var request: MKLocalSearch?
+    var isSearching: Bool { selectionID != nil }
     private(set) var errorMessage: String?
     /// MapKit answered the current text with no places.
     private(set) var foundNothing = false
+
+    private static let noMatches = "No places found. Check the spelling or try a nearby town."
+
+    var feedback: String? {
+        errorMessage ?? (foundNothing ? Self.noMatches : nil)
+    }
 
     /// Prefer places in this region, such as the visible map.
     @ObservationIgnored var region: MKCoordinateRegion? {
@@ -42,12 +52,16 @@ final class PlaceSearchModel: NSObject {
     @ObservationIgnored private var completer: MKLocalSearchCompleter?
 
     private func updateQuery() {
+        cancelSelection()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, completer?.queryFragment == trimmed { return }
+        suggestions = []
         errorMessage = nil
         foundNothing = false
         if trimmed.isEmpty {
+            completer?.delegate = nil
             completer?.cancel()
-            suggestions = []
+            completer = nil
         } else {
             activeCompleter().queryFragment = trimmed
         }
@@ -63,7 +77,8 @@ final class PlaceSearchModel: NSObject {
         return completer
     }
 
-    fileprivate func receive(_ results: [MKLocalSearchCompletion]) {
+    func receive(_ results: [MKLocalSearchCompletion]) {
+        errorMessage = nil
         suggestions = results.prefix(8).enumerated().map { index, completion in
             Suggestion(id: index, title: completion.title, subtitle: completion.subtitle, completion: completion)
         }
@@ -71,8 +86,10 @@ final class PlaceSearchModel: NSObject {
     }
 
     /// Drop the previous text's suggestions, so they never sit beside an error.
-    fileprivate func fail(_ error: Error) {
+    func fail(_ error: Error) {
         suggestions = []
+        errorMessage = nil
+        foundNothing = false
         // MapKit reports a text with no matches as an error, not as an empty list.
         if let code = (error as? MKError)?.code, code == .placemarkNotFound || code == .directionsNotFound {
             foundNothing = true
@@ -86,52 +103,75 @@ final class PlaceSearchModel: NSObject {
         switch (error as? MKError)?.code {
         case .loadingThrottled:
             "Too many searches. Wait a moment and try again."
-        case .placemarkNotFound:
-            "Couldn't find that place."
+        case .placemarkNotFound, .directionsNotFound:
+            noMatches
         default:
             "Search isn't available. Check your connection and try again."
         }
     }
 
-    /// Resolve a suggestion to a coordinate and time zone.
-    func resolve(_ suggestion: Suggestion) async -> PlaceResult? {
-        isSearching = true
-        defer { isSearching = false }
-        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion.completion))
-        let item: MKMapItem
-        do {
-            guard let first = try await search.start().mapItems.first else {
-                errorMessage = "Couldn't find that place."
-                return nil
+    /// Reserve the selection synchronously with the tap. A cancelled MapKit callback may still
+    /// arrive, so accept only the active request and only if the user has not moved on.
+    func beginSelection(in location: LocationStore, apply: @escaping (PlaceResult) -> Void)
+        -> @MainActor (Result<PlaceResult, Error>) -> Void {
+        cancelSelection()
+        errorMessage = nil
+        let id = UUID()
+        selectionID = id
+        let revision = location.selectionRevision
+        return { [weak self] result in
+            guard let self, self.selectionID == id else { return }
+            self.selectionID = nil
+            self.request = nil
+            guard revision == location.selectionRevision else { return }
+            switch result {
+            case .success(let place): apply(place)
+            case .failure(let error): self.errorMessage = Self.message(for: error)
             }
-            item = first
-        } catch {
-            errorMessage = Self.message(for: error)
-            return nil
         }
-        let coordinate = item.location.coordinate
-        return PlaceResult(
-            name: item.name ?? suggestion.title,
-            subtitle: suggestion.subtitle,
-            latitude: coordinate.latitude,
-            longitude: coordinate.longitude,
-            timeZoneIdentifier: item.timeZone?.identifier
-        )
+    }
+
+    func resolve(_ suggestion: Suggestion, in location: LocationStore, apply: @escaping (PlaceResult) -> Void) {
+        let finish = beginSelection(in: location, apply: apply)
+        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion.completion))
+        request = search
+        search.start { response, error in
+            guard let item = response?.mapItems.first else {
+                finish(.failure(error ?? MKError(.placemarkNotFound)))
+                return
+            }
+            let coordinate = item.location.coordinate
+            finish(.success(PlaceResult(
+                name: item.name ?? suggestion.title,
+                subtitle: suggestion.subtitle,
+                latitude: coordinate.latitude,
+                longitude: coordinate.longitude,
+                timeZoneIdentifier: item.timeZone?.identifier
+            )))
+        }
+    }
+
+    func cancelSelection() {
+        selectionID = nil
+        request?.cancel()
+        request = nil
     }
 
     func clear() {
+        cancelSelection()
         query = ""
-        suggestions = []
     }
 }
 
 // MapKit calls the completer delegate on the main thread.
 extension PlaceSearchModel: @MainActor MKLocalSearchCompleterDelegate {
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        guard completer === self.completer else { return }
         receive(completer.results)
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        guard completer === self.completer else { return }
         fail(error)
     }
 }

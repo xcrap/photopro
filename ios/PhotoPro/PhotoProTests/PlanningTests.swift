@@ -54,13 +54,11 @@ struct PlanningTests {
     @Test func lightTimelineHandlesLateNightsAndSpringClockChange() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
         let now = try Date("2027-03-28T00:55:00Z", strategy: .iso8601)
-        func sun(_ day: Date) -> SunTimes {
-            SunCalculator.getSunTimes(date: day, lat: 37.741, lon: -25.67, timeZone: zone)
-        }
-        let pinned = LightEvent.schedule(sun(now), on: now, zone: zone, live: false, tomorrow: sun)
+        let sun = LocalSunDay(day: PlannerDay(containing: now, in: zone), lat: 37.741, lon: -25.67)
+        let pinned = LightEvent.schedule(sun, at: now, live: false)
         #expect(pinned.count == 8)
         #expect(pinned.allSatisfy { AstroDateHelper.isSameDay(now, $0.time, in: zone) })
-        let next = LightEvent.schedule(sun(now), on: now, zone: zone, live: true, tomorrow: sun)
+        let next = LightEvent.schedule(sun, at: now, live: true)
         #expect(next.count == 4)
         #expect(next.allSatisfy { Formatting.formatDate($0.time, timeZone: zone) == "Mar 28, 2027" })
         #expect(next.last?.title == "Sunrise")
@@ -71,11 +69,9 @@ struct PlanningTests {
     @Test func timelineNeverInventsPolarEvents() throws {
         let zone = try #require(TimeZone(identifier: "Arctic/Longyearbyen"))
         let date = try Date("2027-06-21T12:00:00Z", strategy: .iso8601)
-        let sun = SunCalculator.getSunTimes(date: date, lat: 78.22, lon: 15.65, timeZone: zone)
-        let events = LightEvent.schedule(sun, on: date, zone: zone, live: true) { _ in
-            Issue.record("A day without light changes should keep the polar notice")
-            return sun
-        }
+        let sun = LocalSunDay(day: PlannerDay(containing: date, in: zone), lat: 78.22, lon: 15.65)
+        let events = LightEvent.schedule(sun, at: date, live: true)
+        #expect(sun.polarState == .alwaysUp)
         #expect(events.isEmpty)
     }
 

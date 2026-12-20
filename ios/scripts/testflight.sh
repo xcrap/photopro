@@ -12,6 +12,8 @@ if ! security find-identity -v -p codesigning | /usr/bin/grep -q 'Apple Distribu
     exit 1
 fi
 
+xcrun swift scripts/CheckCometCoverage.swift
+
 mkdir -p build/TestFlight
 release_dir="$(mktemp -d "$ios_dir/build/TestFlight/release.XXXXXX")"
 echo "Release artifacts: $release_dir"

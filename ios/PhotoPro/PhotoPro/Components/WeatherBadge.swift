@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Event cards can be far from the forecast page or list header that shows the data's age.
+struct EventWeatherBadge: View {
+    let conditions: ScoredConditions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WeatherBadge(conditions: conditions, showRating: true)
+            ForecastWarning()
+        }
+    }
+}
+
 /// A compact score with a full touch target and an accessible breakdown.
 struct WeatherBadge: View {
     let conditions: ScoredConditions
@@ -72,6 +84,7 @@ private struct WeatherScoreBreakdown: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(conditions.summary)
                         .font(Theme.bodyFont)
+                    ForecastWarning()
                     Text(explanation)
                         .font(.subheadline)
                         .foregroundStyle(Theme.mutedForeground)
@@ -124,4 +137,7 @@ private struct WeatherScoreBreakdown: View {
     }
     .padding()
     .background(Theme.background)
+    .environment(WeatherStore())
+    .environment(SettingsStore())
+    .environment(LocationStore(usesGPS: false, reverseGeocode: { _, _ in nil }))
 }

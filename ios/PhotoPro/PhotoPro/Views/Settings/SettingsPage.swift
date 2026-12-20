@@ -24,7 +24,7 @@ struct SettingsPage: View {
                     .submitLabel(.search)
                 ForEach(search.suggestions) { suggestion in
                     Button {
-                        Task { await pick(suggestion) }
+                        search.resolve(suggestion, in: locationStore, apply: pick)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(suggestion.title)
@@ -38,10 +38,10 @@ struct SettingsPage: View {
                     }
                     .disabled(search.isSearching)
                 }
-                if let message = search.errorMessage {
+                if let message = search.feedback {
                     Text(message)
                         .font(.caption)
-                        .foregroundStyle(Theme.destructive)
+                        .foregroundStyle(search.errorMessage == nil ? Theme.mutedForeground : Theme.destructive)
                 }
             } header: {
                 Text("Find a Place")
@@ -188,6 +188,11 @@ struct SettingsPage: View {
                         .font(.caption)
                 }
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    Text("Eclipse Predictions by Fred Espenak, NASA’s GSFC")
+                    Link("Comet estimates from JPL Horizons", destination: Credits.horizons)
+                        .font(.caption)
+                }
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Text("Sun and Moon calculations use SunCalc")
                     Text(Credits.sunCalcCopyright)
                         .font(.caption)
@@ -214,6 +219,7 @@ struct SettingsPage: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .onDisappear { search.cancelSelection() }
         .navigationTitle("Settings")
         .toolbarTitleDisplayMode(.inline)
         .confirmationDialog(
@@ -255,8 +261,7 @@ struct SettingsPage: View {
 
 extension SettingsPage {
     /// Set the picked place as the location, then offer to save it.
-    private func pick(_ suggestion: PlaceSearchModel.Suggestion) async {
-        guard let place = await search.resolve(suggestion) else { return }
+    private func pick(_ place: PlaceResult) {
         locationStore.useSearchedPlace(place)
         search.clear()
         searchFocused = false
@@ -280,6 +285,7 @@ private enum Credits {
         return "\(version) (\(build))"
     }
 
+    static let horizons = URL(string: "https://ssd.jpl.nasa.gov/horizons/")!
     static let openMeteo = URL(string: "https://open-meteo.com/")!
     static let ccBy4 = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
     static let terrainSources = URL(string: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md")!

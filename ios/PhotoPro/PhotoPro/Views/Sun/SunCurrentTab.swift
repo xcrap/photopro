@@ -9,19 +9,20 @@ struct SunCurrentTab: View {
 
     var body: some View {
         let date = plan.date(in: zone)
-        let times = sun(on: date)
-        let timeline = LightEvent.schedule(times, on: date, zone: zone, live: plan.isLive, tomorrow: sun(on:))
+        let sun = LocalSunDay(day: PlannerDay(containing: date, in: zone), lat: location.latitude, lon: location.longitude)
+        let times = sun.solar
+        let timeline = LightEvent.schedule(sun, at: date, live: plan.isLive)
 
         VStack(alignment: .leading, spacing: 0) {
-            dial(times, at: date)
+            dial(sun, at: date)
 
             LightTimeline(events: timeline)
 
             ObservatoryHeading("Daylight")
             VStack(spacing: 0) {
-                event("Sunrise", symbol: "sunrise", at: times.sunrise, compact: true)
-                event("Solar noon", symbol: "sun.max", at: times.solarNoon, compact: true)
-                event("Sunset", symbol: "sunset", at: times.sunset, compact: true)
+                events("Sunrise", symbol: "sunrise", at: sun.occurrences(\.sunrise), compact: true)
+                events("Solar noon", symbol: "sun.max", at: sun.occurrences(\.solarNoon), compact: true)
+                events("Sunset", symbol: "sunset", at: sun.occurrences(\.sunset), compact: true)
             }
             .observatoryPanel()
 
@@ -46,47 +47,47 @@ struct SunCurrentTab: View {
 
             ObservatoryHeading("Twilight")
             VStack(spacing: 0) {
-                event("Night ends", symbol: "moon.stars", at: times.nightEnd, accent: Theme.moonAccent)
-                event("Nautical dawn", symbol: "moon.haze", at: times.nauticalDawn, accent: Theme.moonAccent)
-                event("Dawn", symbol: "sun.horizon", at: times.dawn)
-                event("Dusk", symbol: "sun.horizon", at: times.dusk)
-                event("Nautical dusk", symbol: "moon.haze", at: times.nauticalDusk, accent: Theme.moonAccent)
-                event("Night begins", symbol: "moon.stars", at: times.nightStart, accent: Theme.moonAccent)
+                events("Night ends", symbol: "moon.stars", at: sun.occurrences(\.nightEnd), accent: Theme.moonAccent)
+                events("Nautical dawn", symbol: "moon.haze", at: sun.occurrences(\.nauticalDawn), accent: Theme.moonAccent)
+                events("Dawn", symbol: "sun.horizon", at: sun.occurrences(\.dawn))
+                events("Dusk", symbol: "sun.horizon", at: sun.occurrences(\.dusk))
+                events("Nautical dusk", symbol: "moon.haze", at: sun.occurrences(\.nauticalDusk), accent: Theme.moonAccent)
+                events("Night begins", symbol: "moon.stars", at: sun.occurrences(\.nightStart), accent: Theme.moonAccent)
             }
             .observatoryPanel()
         }
     }
 
-    private func sun(on date: Date) -> SunTimes {
-        SunCalculator.getSunTimes(date: date, lat: location.latitude, lon: location.longitude, timeZone: zone)
+    @ViewBuilder
+    private func events(_ title: String, symbol: String, at dates: [Date],
+                        accent: Color = Theme.sunAccent, compact: Bool = false) -> some View {
+        if dates.isEmpty {
+            event(title, symbol: symbol, at: nil, accent: accent, compact: compact)
+        } else {
+            ForEach(dates, id: \.self) { date in
+                event(title, symbol: symbol, at: date, accent: accent, compact: compact)
+            }
+        }
     }
 
     @ViewBuilder
-    private func dial(_ times: SunTimes, at date: Date) -> some View {
-        if let message = times.polarState.message {
-            let up = times.polarState == .alwaysUp
+    private func dial(_ sun: LocalSunDay, at date: Date) -> some View {
+        if let message = sun.polarState.message {
+            let up = sun.polarState == .alwaysUp
             ObservatoryDial(title: "Daylight", symbol: up ? "sun.max.fill" : "moon.fill",
                             value: up ? "All day" : "None", detail: message,
                             progress: up ? 1 : 0, accent: Theme.sunAccent)
-        } else if let rise = times.sunrise, let set = times.sunset, set > rise {
-            if plan.isLive, date >= rise, date < set {
-                countdown("Daylight left", from: rise, to: set, at: date, detail: "Sunset at \(time(set))")
-            } else if plan.isLive, date < rise {
-                let previous = sun(on: AstroDateHelper.addDays(-1, to: date, in: zone))
-                countdown("Until sunrise", from: previous.sunset, to: rise, at: date, detail: "Sunrise at \(time(rise))")
-            } else if plan.isLive, date >= set,
-                      let next = sun(on: AstroDateHelper.addDays(1, to: date, in: zone)).sunrise, next > date {
-                let day = Formatting.formatRelativeDay(next, from: date, timeZone: zone)
-                let clock = Formatting.formatTime(next, format: settings.timeFormat, timeZone: zone)
-                countdown("Until sunrise", from: set, to: next, at: date, detail: "\(day) at \(clock)")
-            } else {
-                let length = set.timeIntervalSince(rise)
-                let day = AstroDateHelper.calendar(for: zone).dateInterval(of: .day, for: date)
-                ObservatoryDial(title: "Daylight", symbol: "sun.max.fill",
-                                value: Formatting.formatDuration(minutes: length / 60),
-                                detail: "Sunset at \(time(set))",
-                                progress: min(1, length / (day?.duration ?? 86400)), accent: Theme.sunAccent)
-            }
+        } else if plan.isLive, let change = sun.nextChange(after: date) {
+            let rise = change.next.rising
+            let end = change.next.time
+            countdown(rise ? "Until sunrise" : "Daylight left", from: change.previous, to: end, at: date,
+                      detail: "\(rise ? "Sunrise" : "Sunset") at \(time(end))")
+        } else if let length = sun.daylight {
+            let detail = sun.occurrences(\.sunset).last.map { "Sunset at \(time($0))" } ?? "No sunset on this day"
+            ObservatoryDial(title: "Daylight", symbol: "sun.max.fill",
+                            value: Formatting.formatDuration(minutes: length / 60),
+                            detail: detail, progress: length / sun.day.end.timeIntervalSince(sun.day.start),
+                            accent: Theme.sunAccent)
         } else {
             ObservatoryDial(title: "Daylight", symbol: "sun.horizon.fill", value: time(nil),
                             detail: "Day length unavailable", progress: 0, accent: Theme.sunAccent)
@@ -96,7 +97,7 @@ struct SunCurrentTab: View {
     private func countdown(_ title: String, from start: Date?, to end: Date, at date: Date, detail: String) -> some View {
         let progress = start.map { date.timeIntervalSince($0) / max(1, end.timeIntervalSince($0)) } ?? 0
         return ObservatoryDial(title: title, symbol: "sun.horizon.fill",
-                               value: Formatting.formatCountdown(seconds: Int(ceil(end.timeIntervalSince(date)))),
+                               value: Formatting.formatCountdown(seconds: Int(end.timeIntervalSince(date))),
                                detail: detail, progress: min(1, max(0, progress)), accent: Theme.sunAccent)
     }
 

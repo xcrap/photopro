@@ -60,6 +60,7 @@ struct PlannerEvent: Identifiable, Sendable {
     var altitude: Double?
     /// Apparent altitude of the centre, for the readout.
     var apparentAltitude: Double?
+    var onHorizon = false
 
     var id: String { kind.rawValue }
     var isDashed: Bool { kind == .sunBelow || kind == .moonBelow }
@@ -100,31 +101,33 @@ enum PlannerRays {
         return events
     }
 
-    /// `getTimes` returns a solar day, whose sunset can fall after local midnight. Keep the day's
-    /// own sunrise and sunset when they fall inside the local day, as the Sun tab shows them.
-    /// Otherwise take the one inside it from the solar day before or after.
+    /// One marker per kind, preferring the local noon's own solar day when two overlap.
     static func sunRiseSet(day: PlannerDay, lat: Double, lon: Double) -> (rise: Date?, set: Date?) {
-        let noon = AstroDateHelper.localNoon(for: day.start, in: day.timeZone)
-        let solarDays = [0, -1, 1].map { offset in
-            SunCalculator.getSunTimes(date: AstroDateHelper.addDays(offset, to: noon, in: day.timeZone),
-                                      lat: lat, lon: lon, timeZone: day.timeZone)
+        LocalSunDay(day: day, lat: lat, lon: lon).mapRiseSet
+    }
+
+    /// The solvers bisect to half a second. Only sample again close to the horizon.
+    /// Checking time rather than a fixed angle matters when the disc grazes the Arctic horizon.
+    private static func onHorizon(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double, limb: Double) -> Bool {
+        guard abs(limb) < 0.003 else { return false }
+        func above(_ offset: TimeInterval) -> Bool {
+            TerrainHorizon.apparentPosition(body, at: time.addingTimeInterval(offset),
+                                            latitude: lat, longitude: lon).upperLimb > 0
         }
-        func pick(_ times: [Date?]) -> Date? {
-            times.compactMap { $0 }.first { $0 >= day.start && $0 < day.end }
-        }
-        return (pick(solarDays.map(\.sunrise)), pick(solarDays.map(\.sunset)))
+        return limb == 0 || above(-0.5) != above(0.5)
     }
 
     static func position(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double) -> PlannerEvent {
         let apparent = TerrainHorizon.apparentPosition(body, at: time, latitude: lat, longitude: lon)
-        let up = apparent.upperLimb > 0
+        let atHorizon = onHorizon(body, at: time, lat: lat, lon: lon, limb: apparent.upperLimb)
+        let up = atHorizon || apparent.upperLimb > 0
         let kind: PlannerEvent.Kind = switch body {
         case .sun: up ? .sunNow : .sunBelow
         case .moon: up ? .moonNow : .moonBelow
         }
         return PlannerEvent(kind: kind, label: body == .sun ? "Sun" : "Moon", time: time,
                             azimuth: apparent.azimuth, altitude: apparent.upperLimb,
-                            apparentAltitude: apparent.altitude)
+                            apparentAltitude: apparent.altitude, onHorizon: atHorizon)
     }
 
     /// Signed clearance of the upper limb, the same test as first and last light.

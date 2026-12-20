@@ -22,7 +22,8 @@ struct MapTimeControl: View {
     }
 
     private var zoneLabel: String {
-        Formatting.timeZoneAbbreviation(day.timeZone, at: ray.time)
+        Formatting.repeatedTimeOffset(at: ray.time, in: day.timeZone)
+            ?? Formatting.timeZoneAbbreviation(day.timeZone, at: ray.time)
     }
 
     private var accent: Color { bodyType == .sun ? Theme.sunAccent : Theme.moonAccent }
@@ -117,19 +118,25 @@ struct MapTimeControl: View {
         }
     }
 
+    /// The skyline readout rounds to tenths of a degree. Preserve the signed clearance in calculations.
+    static func skylineStatus(_ clearance: Double) -> String {
+        guard abs(clearance) >= 0.05 else { return "At the skyline" }
+        let amount = Formatting.formatDegrees(abs(clearance))
+        return clearance > 0 ? "\(amount) above the skyline" : "\(amount) below the skyline"
+    }
+
     @ViewBuilder private var terrainStatus: some View {
         if isDraggingPin {
             Text("Release the pin to read the terrain.")
                 .foregroundStyle(Theme.mutedForeground)
-        } else if let profile = horizon.profile(for: location.coordinateKey) {
+        } else if let profile = horizon.profile(for: location.terrainKey) {
             let clearance = PlannerRays.clearance(bodyType, at: ray.time, profile: profile)
-            let amount = Formatting.formatDegrees(abs(clearance))
-            let status = clearance > 0 ? "\(amount) above the skyline" : "\(amount) below the skyline"
-            Label((profile.isPartial ? "Estimated " : "") + status, systemImage: "mountain.2.fill")
-                .foregroundStyle(clearance > 0 ? Theme.scoreExcellent : Theme.scoreFair)
+            let status = Self.skylineStatus(clearance)
+            Label(profile.isPartial ? "Estimated " + status.lowercased() : status, systemImage: "mountain.2.fill")
+                .foregroundStyle(abs(clearance) < 0.05 ? Theme.primary : (clearance > 0 ? Theme.scoreExcellent : Theme.scoreFair))
                 .accessibilityLabel("\(ray.label) upper edge, \(profile.isPartial ? "estimated " : "")\(status)")
         } else {
-            Text(ray.isDashed ? "Below the flat horizon" : "Above the flat horizon")
+            Text(ray.onHorizon ? "On the flat horizon" : (ray.isDashed ? "Below the flat horizon" : "Above the flat horizon"))
                 .foregroundStyle(Theme.mutedForeground)
         }
     }

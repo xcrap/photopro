@@ -19,9 +19,14 @@ struct NightCometsTab: View {
                     }
                 }
             }
+            if !comets.isEmpty {
+                Text("Brightness and peak dates are estimates. Comets can brighten or fade unexpectedly.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mutedForeground)
+            }
             ForEach(comets) { comet in
                 VStack(alignment: .leading, spacing: 0) {
-                    Label("Peak on \(Formatting.formatDate(comet.peakDate, timeZone: zone))", systemImage: "calendar")
+                    Label("Estimated peak on \(Formatting.formatDate(comet.peakDate, timeZone: zone))", systemImage: "calendar")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Theme.moonAccent)
                     Text(comet.name)
@@ -37,7 +42,7 @@ struct NightCometsTab: View {
 
                     ObservatoryHeading("Viewing conditions")
                     VStack(spacing: 0) {
-                        ObservatoryRow("Magnitude", value: String(format: "%.1f", comet.peakMagnitude),
+                        ObservatoryRow("Est. magnitude", value: String(format: "%.1f", comet.peakMagnitude),
                                        symbol: "eye", accent: Theme.moonAccent, note: comet.magnitudeRating)
                         if let time = comet.viewingTime {
                             ObservatoryDivider()
@@ -61,7 +66,7 @@ struct NightCometsTab: View {
                             .font(.subheadline)
                             .foregroundStyle(Theme.mutedForeground)
                             .padding(.top, Theme.spacingSM)
-                        WeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour), showRating: true)
+                        EventWeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour))
                     }
                 }
             }

@@ -118,7 +118,7 @@ private final class SkylineSource: Sendable {
 struct HorizonStoreTests {
     private let latitude = 46.5
     private let longitude = 7.9
-    private var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
+    private var key: TerrainKey { TerrainKey(latitude: latitude, longitude: longitude) }
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func profile(missingTiles: Int, angle: Float = 0) -> HorizonProfile {

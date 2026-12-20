@@ -4,21 +4,6 @@ import SunCalc
 enum EclipseCalculator {
     // MARK: - JSON Data Loading
 
-    private struct SaoMiguelOverrides: Decodable, Sendable {
-        var location: LocationBounds
-        var solar: [String: Double]
-        var lunar: [String: Double]
-
-        struct LocationBounds: Decodable, Sendable {
-            var name: String
-            var bounds: EclipseBounds
-        }
-    }
-
-    /// Loaded once, lazily and thread-safely (static `let`s). Failures are reported by `BundledData`.
-    private static let overrides: SaoMiguelOverrides? =
-        BundledData.load("azores-sao-miguel-eclipse-overrides", as: SaoMiguelOverrides.self)
-
     private static let solarEclipses: [EclipseEvent] = BundledData.loadArray("solar-eclipses", of: EclipseEvent.self)
 
     private static let lunarEclipses: [EclipseEvent] = BundledData.loadArray("lunar-eclipses", of: EclipseEvent.self)
@@ -40,19 +25,6 @@ enum EclipseCalculator {
         return last
     }
 
-    // MARK: - Bounds Checking
-
-    private static func isWithinBounds(lat: Double, lon: Double, bounds: EclipseBounds) -> Bool {
-        let withinLat = lat >= bounds.latMin && lat <= bounds.latMax
-        let withinLon: Bool
-        if bounds.lonMin <= bounds.lonMax {
-            withinLon = lon >= bounds.lonMin && lon <= bounds.lonMax
-        } else {
-            withinLon = lon >= bounds.lonMin || lon <= bounds.lonMax
-        }
-        return withinLat && withinLon
-    }
-
     // MARK: - Duration Parsing
 
     private static func parseDurationToMinutes(_ duration: String) -> Double {
@@ -62,26 +34,6 @@ enum EclipseCalculator {
             return Double(digits) ?? 0
         }
         return component("h") * 60 + component("m") + component("s") / 60
-    }
-
-    // MARK: - Sao Miguel Override
-
-    /// Override key: the eclipse instant in ISO 8601 with milliseconds ("2026-08-12T17:46:00.000Z").
-    static func overrideKey(for eclipse: EclipseEvent) -> String {
-        ISODate.stringWithMilliseconds(eclipse.date)
-    }
-
-    private static func getSaoMiguelPreciseOverride(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Double? {
-        guard let overrides,
-              isWithinBounds(lat: lat, lon: lon, bounds: overrides.location.bounds) else {
-            return nil
-        }
-
-        let key = overrideKey(for: eclipse)
-        switch eclipse.category {
-        case .solar: return overrides.solar[key]
-        case .lunar: return overrides.lunar[key]
-        }
     }
 
     // MARK: - Local Lunar Visibility
@@ -119,55 +71,6 @@ enum EclipseCalculator {
 
     // MARK: - Public API
 
-    /// Visibility percentage (0-100) for a location (ALGORITHM.md → "Eclipse Visibility").
-    /// - Solar: Azores override, else the best matching region box (the share of the Sun covered).
-    /// - Lunar: Azores override, else moon-altitude sampling (region boxes are not used): the share
-    ///   of the eclipse during which the Moon is above the horizon.
-    static func getVisibilityForLocation(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Double {
-        if let override = getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) {
-            return override
-        }
-
-        switch eclipse.category {
-        case .solar:
-            return bestRegion(eclipse, lat: lat, lon: lon)?.percentage ?? 0
-        case .lunar:
-            return getLocalLunarVisibility(eclipse, lat: lat, lon: lon)
-        }
-    }
-
-    /// The matching solar region with the highest percentage.
-    private static func bestRegion(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> EclipseVisibility? {
-        eclipse.visibility
-            .filter { isWithinBounds(lat: lat, lon: lon, bounds: $0.bounds) }
-            .max { $0.percentage < $1.percentage }
-    }
-
-    /// The eclipse type seen at a location. A total, annular or hybrid solar eclipse keeps its type
-    /// only inside the central path: the best matching region is a path region ("Totality: …",
-    /// "Annular path: …", "… annular at sunset") or, for a total eclipse, covers 100%. Elsewhere it
-    /// is partial. A lunar eclipse looks the same wherever the Moon is up.
-    static func localType(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> EclipseType {
-        guard eclipse.category == .solar, eclipse.type != .partial else { return eclipse.type }
-        if let override = getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) {
-            return eclipse.type == .total && override >= 100 ? .total : .partial
-        }
-        guard let region = bestRegion(eclipse, lat: lat, lon: lon) else { return .partial }
-        let name = region.region.lowercased()
-        let inPath = name.contains("totality") || name.contains("annular")
-            || (eclipse.type == .total && region.percentage >= 100)
-        return inPath ? eclipse.type : .partial
-    }
-
-    /// The local type is the central one only because the place is inside a path region. Those
-    /// regions are bounding boxes, far wider than the path itself, so the place may still see a
-    /// partial eclipse. The Azores override is exact.
-    static func isRoughPathMatch(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Bool {
-        guard eclipse.category == .solar, eclipse.type != .partial,
-              getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) == nil else { return false }
-        return localType(eclipse, lat: lat, lon: lon) == eclipse.type
-    }
-
     /// A penumbral lunar eclipse with a magnitude below this is not noticeable to the eye.
     static let visiblePenumbralMagnitude = 0.6
 
@@ -184,12 +87,37 @@ enum EclipseCalculator {
         return eclipse.date.addingTimeInterval(halfSpan)
     }
 
-    /// Eclipses not yet over at `now` whose greatest eclipse is within `yearsRange` years.
-    static func getUpcomingEclipses(lunarData: [EclipseEvent], solarData: [EclipseEvent], yearsRange: Int, now: Date = Date()) -> [EclipseEvent] {
-        guard let endDate = AstroDateHelper.utcCalendar.date(byAdding: .year, value: yearsRange, to: now) else { return [] }
+    struct Observation: Identifiable {
+        let eclipse: EclipseEvent
+        let visibility: Double
+        let local: SolarEclipse?
+        var instant: Date { local?.peak ?? eclipse.date }
+        var id: String { eclipse.id }
+    }
 
-        return (lunarData + solarData)
-            .filter { listedUntil($0) >= now && $0.date <= endDate }
-            .sorted { $0.date < $1.date }
+    /// The local end can fall beyond the global three hour cutoff. Keep the
+    /// entire visible interval even at the far end of the shadow track.
+    static func upcoming(_ events: [EclipseEvent], yearsRange: Int, now: Date,
+                         lat: Double, lon: Double, visibleOnly: Bool) -> [Observation] {
+        guard let end = AstroDateHelper.utcCalendar.date(byAdding: .year, value: yearsRange, to: now) else { return [] }
+        return events.compactMap { event -> Observation? in
+            guard event.date <= end else { return nil }
+            let cutoff = listedUntil(event)
+            if let elements = event.elements {
+                // Even the outer contacts fall within 3.5 hours of the table epoch.
+                guard event.date.addingTimeInterval(4 * 3600) >= now else { return nil }
+                let local = elements.circumstances(on: event.date, latitude: lat, longitude: lon)
+                if visibleOnly {
+                    guard let local, local.end >= now else { return nil }
+                } else if max(cutoff, local?.end ?? cutoff) < now {
+                    return nil
+                }
+                return Observation(eclipse: event, visibility: local?.coverage ?? 0, local: local)
+            }
+            guard cutoff >= now else { return nil }
+            let visible = getLocalLunarVisibility(event, lat: lat, lon: lon)
+            guard !visibleOnly || visible > 0 else { return nil }
+            return Observation(eclipse: event, visibility: visible, local: nil)
+        }.sorted { $0.instant < $1.instant }
     }
 }

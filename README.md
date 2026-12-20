@@ -28,7 +28,7 @@ Choose a date in any tab to plan a shoot. Today follows the clock. A selected da
 
 ## Data sources
 
-Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar ephemeris. The app bundles eclipse, meteor and comet catalogs. [Open-Meteo](https://open-meteo.com/) supplies forecasts and a fallback time zone. The skyline uses Mapzen Terrarium elevation tiles. Estimates omit trees and buildings. Missing terrain is flagged and can be retried.
+Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar ephemeris. The app bundles eclipse, meteor and comet catalogs. Solar eclipse times, type and coverage use local circumstances calculated from [NASA Besselian elements](https://eclipse.gsfc.nasa.gov/SEbeselm/SEbeselm2001/SE2028Jan26Abeselm.html). Eclipse Predictions by Fred Espenak, NASA's GSFC. The comet calendar includes estimates from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/). [Open-Meteo](https://open-meteo.com/) supplies forecasts and a fallback time zone. The skyline uses Mapzen Terrarium elevation tiles. Estimates omit trees and buildings. Missing terrain is flagged and can be retried.
 
 ## Development
 
@@ -48,6 +48,7 @@ After Apple finishes processing, the Personal Testing group receives the build.
 On iPhone, open PhotoPro in TestFlight and enable Automatic Updates. Each build
 expires after 90 days, so upload a fresh build before then.
 
+The release script validates comet windows and warns when fewer than 90 days of coverage remain.
 Release artifacts are saved in the ignored `ios/build/TestFlight/` directory.
 Cloud signing is not used because this team's accented name triggered invalid
 signatures in Xcode Cloud; see [Apple's signing discussion](https://developer.apple.com/forums/thread/843700).

@@ -18,19 +18,6 @@ enum EclipseCategory: String, Codable, Sendable {
     case lunar
 }
 
-struct EclipseVisibility: Codable, Sendable {
-    var region: String
-    var bounds: EclipseBounds
-    var percentage: Double
-}
-
-struct EclipseBounds: Codable, Sendable {
-    var latMin: Double
-    var latMax: Double
-    var lonMin: Double
-    var lonMax: Double
-}
-
 struct EclipseEvent: Identifiable, Decodable, Sendable {
     var id: String { "\(dateString)-\(category.rawValue)" }
     /// Peak instant (parsed once from `dateString`).
@@ -40,14 +27,14 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
     var category: EclipseCategory
     var duration: String
     var magnitude: Double
-    var visibility: [EclipseVisibility]
+    var elements: BesselianElements?
     var description: String
     /// Legacy UTC display string from the JSON; the UI formats `date` in the location time zone instead.
     var peakTime: String?
 
     enum CodingKeys: String, CodingKey {
         case dateString = "date"
-        case type, category, duration, magnitude, visibility, description, peakTime
+        case type, category, duration, magnitude, elements, description, peakTime
     }
 
     init(from decoder: Decoder) throws {
@@ -61,7 +48,7 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
         category = try c.decode(EclipseCategory.self, forKey: .category)
         duration = try c.decodeIfPresent(String.self, forKey: .duration) ?? ""
         magnitude = try c.decodeIfPresent(Double.self, forKey: .magnitude) ?? 0
-        visibility = try c.decodeIfPresent([EclipseVisibility].self, forKey: .visibility) ?? []
+        elements = category == .solar ? try c.decode(BesselianElements.self, forKey: .elements) : nil
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         peakTime = try c.decodeIfPresent(String.self, forKey: .peakTime)
     }

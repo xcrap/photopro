@@ -7,23 +7,18 @@
     "magnitude": 1.057,
     "peakTime": "18:18 UTC",
     "description": "Total solar eclipse crossing Mexico, the United States, and Canada",
-    "visibility": [
-      {
-        "region": "Mexico",
-        "bounds": { "latMin": 18, "latMax": 32, "lonMin": -118, "lonMax": -86 },
-        "percentage": 100
-      },
-      {
-        "region": "United States",
-        "bounds": { "latMin": 25, "latMax": 49, "lonMin": -125, "lonMax": -66 },
-        "percentage": 90
-      },
-      {
-        "region": "Canada",
-        "bounds": { "latMin": 42, "latMax": 70, "lonMin": -140, "lonMax": -52 },
-        "percentage": 70
-      }
-    ]
+    "elements": {
+      "hour": 18,
+      "deltaT": 70.6,
+      "tanF1": 0.0046683,
+      "tanF2": 0.004645,
+      "x": [-0.318157, 0.5117105, 3.26e-05, -8.5e-06],
+      "y": [0.219747, 0.2709586, -5.94e-05, -4.7e-06],
+      "d": [7.5862, 0.014844, -2e-06],
+      "l1": [0.535813, 6.18e-05, -1.28e-05],
+      "l2": [-0.010274, 6.15e-05, -1.27e-05],
+      "mu": [89.59122, 15.004084]
+    }
   },
   {
     "date": "2024-10-02T18:45:00Z",
@@ -33,23 +28,18 @@
     "magnitude": 0.933,
     "peakTime": "18:45 UTC",
     "description": "Annular solar eclipse visible from southern South America",
-    "visibility": [
-      {
-        "region": "Chile",
-        "bounds": { "latMin": -56, "latMax": -17, "lonMin": -76, "lonMax": -66 },
-        "percentage": 95
-      },
-      {
-        "region": "Argentina",
-        "bounds": { "latMin": -55, "latMax": -22, "lonMin": -74, "lonMax": -53 },
-        "percentage": 90
-      },
-      {
-        "region": "South America",
-        "bounds": { "latMin": -56, "latMax": 12, "lonMin": -82, "lonMax": -34 },
-        "percentage": 60
-      }
-    ]
+    "elements": {
+      "hour": 19,
+      "deltaT": 70.8,
+      "tanF1": 0.0046734,
+      "tanF2": 0.0046501,
+      "x": [-0.067968, 0.4416168, 1.42e-05, -4.9e-06],
+      "y": [-0.36318, -0.2435631, 3.39e-05, 2.9e-06],
+      "d": [-3.98725, -0.015511, 1e-06],
+      "l1": [0.570348, -2e-07, -9.8e-06],
+      "l2": [0.02409, -2e-07, -9.7e-06],
+      "mu": [107.73106, 15.004331]
+    }
   },
   {
     "date": "2025-03-29T10:47:00Z",
@@ -59,23 +49,18 @@
     "magnitude": 0.94,
     "peakTime": "10:47 UTC",
     "description": "Partial solar eclipse visible from Europe and North Africa",
-    "visibility": [
-      {
-        "region": "Europe",
-        "bounds": { "latMin": 35, "latMax": 72, "lonMin": -10, "lonMax": 45 },
-        "percentage": 90
-      },
-      {
-        "region": "North Africa",
-        "bounds": { "latMin": 15, "latMax": 37, "lonMin": -18, "lonMax": 35 },
-        "percentage": 65
-      },
-      {
-        "region": "Western Russia",
-        "bounds": { "latMin": 45, "latMax": 70, "lonMin": 30, "lonMax": 60 },
-        "percentage": 55
-      }
-    ]
+    "elements": {
+      "hour": 11,
+      "deltaT": 71.0,
+      "tanF1": 0.0046823,
+      "tanF2": 0.004659,
+      "x": [-0.402783, 0.50941, 4.16e-05, -8.4e-06],
+      "y": [0.965641, 0.2788346, -7.23e-05, -4.8e-06],
+      "d": [3.56602, 0.015538, -1e-06],
+      "l1": [0.535765, -5.33e-05, -1.29e-05],
+      "l2": [-0.010321, -5.3e-05, -1.28e-05],
+      "mu": [343.83157, 15.004364]
+    }
   },
   {
     "date": "2025-09-21T19:42:00Z",
@@ -85,23 +70,18 @@
     "magnitude": 0.86,
     "peakTime": "19:42 UTC",
     "description": "Partial solar eclipse visible from the South Pacific and Antarctica",
-    "visibility": [
-      {
-        "region": "South Pacific",
-        "bounds": { "latMin": -60, "latMax": -15, "lonMin": -180, "lonMax": -120 },
-        "percentage": 70
-      },
-      {
-        "region": "Antarctica",
-        "bounds": { "latMin": -90, "latMax": -60, "lonMin": -180, "lonMax": 180 },
-        "percentage": 80
-      },
-      {
-        "region": "New Zealand",
-        "bounds": { "latMin": -48, "latMax": -34, "lonMin": 166, "lonMax": 179 },
-        "percentage": 40
-      }
-    ]
+    "elements": {
+      "hour": 20,
+      "deltaT": 71.1,
+      "tanF1": 0.0046583,
+      "tanF2": 0.0046351,
+      "x": [-0.390002, 0.4531641, 2.4e-06, -6.4e-06],
+      "y": [-1.001816, -0.2521622, 4.56e-05, 3.2e-06],
+      "d": [0.36472, -0.0156, -0.0],
+      "l1": [0.562492, 9.09e-05, -1.02e-05],
+      "l2": [0.016273, 9.05e-05, -1.02e-05],
+      "mu": [121.78191, 15.004772]
+    }
   },
   {
     "date": "2026-02-17T12:11:00Z",
@@ -111,18 +91,18 @@
     "magnitude": 0.963,
     "peakTime": "12:11 UTC",
     "description": "Annular solar eclipse visible from Antarctica and southern South America",
-    "visibility": [
-      {
-        "region": "Antarctica",
-        "bounds": { "latMin": -90, "latMax": -60, "lonMin": -80, "lonMax": 20 },
-        "percentage": 90
-      },
-      {
-        "region": "Southern South America",
-        "bounds": { "latMin": -56, "latMax": -30, "lonMin": -76, "lonMax": -50 },
-        "percentage": 60
-      }
-    ]
+    "elements": {
+      "hour": 12,
+      "deltaT": 71.2,
+      "tanF1": 0.004732,
+      "tanF2": 0.0047085,
+      "x": [0.322033, 0.4827116, -3.36e-05, -4.9e-06],
+      "y": [-0.926964, 0.2355386, 0.0001168, -3.3e-06],
+      "d": [-11.8793, 0.014049, 2e-06],
+      "l1": [0.557719, -0.0001181, -1.11e-05],
+      "l2": [0.011523, -0.0001175, -1.11e-05],
+      "mu": [356.51443, 15.001985]
+    }
   },
   {
     "date": "2026-08-12T17:46:00Z",
@@ -132,38 +112,18 @@
     "magnitude": 1.039,
     "peakTime": "17:46 UTC",
     "description": "Total solar eclipse crossing the Arctic, Iceland, and Spain",
-    "visibility": [
-      {
-        "region": "Arctic",
-        "bounds": { "latMin": 66, "latMax": 90, "lonMin": -60, "lonMax": 30 },
-        "percentage": 85
-      },
-      {
-        "region": "Iceland",
-        "bounds": { "latMin": 63, "latMax": 67, "lonMin": -25, "lonMax": -13 },
-        "percentage": 100
-      },
-      {
-        "region": "Azores",
-        "bounds": { "latMin": 36, "latMax": 40, "lonMin": -32, "lonMax": -24 },
-        "percentage": 77
-      },
-      {
-        "region": "Spain",
-        "bounds": { "latMin": 36, "latMax": 44, "lonMin": -10, "lonMax": 4 },
-        "percentage": 95
-      },
-      {
-        "region": "Western Europe",
-        "bounds": { "latMin": 42, "latMax": 62, "lonMin": -10, "lonMax": 15 },
-        "percentage": 70
-      },
-      {
-        "region": "Northwest Africa",
-        "bounds": { "latMin": 27, "latMax": 40, "lonMin": -18, "lonMax": 12 },
-        "percentage": 77
-      }
-    ]
+    "elements": {
+      "hour": 18,
+      "deltaT": 71.4,
+      "tanF1": 0.0046141,
+      "tanF2": 0.0045911,
+      "x": [0.475593, 0.5189288, -7.73e-05, -8.8e-06],
+      "y": [0.771161, -0.2301664, -0.0001245, 3.7e-06],
+      "d": [14.79667, -0.012065, -3e-06],
+      "l1": [0.537954, 9.4e-05, -1.21e-05],
+      "l2": [-0.008142, 9.35e-05, -1.21e-05],
+      "mu": [88.74776, 15.003093]
+    }
   },
   {
     "date": "2027-02-06T16:00:00Z",
@@ -173,73 +133,18 @@
     "magnitude": 0.928,
     "peakTime": "16:00 UTC",
     "description": "Annular solar eclipse crossing southern Chile, Argentina and Uruguay, ending at sunset over the Gulf of Guinea coast (Ivory Coast to Nigeria); partial across most of South America and western Africa",
-    "visibility": [
-      {
-        "region": "Annular path: Chilean & Argentine Patagonia",
-        "bounds": { "latMin": -46, "latMax": -39, "lonMin": -76, "lonMax": -60 },
-        "percentage": 85
-      },
-      {
-        "region": "Annular path: Buenos Aires Province & Uruguay",
-        "bounds": { "latMin": -39, "latMax": -33, "lonMin": -64, "lonMax": -52 },
-        "percentage": 84
-      },
-      {
-        "region": "Central Chile & central Argentina",
-        "bounds": { "latMin": -39, "latMax": -30, "lonMin": -76, "lonMax": -64 },
-        "percentage": 62
-      },
-      {
-        "region": "Northern Chile & northwestern Argentina",
-        "bounds": { "latMin": -30, "latMax": -22, "lonMin": -76, "lonMax": -64 },
-        "percentage": 38
-      },
-      {
-        "region": "Southern Brazil & Paraguay",
-        "bounds": { "latMin": -33, "latMax": -18, "lonMin": -64, "lonMax": -38 },
-        "percentage": 70
-      },
-      {
-        "region": "Northeastern Brazil",
-        "bounds": { "latMin": -18, "latMax": -2, "lonMin": -50, "lonMax": -34 },
-        "percentage": 60
-      },
-      {
-        "region": "Amazon & Bolivia",
-        "bounds": { "latMin": -18, "latMax": 0, "lonMin": -72, "lonMax": -46 },
-        "percentage": 20
-      },
-      {
-        "region": "Tierra del Fuego & Falkland Islands",
-        "bounds": { "latMin": -58, "latMax": -46, "lonMin": -76, "lonMax": -55 },
-        "percentage": 60
-      },
-      {
-        "region": "Gulf of Guinea coast (annular at sunset)",
-        "bounds": { "latMin": 3, "latMax": 8, "lonMin": -8, "lonMax": 5 },
-        "percentage": 80
-      },
-      {
-        "region": "West Africa",
-        "bounds": { "latMin": 0, "latMax": 20, "lonMin": -18, "lonMax": 15 },
-        "percentage": 45
-      },
-      {
-        "region": "Angola, Congo & Gabon (at sunset)",
-        "bounds": { "latMin": -15, "latMax": 0, "lonMin": 5, "lonMax": 20 },
-        "percentage": 40
-      },
-      {
-        "region": "Southern Africa (at sunset)",
-        "bounds": { "latMin": -30, "latMax": -15, "lonMin": 10, "lonMax": 30 },
-        "percentage": 10
-      },
-      {
-        "region": "Canary Islands & Morocco",
-        "bounds": { "latMin": 27, "latMax": 34, "lonMin": -18, "lonMax": -5 },
-        "percentage": 7
-      }
-    ]
+    "elements": {
+      "hour": 16,
+      "deltaT": 71.6,
+      "tanF1": 0.0047426,
+      "tanF2": 0.004719,
+      "x": [0.111743, 0.4664823, -3.25e-05, -3.2e-06],
+      "y": [-0.273277, 0.203184, 0.0001025, -2.5e-06],
+      "d": [-15.54794, 0.012383, 4e-06],
+      "l1": [0.571927, -6.53e-05, -1.01e-05],
+      "l2": [0.025661, -6.5e-05, -1e-05],
+      "mu": [56.49306, 15.000512]
+    }
   },
   {
     "date": "2027-08-02T10:07:00Z",
@@ -249,143 +154,18 @@
     "magnitude": 1.079,
     "peakTime": "10:07 UTC",
     "description": "Total solar eclipse (up to 6m 23s) crossing southern Spain, Gibraltar, northern Morocco, Algeria, Tunisia, Libya, Egypt, Saudi Arabia, Yemen and Somalia; deep partial across Portugal, Europe, Africa, the Middle East and South Asia",
-    "visibility": [
-      {
-        "region": "Totality: southern Spain, Gibraltar, northern Morocco, Algeria & Tunisia",
-        "bounds": { "latMin": 34.9, "latMax": 36.5, "lonMin": -7, "lonMax": 9 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Libya (Benghazi)",
-        "bounds": { "latMin": 31.5, "latMax": 33, "lonMin": 17.5, "lonMax": 21.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Egypt (Luxor)",
-        "bounds": { "latMin": 25.1, "latMax": 26.7, "lonMin": 31.5, "lonMax": 33.8 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Saudi Arabia (Jeddah, Mecca)",
-        "bounds": { "latMin": 20.6, "latMax": 21.8, "lonMin": 38.6, "lonMax": 40.3 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Yemen (Sanaa)",
-        "bounds": { "latMin": 15.2, "latMax": 16.4, "lonMin": 44.1, "lonMax": 46 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: northern Somalia (Bosaso)",
-        "bounds": { "latMin": 10.8, "latMax": 12, "lonMin": 49, "lonMax": 51 },
-        "percentage": 100
-      },
-      {
-        "region": "Portugal, southern Spain & the Maghreb",
-        "bounds": { "latMin": 27, "latMax": 40.5, "lonMin": -10, "lonMax": 12 },
-        "percentage": 90
-      },
-      {
-        "region": "Sicily, Malta, southern Greece & Crete",
-        "bounds": { "latMin": 34, "latMax": 39, "lonMin": 12, "lonMax": 30 },
-        "percentage": 85
-      },
-      {
-        "region": "Libya, Egypt & northern Sudan",
-        "bounds": { "latMin": 20, "latMax": 34, "lonMin": 12, "lonMax": 36 },
-        "percentage": 90
-      },
-      {
-        "region": "Azores, Madeira & Canary Islands",
-        "bounds": { "latMin": 27, "latMax": 40, "lonMin": -32, "lonMax": -10 },
-        "percentage": 85
-      },
-      {
-        "region": "Northern Spain, France, Italy & the Balkans",
-        "bounds": { "latMin": 39, "latMax": 46, "lonMin": -10, "lonMax": 28 },
-        "percentage": 70
-      },
-      {
-        "region": "Central & Western Europe, British Isles",
-        "bounds": { "latMin": 46, "latMax": 54, "lonMin": -11, "lonMax": 32 },
-        "percentage": 42
-      },
-      {
-        "region": "Northern Europe, Iceland & western Russia",
-        "bounds": { "latMin": 54, "latMax": 67, "lonMin": -25, "lonMax": 42 },
-        "percentage": 15
-      },
-      {
-        "region": "Turkey",
-        "bounds": { "latMin": 37, "latMax": 42, "lonMin": 25, "lonMax": 42 },
-        "percentage": 58
-      },
-      {
-        "region": "The Levant & Iraq",
-        "bounds": { "latMin": 29, "latMax": 37, "lonMin": 34, "lonMax": 48 },
-        "percentage": 68
-      },
-      {
-        "region": "Western Arabia & Red Sea",
-        "bounds": { "latMin": 12, "latMax": 29, "lonMin": 36, "lonMax": 47 },
-        "percentage": 85
-      },
-      {
-        "region": "Gulf States & Oman",
-        "bounds": { "latMin": 12, "latMax": 29, "lonMin": 47, "lonMax": 60 },
-        "percentage": 58
-      },
-      {
-        "region": "Western Sahara, Mauritania, Mali & Niger",
-        "bounds": { "latMin": 18, "latMax": 27, "lonMin": -18, "lonMax": 12 },
-        "percentage": 60
-      },
-      {
-        "region": "Sahel & West Africa",
-        "bounds": { "latMin": 8, "latMax": 18, "lonMin": -18, "lonMax": 30 },
-        "percentage": 22
-      },
-      {
-        "region": "Sudan, Ethiopia, Eritrea & northern Somalia",
-        "bounds": { "latMin": 5, "latMax": 20, "lonMin": 30, "lonMax": 52 },
-        "percentage": 70
-      },
-      {
-        "region": "East Africa",
-        "bounds": { "latMin": -12, "latMax": 5, "lonMin": 28, "lonMax": 52 },
-        "percentage": 35
-      },
-      {
-        "region": "Iran, Afghanistan & the Caucasus",
-        "bounds": { "latMin": 30, "latMax": 42, "lonMin": 42, "lonMax": 75 },
-        "percentage": 20
-      },
-      {
-        "region": "Pakistan & India",
-        "bounds": { "latMin": 5, "latMax": 30, "lonMin": 60, "lonMax": 92 },
-        "percentage": 25
-      },
-      {
-        "region": "Sri Lanka, Maldives & Arabian Sea",
-        "bounds": { "latMin": -5, "latMax": 10, "lonMin": 52, "lonMax": 82 },
-        "percentage": 65
-      },
-      {
-        "region": "Southeast Asia (at sunset)",
-        "bounds": { "latMin": -6, "latMax": 20, "lonMin": 92, "lonMax": 106 },
-        "percentage": 15
-      },
-      {
-        "region": "Madagascar & Mascarene Islands",
-        "bounds": { "latMin": -27, "latMax": -12, "lonMin": 42, "lonMax": 60 },
-        "percentage": 20
-      },
-      {
-        "region": "Newfoundland & Nova Scotia (at sunrise)",
-        "bounds": { "latMin": 43, "latMax": 52, "lonMin": -66, "lonMax": -52 },
-        "percentage": 20
-      }
-    ]
+    "elements": {
+      "hour": 10,
+      "deltaT": 71.7,
+      "tanF1": 0.0046064,
+      "tanF2": 0.0045834,
+      "x": [-0.019645, 0.5447105, -4.44e-05, -9.1e-06],
+      "y": [0.160063, -0.2111569, -0.0001217, 3.7e-06],
+      "d": [17.76247, -0.010181, -4e-06],
+      "l1": [0.530596, 1.38e-05, -1.28e-05],
+      "l2": [-0.015464, 1.37e-05, -1.28e-05],
+      "mu": [328.42249, 15.002093]
+    }
   },
   {
     "date": "2028-01-26T15:08:00Z",
@@ -395,123 +175,18 @@
     "magnitude": 0.921,
     "peakTime": "15:08 UTC",
     "description": "Annular solar eclipse crossing the Galapagos, Ecuador, Peru and northern Brazil, ending at sunset over Madeira, southern Portugal and southern Spain; partial across the Americas, western Europe and northwest Africa",
-    "visibility": [
-      {
-        "region": "Annular path: Ecuador, Peru & the Amazon",
-        "bounds": { "latMin": -6, "latMax": 1, "lonMin": -92, "lonMax": -44 },
-        "percentage": 80
-      },
-      {
-        "region": "Colombia, Venezuela & the Guianas",
-        "bounds": { "latMin": 1, "latMax": 12, "lonMin": -80, "lonMax": -50 },
-        "percentage": 65
-      },
-      {
-        "region": "Peru & Bolivia",
-        "bounds": { "latMin": -18, "latMax": -6, "lonMin": -82, "lonMax": -65 },
-        "percentage": 60
-      },
-      {
-        "region": "Brazil",
-        "bounds": { "latMin": -20, "latMax": -6, "lonMin": -65, "lonMax": -34 },
-        "percentage": 40
-      },
-      {
-        "region": "Northeastern Brazil coast",
-        "bounds": { "latMin": -8, "latMax": -2, "lonMin": -44, "lonMax": -34 },
-        "percentage": 40
-      },
-      {
-        "region": "Southern Brazil, Paraguay, Argentina & Chile",
-        "bounds": { "latMin": -35, "latMax": -20, "lonMin": -75, "lonMax": -40 },
-        "percentage": 12
-      },
-      {
-        "region": "Central America & the Caribbean",
-        "bounds": { "latMin": 7, "latMax": 25, "lonMin": -95, "lonMax": -58 },
-        "percentage": 40
-      },
-      {
-        "region": "Mexico",
-        "bounds": { "latMin": 14, "latMax": 30, "lonMin": -118, "lonMax": -95 },
-        "percentage": 30
-      },
-      {
-        "region": "Southern & eastern United States",
-        "bounds": { "latMin": 25, "latMax": 45, "lonMin": -105, "lonMax": -65 },
-        "percentage": 8
-      },
-      {
-        "region": "Annular at sunset: southern Portugal & Spain",
-        "bounds": { "latMin": 36, "latMax": 39.6, "lonMin": -10, "lonMax": 3.5 },
-        "percentage": 82
-      },
-      {
-        "region": "Madeira & Canary Islands",
-        "bounds": { "latMin": 27, "latMax": 34, "lonMin": -19, "lonMax": -13 },
-        "percentage": 80
-      },
-      {
-        "region": "Azores",
-        "bounds": { "latMin": 36, "latMax": 40, "lonMin": -32, "lonMax": -24 },
-        "percentage": 60
-      },
-      {
-        "region": "Portugal, Spain, Morocco & southwest France",
-        "bounds": { "latMin": 30, "latMax": 45, "lonMin": -10, "lonMax": 4 },
-        "percentage": 78
-      },
-      {
-        "region": "France",
-        "bounds": { "latMin": 43, "latMax": 49, "lonMin": -5, "lonMax": 6 },
-        "percentage": 52
-      },
-      {
-        "region": "British Isles",
-        "bounds": { "latMin": 49, "latMax": 60, "lonMin": -11, "lonMax": 2 },
-        "percentage": 45
-      },
-      {
-        "region": "Benelux & Switzerland",
-        "bounds": { "latMin": 46, "latMax": 55, "lonMin": 3, "lonMax": 10 },
-        "percentage": 22
-      },
-      {
-        "region": "Italy, Malta & central Mediterranean",
-        "bounds": { "latMin": 35, "latMax": 46, "lonMin": 6, "lonMax": 18 },
-        "percentage": 22
-      },
-      {
-        "region": "Western Sahara, Mauritania & Senegal",
-        "bounds": { "latMin": 12, "latMax": 30, "lonMin": -18, "lonMax": -12 },
-        "percentage": 52
-      },
-      {
-        "region": "Mauritania (east), Mali (north) & Algeria (west)",
-        "bounds": { "latMin": 18, "latMax": 30, "lonMin": -12, "lonMax": -5 },
-        "percentage": 45
-      },
-      {
-        "region": "Algeria, Tunisia & Libya",
-        "bounds": { "latMin": 18, "latMax": 37.5, "lonMin": -5, "lonMax": 15 },
-        "percentage": 40
-      },
-      {
-        "region": "Sahel (Mali, Burkina Faso, Niger)",
-        "bounds": { "latMin": 10, "latMax": 18, "lonMin": -12, "lonMax": 15 },
-        "percentage": 15
-      },
-      {
-        "region": "Iceland",
-        "bounds": { "latMin": 63, "latMax": 67, "lonMin": -25, "lonMax": -13 },
-        "percentage": 15
-      },
-      {
-        "region": "Newfoundland",
-        "bounds": { "latMin": 46, "latMax": 52, "lonMin": -60, "lonMax": -52 },
-        "percentage": 10
-      }
-    ]
+    "elements": {
+      "hour": 15,
+      "deltaT": 71.9,
+      "tanF1": 0.0047501,
+      "tanF2": 0.0047264,
+      "x": [-0.205226, 0.4742711, -3.77e-05, -7e-06],
+      "y": [0.340278, 0.1738579, 9.68e-05, -2e-06],
+      "d": [-18.72825, 0.010073, 5e-06],
+      "l1": [0.574116, 4.2e-05, -9.9e-06],
+      "l2": [0.027839, 4.18e-05, -9.9e-06],
+      "mu": [41.8912, 14.998972]
+    }
   },
   {
     "date": "2028-07-22T02:55:00Z",
@@ -521,83 +196,18 @@
     "magnitude": 1.056,
     "peakTime": "02:55 UTC",
     "description": "Total solar eclipse crossing Christmas Island, the Kimberley, the Northern Territory, Queensland, New South Wales (including Sydney) and the South Island of New Zealand; partial across Australia, New Zealand and Southeast Asia",
-    "visibility": [
-      {
-        "region": "Totality: Kimberley (Wyndham, Kununurra)",
-        "bounds": { "latMin": -16.5, "latMax": -14.5, "lonMin": 125, "lonMax": 129.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Sydney & Central West NSW",
-        "bounds": { "latMin": -34.6, "latMax": -32.2, "lonMin": 148.5, "lonMax": 151.4 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Queenstown & Dunedin (South Island)",
-        "bounds": { "latMin": -46.2, "latMax": -44.6, "lonMin": 167.5, "lonMax": 171 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: Christmas Island",
-        "bounds": { "latMin": -11, "latMax": -10, "lonMin": 105, "lonMax": 106.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Northern & central Australia",
-        "bounds": { "latMin": -26, "latMax": -11, "lonMin": 113, "lonMax": 154 },
-        "percentage": 85
-      },
-      {
-        "region": "Southeastern Australia",
-        "bounds": { "latMin": -39, "latMax": -26, "lonMin": 135, "lonMax": 154 },
-        "percentage": 85
-      },
-      {
-        "region": "Western & South Australia",
-        "bounds": { "latMin": -39, "latMax": -26, "lonMin": 113, "lonMax": 135 },
-        "percentage": 55
-      },
-      {
-        "region": "Tasmania",
-        "bounds": { "latMin": -44, "latMax": -39, "lonMin": 143, "lonMax": 149 },
-        "percentage": 72
-      },
-      {
-        "region": "New Zealand",
-        "bounds": { "latMin": -48, "latMax": -34, "lonMin": 165, "lonMax": 179 },
-        "percentage": 85
-      },
-      {
-        "region": "Java, Bali & Nusa Tenggara",
-        "bounds": { "latMin": -11, "latMax": -5, "lonMin": 105, "lonMax": 125 },
-        "percentage": 92
-      },
-      {
-        "region": "Sumatra, Borneo & Sulawesi",
-        "bounds": { "latMin": -5, "latMax": 6, "lonMin": 95, "lonMax": 125 },
-        "percentage": 60
-      },
-      {
-        "region": "Papua New Guinea & eastern Indonesia",
-        "bounds": { "latMin": -11, "latMax": 0, "lonMin": 125, "lonMax": 155 },
-        "percentage": 55
-      },
-      {
-        "region": "Mainland Southeast Asia & the Philippines",
-        "bounds": { "latMin": 6, "latMax": 20, "lonMin": 95, "lonMax": 125 },
-        "percentage": 15
-      },
-      {
-        "region": "Sri Lanka & Maldives",
-        "bounds": { "latMin": 0, "latMax": 10, "lonMin": 72, "lonMax": 82 },
-        "percentage": 20
-      },
-      {
-        "region": "New Caledonia, Vanuatu & Fiji",
-        "bounds": { "latMin": -25, "latMax": -12, "lonMin": 160, "lonMax": 180 },
-        "percentage": 25
-      }
-    ]
+    "elements": {
+      "hour": 3,
+      "deltaT": 72.1,
+      "tanF1": 0.0046016,
+      "tanF2": 0.0045786,
+      "x": [-0.1543, 0.5449941, -2.26e-05, -9.5e-06],
+      "y": [-0.58638, -0.1746077, -0.0001022, 2.9e-06],
+      "d": [20.18231, -0.007974, -5e-06],
+      "l1": [0.535236, -8.59e-05, -1.23e-05],
+      "l2": [-0.010847, -8.54e-05, -1.22e-05],
+      "mu": [223.37866, 15.001018]
+    }
   },
   {
     "date": "2029-01-14T17:13:00Z",
@@ -607,63 +217,18 @@
     "magnitude": 0.87,
     "peakTime": "17:13 UTC",
     "description": "Partial solar eclipse visible across North America and northern Central America, deepest in western Canada",
-    "visibility": [
-      {
-        "region": "Alberta, Saskatchewan & interior BC",
-        "bounds": { "latMin": 48, "latMax": 62, "lonMin": -125, "lonMax": -100 },
-        "percentage": 78
-      },
-      {
-        "region": "Northwest Territories & western Nunavut",
-        "bounds": { "latMin": 62, "latMax": 66, "lonMin": -118, "lonMax": -95 },
-        "percentage": 75
-      },
-      {
-        "region": "BC coast & Alaska Panhandle (at sunrise)",
-        "bounds": { "latMin": 48, "latMax": 60, "lonMin": -136, "lonMax": -125 },
-        "percentage": 40
-      },
-      {
-        "region": "Manitoba, Ontario, Quebec & Hudson Bay",
-        "bounds": { "latMin": 48, "latMax": 66, "lonMin": -100, "lonMax": -65 },
-        "percentage": 65
-      },
-      {
-        "region": "Atlantic Canada & southern Greenland",
-        "bounds": { "latMin": 44, "latMax": 66, "lonMin": -65, "lonMax": -40 },
-        "percentage": 40
-      },
-      {
-        "region": "Western United States",
-        "bounds": { "latMin": 30, "latMax": 48, "lonMin": -125, "lonMax": -100 },
-        "percentage": 60
-      },
-      {
-        "region": "Northern Plains & Great Lakes",
-        "bounds": { "latMin": 40, "latMax": 48, "lonMin": -100, "lonMax": -80 },
-        "percentage": 60
-      },
-      {
-        "region": "Northeastern US & southern Quebec",
-        "bounds": { "latMin": 40, "latMax": 48, "lonMin": -80, "lonMax": -65 },
-        "percentage": 43
-      },
-      {
-        "region": "Southern & eastern United States",
-        "bounds": { "latMin": 29, "latMax": 40, "lonMin": -100, "lonMax": -70 },
-        "percentage": 42
-      },
-      {
-        "region": "Mexico, Florida & Cuba",
-        "bounds": { "latMin": 15, "latMax": 29, "lonMin": -118, "lonMax": -78 },
-        "percentage": 28
-      },
-      {
-        "region": "Central America & Greater Antilles",
-        "bounds": { "latMin": 9, "latMax": 20, "lonMin": -95, "lonMax": -68 },
-        "percentage": 8
-      }
-    ]
+    "elements": {
+      "hour": 17,
+      "deltaT": 72.2,
+      "tanF1": 0.0047541,
+      "tanF2": 0.0047304,
+      "x": [-0.407345, 0.5081627, -3.96e-05, -7.7e-06],
+      "y": [0.981051, 0.1455276, 9.23e-05, -2e-06],
+      "d": [-21.16301, 0.00724, 6e-06],
+      "l1": [0.562665, 0.0001189, -1.08e-05],
+      "l2": [0.016445, 0.0001183, -1.08e-05],
+      "mu": [72.69289, 14.997629]
+    }
   },
   {
     "date": "2029-06-12T04:05:00Z",
@@ -673,38 +238,18 @@
     "magnitude": 0.46,
     "peakTime": "04:05 UTC",
     "description": "Partial solar eclipse visible from the Arctic, northern Canada, Alaska, Greenland, Iceland, Scandinavia and northern Russia",
-    "visibility": [
-      {
-        "region": "Arctic Canada, Greenland & Svalbard",
-        "bounds": { "latMin": 68, "latMax": 90, "lonMin": -140, "lonMax": 30 },
-        "percentage": 28
-      },
-      {
-        "region": "Siberian Arctic",
-        "bounds": { "latMin": 72, "latMax": 90, "lonMin": 30, "lonMax": -140 },
-        "percentage": 10
-      },
-      {
-        "region": "Alaska, Yukon & Northwest Territories",
-        "bounds": { "latMin": 55, "latMax": 72, "lonMin": -170, "lonMax": -105 },
-        "percentage": 18
-      },
-      {
-        "region": "Iceland (at sunrise)",
-        "bounds": { "latMin": 63, "latMax": 67, "lonMin": -25, "lonMax": -13 },
-        "percentage": 27
-      },
-      {
-        "region": "Scandinavia, Finland & Kola Peninsula",
-        "bounds": { "latMin": 58, "latMax": 71, "lonMin": 4, "lonMax": 35 },
-        "percentage": 14
-      },
-      {
-        "region": "Northern & central Europe (at sunrise)",
-        "bounds": { "latMin": 49, "latMax": 58, "lonMin": 5, "lonMax": 30 },
-        "percentage": 6
-      }
-    ]
+    "elements": {
+      "hour": 4,
+      "deltaT": 72.3,
+      "tanF1": 0.0046048,
+      "tanF2": 0.0045819,
+      "x": [-0.010734, 0.5247594, 1.01e-05, -6.7e-06],
+      "y": [1.295406, -0.0176371, -0.0002058, 4e-07],
+      "d": [23.15931, 0.00259, -5e-06],
+      "l1": [0.556661, -0.0001027, -1.04e-05],
+      "l2": [0.010471, -0.0001022, -1.03e-05],
+      "mu": [240.03554, 14.999201]
+    }
   },
   {
     "date": "2029-07-11T15:36:00Z",
@@ -714,28 +259,18 @@
     "magnitude": 0.23,
     "peakTime": "15:36 UTC",
     "description": "Small partial solar eclipse visible from southern Chile, southern Argentina and the Antarctic Peninsula",
-    "visibility": [
-      {
-        "region": "Tierra del Fuego & southern Patagonia",
-        "bounds": { "latMin": -56, "latMax": -48, "lonMin": -76, "lonMax": -64 },
-        "percentage": 8
-      },
-      {
-        "region": "Northern Patagonia (Chile & Argentina)",
-        "bounds": { "latMin": -48, "latMax": -40, "lonMin": -76, "lonMax": -62 },
-        "percentage": 4
-      },
-      {
-        "region": "Falkland Islands",
-        "bounds": { "latMin": -53, "latMax": -51, "lonMin": -62, "lonMax": -57 },
-        "percentage": 4
-      },
-      {
-        "region": "Antarctic Peninsula",
-        "bounds": { "latMin": -70, "latMax": -60, "lonMin": -80, "lonMax": -55 },
-        "percentage": 11
-      }
-    ]
+    "elements": {
+      "hour": 16,
+      "deltaT": 72.4,
+      "tanF1": 0.0045994,
+      "tanF2": 0.0045765,
+      "x": [-0.137212, 0.525257, -9.2e-06, -6.6e-06],
+      "y": [-1.427119, -0.1280404, -7.67e-05, 1.9e-06],
+      "d": [22.00245, -0.005424, -6e-06],
+      "l1": [0.548755, -0.0001269, -1.1e-05],
+      "l2": [0.002604, -0.0001263, -1.09e-05],
+      "mu": [58.60257, 15.000009]
+    }
   },
   {
     "date": "2029-12-05T15:03:00Z",
@@ -745,38 +280,18 @@
     "magnitude": 0.89,
     "peakTime": "15:03 UTC",
     "description": "Partial solar eclipse visible mainly from Antarctica; only a slight partial reaches Tierra del Fuego (southern Chile and Argentina)",
-    "visibility": [
-      {
-        "region": "East Antarctica & Ross Sea",
-        "bounds": { "latMin": -80, "latMax": -62, "lonMin": 90, "lonMax": 180 },
-        "percentage": 80
-      },
-      {
-        "region": "Antarctic interior",
-        "bounds": { "latMin": -90, "latMax": -75, "lonMin": -180, "lonMax": 180 },
-        "percentage": 65
-      },
-      {
-        "region": "West Antarctica & Amundsen Sea",
-        "bounds": { "latMin": -75, "latMax": -55, "lonMin": -180, "lonMax": -80 },
-        "percentage": 35
-      },
-      {
-        "region": "Antarctic Peninsula & Weddell Sea",
-        "bounds": { "latMin": -75, "latMax": -60, "lonMin": -80, "lonMax": 0 },
-        "percentage": 22
-      },
-      {
-        "region": "Dronning Maud Land",
-        "bounds": { "latMin": -75, "latMax": -62, "lonMin": 0, "lonMax": 90 },
-        "percentage": 55
-      },
-      {
-        "region": "Tierra del Fuego",
-        "bounds": { "latMin": -56, "latMax": -53, "lonMin": -72, "lonMax": -64 },
-        "percentage": 2
-      }
-    ]
+    "elements": {
+      "hour": 15,
+      "deltaT": 72.5,
+      "tanF1": 0.0047446,
+      "tanF2": 0.0047209,
+      "x": [-0.063748, 0.5766308, -3.6e-06, -9.2e-06],
+      "y": [-1.059709, -0.0140158, 0.0002296, 0.0],
+      "d": [-22.44545, -0.005054, 6e-06],
+      "l1": [0.540641, 6.99e-05, -1.29e-05],
+      "l2": [-0.005469, 6.95e-05, -1.28e-05],
+      "mu": [47.30986, 14.997174]
+    }
   },
   {
     "date": "2030-06-01T06:28:00Z",
@@ -786,133 +301,18 @@
     "magnitude": 0.944,
     "peakTime": "06:28 UTC",
     "description": "Annular solar eclipse crossing Algeria, Tunisia, Greece, Turkey, southern Russia, Kazakhstan, Siberia, northern China and Hokkaido; partial across Europe, North Africa, the Middle East and Asia",
-    "visibility": [
-      {
-        "region": "Annular path: Algeria, Tunisia & Greece",
-        "bounds": { "latMin": 29, "latMax": 40, "lonMin": 0, "lonMax": 25 },
-        "percentage": 82
-      },
-      {
-        "region": "Annular path: Turkey, Black Sea & southern Russia",
-        "bounds": { "latMin": 38, "latMax": 50, "lonMin": 25, "lonMax": 50 },
-        "percentage": 84
-      },
-      {
-        "region": "Annular path: Kazakhstan & western Siberia",
-        "bounds": { "latMin": 48, "latMax": 60, "lonMin": 50, "lonMax": 95 },
-        "percentage": 83
-      },
-      {
-        "region": "Annular path: Siberia, northern China & Russian Far East",
-        "bounds": { "latMin": 42, "latMax": 58, "lonMin": 95, "lonMax": 145 },
-        "percentage": 80
-      },
-      {
-        "region": "Annular path: Hokkaido & northern Japan",
-        "bounds": { "latMin": 38, "latMax": 46, "lonMin": 138, "lonMax": 146 },
-        "percentage": 86
-      },
-      {
-        "region": "Central & southern Japan, Korea",
-        "bounds": { "latMin": 30, "latMax": 38, "lonMin": 125, "lonMax": 146 },
-        "percentage": 65
-      },
-      {
-        "region": "Italy & the Balkans",
-        "bounds": { "latMin": 38, "latMax": 46, "lonMin": 4, "lonMax": 25 },
-        "percentage": 75
-      },
-      {
-        "region": "Iberia",
-        "bounds": { "latMin": 35, "latMax": 44, "lonMin": -10, "lonMax": 4 },
-        "percentage": 62
-      },
-      {
-        "region": "Morocco & western Algeria",
-        "bounds": { "latMin": 30, "latMax": 36, "lonMin": -10, "lonMax": 0 },
-        "percentage": 45
-      },
-      {
-        "region": "Western & Central Europe",
-        "bounds": { "latMin": 44, "latMax": 56, "lonMin": -10, "lonMax": 25 },
-        "percentage": 55
-      },
-      {
-        "region": "Northern Europe & British Isles",
-        "bounds": { "latMin": 56, "latMax": 72, "lonMin": -25, "lonMax": 40 },
-        "percentage": 42
-      },
-      {
-        "region": "Svalbard & Barents Sea",
-        "bounds": { "latMin": 72, "latMax": 90, "lonMin": -20, "lonMax": 60 },
-        "percentage": 28
-      },
-      {
-        "region": "Eastern Europe & European Russia",
-        "bounds": { "latMin": 50, "latMax": 62, "lonMin": 25, "lonMax": 60 },
-        "percentage": 72
-      },
-      {
-        "region": "Middle East",
-        "bounds": { "latMin": 27, "latMax": 38, "lonMin": 30, "lonMax": 60 },
-        "percentage": 50
-      },
-      {
-        "region": "Arabian Peninsula",
-        "bounds": { "latMin": 12, "latMax": 27, "lonMin": 35, "lonMax": 60 },
-        "percentage": 20
-      },
-      {
-        "region": "Central Asia",
-        "bounds": { "latMin": 35, "latMax": 48, "lonMin": 50, "lonMax": 95 },
-        "percentage": 50
-      },
-      {
-        "region": "Afghanistan, Pakistan & northern India",
-        "bounds": { "latMin": 22, "latMax": 35, "lonMin": 60, "lonMax": 85 },
-        "percentage": 15
-      },
-      {
-        "region": "Northern & eastern China",
-        "bounds": { "latMin": 30, "latMax": 42, "lonMin": 95, "lonMax": 125 },
-        "percentage": 55
-      },
-      {
-        "region": "Southern China",
-        "bounds": { "latMin": 18, "latMax": 30, "lonMin": 100, "lonMax": 125 },
-        "percentage": 12
-      },
-      {
-        "region": "Arctic & northern Siberia",
-        "bounds": { "latMin": 60, "latMax": 80, "lonMin": 60, "lonMax": 140 },
-        "percentage": 58
-      },
-      {
-        "region": "Chukotka & northeast Siberia",
-        "bounds": { "latMin": 60, "latMax": 75, "lonMin": 140, "lonMax": 180 },
-        "percentage": 38
-      },
-      {
-        "region": "Sea of Okhotsk, Kamchatka & Magadan",
-        "bounds": { "latMin": 46, "latMax": 60, "lonMin": 145, "lonMax": 170 },
-        "percentage": 58
-      },
-      {
-        "region": "Western Alaska & Bering Sea",
-        "bounds": { "latMin": 55, "latMax": 70, "lonMin": -180, "lonMax": -145 },
-        "percentage": 25
-      },
-      {
-        "region": "Arctic Ocean & northern Greenland",
-        "bounds": { "latMin": 70, "latMax": 90, "lonMin": -180, "lonMax": -20 },
-        "percentage": 18
-      },
-      {
-        "region": "Sahara & Sahel",
-        "bounds": { "latMin": 12, "latMax": 29, "lonMin": 5, "lonMax": 35 },
-        "percentage": 40
-      }
-    ]
+    "elements": {
+      "hour": 6,
+      "deltaT": 76.9,
+      "tanF1": 0.004612,
+      "tanF2": 0.004589,
+      "x": [-0.269346, 0.5056356, 1.91e-05, -5.8e-06],
+      "y": [0.551976, 0.0210146, -0.0001586, -1e-07],
+      "d": [22.0613, 0.005582, -6e-06],
+      "l1": [0.566149, -1.3e-05, -9.7e-06],
+      "l2": [0.019911, -1.29e-05, -9.7e-06],
+      "mu": [270.53992, 14.999707]
+    }
   },
   {
     "date": "2030-11-25T06:50:00Z",
@@ -922,87 +322,17 @@
     "magnitude": 1.047,
     "peakTime": "06:50 UTC",
     "description": "Total solar eclipse crossing Namibia, Botswana and South Africa (including Durban), then South Australia, New South Wales and Queensland at sunset; partial across southern Africa, the Indian Ocean and Australia",
-    "visibility": [
-      {
-        "region": "Totality: central Namibia (Windhoek)",
-        "bounds": { "latMin": -23.9, "latMax": -22.3, "lonMin": 15.5, "lonMax": 19.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: North West province & Free State",
-        "bounds": { "latMin": -27, "latMax": -26, "lonMin": 23.5, "lonMax": 26.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Totality: KwaZulu-Natal (Pietermaritzburg, Durban)",
-        "bounds": { "latMin": -30.2, "latMax": -28.9, "lonMin": 29.5, "lonMax": 31.5 },
-        "percentage": 100
-      },
-      {
-        "region": "Namibia, Botswana, South Africa & Lesotho",
-        "bounds": { "latMin": -35, "latMax": -20, "lonMin": 10, "lonMax": 33 },
-        "percentage": 90
-      },
-      {
-        "region": "Southern Angola & western Zambia",
-        "bounds": { "latMin": -20, "latMax": -10, "lonMin": 10, "lonMax": 25 },
-        "percentage": 80
-      },
-      {
-        "region": "Zimbabwe, Mozambique & Malawi",
-        "bounds": { "latMin": -20, "latMax": -10, "lonMin": 25, "lonMax": 41 },
-        "percentage": 60
-      },
-      {
-        "region": "Angola, DR Congo & Gabon",
-        "bounds": { "latMin": -10, "latMax": 0, "lonMin": 5, "lonMax": 25 },
-        "percentage": 50
-      },
-      {
-        "region": "East Africa",
-        "bounds": { "latMin": -10, "latMax": 0, "lonMin": 25, "lonMax": 45 },
-        "percentage": 20
-      },
-      {
-        "region": "Madagascar & Mascarene Islands",
-        "bounds": { "latMin": -26, "latMax": -12, "lonMin": 43, "lonMax": 60 },
-        "percentage": 40
-      },
-      {
-        "region": "South Australia, NSW & southern Queensland (near sunset)",
-        "bounds": { "latMin": -35.5, "latMax": -26, "lonMin": 132, "lonMax": 150 },
-        "percentage": 95
-      },
-      {
-        "region": "Southern Queensland coast (at sunset)",
-        "bounds": { "latMin": -30, "latMax": -26, "lonMin": 150, "lonMax": 154 },
-        "percentage": 90
-      },
-      {
-        "region": "Victoria, Tasmania & coastal NSW",
-        "bounds": { "latMin": -44, "latMax": -32, "lonMin": 140, "lonMax": 154 },
-        "percentage": 75
-      },
-      {
-        "region": "Southwestern Australia",
-        "bounds": { "latMin": -36, "latMax": -28, "lonMin": 112, "lonMax": 132 },
-        "percentage": 80
-      },
-      {
-        "region": "Central Australia",
-        "bounds": { "latMin": -26, "latMax": -19, "lonMin": 112, "lonMax": 154 },
-        "percentage": 65
-      },
-      {
-        "region": "Northern Australia",
-        "bounds": { "latMin": -19, "latMax": -10, "lonMin": 112, "lonMax": 154 },
-        "percentage": 40
-      },
-      {
-        "region": "Southern New Zealand (at sunset)",
-        "bounds": { "latMin": -47, "latMax": -42.5, "lonMin": 166, "lonMax": 175 },
-        "percentage": 25
-      }
-    ]
+    "elements": {
+      "hour": 7,
+      "deltaT": 77.3,
+      "tanF1": 0.0047361,
+      "tanF2": 0.0047125,
+      "x": [0.0442, 0.5787731, 1.57e-05, -9.9e-06],
+      "y": [-0.392726, -0.0551896, 0.0001744, 8e-07],
+      "d": [-20.761, -0.007989, 5e-06],
+      "l1": [0.538213, -3.79e-05, -1.3e-05],
+      "l2": [-0.007886, -3.77e-05, -1.3e-05],
+      "mu": [288.27457, 14.99836]
+    }
   }
 ]

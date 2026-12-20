@@ -22,6 +22,15 @@ final class PlanningFlowTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launch()
+        // Resolve the first-run alert before measuring or tapping a row. The
+        // location notice inserted on denial moves all the events down one row.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 2) {
+            for label in ["Don’t Allow", "Don't Allow"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                break
+            }
+        }
         return app
     }
 
@@ -62,6 +71,17 @@ final class PlanningFlowTests: XCTestCase {
         capture("Settings")
     }
 
+    private func checkVisibleRows(_ app: XCUIApplication, identifier: String, upTo limit: Int) {
+        let rows = app.buttons.matching(identifier: identifier)
+        let count = min(rows.count, limit)
+        XCTAssertGreaterThan(count, 0)
+        guard count > 0 else { return }
+        let last = rows.element(boundBy: count - 1)
+        XCTAssertGreaterThanOrEqual(last.frame.height, 44)
+        XCTAssertLessThanOrEqual(last.frame.maxY, app.tabBars.firstMatch.frame.minY,
+                                 "Row \(count) of \(identifier) is under the tab bar")
+    }
+
     func testObservatoryNavigation() {
         let app = launch()
         let date = app.buttons["planningDate"].firstMatch
@@ -87,6 +107,7 @@ final class PlanningFlowTests: XCTestCase {
         XCTAssertNotNil(outcome, "Neither a forecast nor the forecast error appeared")
         let hasForecast = outcome == sunset
         if hasForecast {
+            checkVisibleRows(app, identifier: "lightEventMap", upTo: 4)
             sunset.tap()
             XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
             capture("Conditions")
@@ -107,14 +128,52 @@ final class PlanningFlowTests: XCTestCase {
             }
         }
         if hasForecast {
+            checkVisibleRows(app, identifier: "weekRow", upTo: 7)
             let segment = app.segmentedControls.buttons["Night"]
             XCTAssertTrue(segment.waitForExistence(timeout: 5))
             segment.tap()
             XCTAssertTrue(segment.isSelected)
+            checkVisibleRows(app, identifier: "weekRow", upTo: 7)
             capture("WeekNight")
         } else {
             XCTAssertTrue(app.staticTexts["Forecast unavailable"].exists)
         }
+    }
+
+    func testEclipsePeakOpensInMapAndCometsLoad() {
+        let app = launch()
+        app.buttons["Sun"].firstMatch.tap()
+        let eclipses = app.segmentedControls.buttons["Eclipses"]
+        XCTAssertTrue(eclipses.waitForExistence(timeout: 5))
+        eclipses.tap()
+        let localPeak = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Local peak at '")).firstMatch
+        let empty = app.staticTexts["No matching eclipses"]
+        XCTAssertNotNil(first(of: [localPeak, empty], timeout: 5))
+        capture("SunEclipses")
+        if localPeak.exists {
+            let time = String(localPeak.label.dropFirst("Local peak at ".count))
+            let link = app.buttons["View peak on map"].firstMatch
+            for _ in 0..<3 where !link.isHittable { app.swipeUp() }
+            XCTAssertTrue(link.isHittable)
+            link.tap()
+            let slider = app.sliders["mapTimeSlider"]
+            XCTAssertTrue(slider.waitForExistence(timeout: 10))
+            XCTAssertEqual(slider.value as? String, time)
+            XCTAssertTrue(app.segmentedControls.buttons["Sun"].isSelected)
+            capture("MapEclipse")
+            goBack(app)
+        } else {
+            // The chosen location or calendar year may have no visible eclipses.
+            XCTAssertTrue(app.buttons["Check all locations"].exists)
+        }
+        app.buttons["Night"].firstMatch.tap()
+        let comets = app.segmentedControls.buttons["Comets"]
+        XCTAssertTrue(comets.waitForExistence(timeout: 5))
+        comets.tap()
+        let peak = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Estimated peak on '")).firstMatch
+        let noComets = app.staticTexts["No comets listed for this location and date"]
+        XCTAssertNotNil(first(of: [peak, noComets], timeout: 5))
+        capture("NightComets")
     }
 
     func testSharedDayAndEventPreview() {

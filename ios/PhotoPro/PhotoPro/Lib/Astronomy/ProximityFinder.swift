@@ -102,9 +102,9 @@ enum ProximityFinder {
                 events.append(ProximityEvent(
                     date: pairDay,
                     type: pair.type,
-                    timeDiffMinutes: (timeDiffMinutes * 10).rounded() / 10,
-                    azimuthDiff: (deviation * 10).rounded() / 10,
-                    moonIllumination: Double(illuminationPercent),
+                    timeDiffMinutes: timeDiffMinutes,
+                    azimuthDiff: deviation,
+                    moonIllumination: illumination,
                     description: description,
                     moonTime: pair.moonTime,
                     sunTime: pair.sunTime

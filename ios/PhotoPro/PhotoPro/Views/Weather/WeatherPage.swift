@@ -22,7 +22,7 @@ struct WeatherPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 DateNavigator()
-                    .padding(.bottom, 10)
+                    .padding(.bottom, compact ? 5 : 10)
                 ForecastWarning()
                 if weather.dailyScores.isEmpty {
                     emptyForecast
@@ -59,12 +59,15 @@ struct WeatherPage: View {
 
         if let best = week.best, let window = best.window {
             let day = Formatting.string(from: window.bestTime, pattern: "EEE, MMM d", timeZone: zone)
-            let time = Formatting.formatTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
+            let time = Formatting.formatForecastTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
+            let detail = Formatting.repeatedTimeOffset(at: window.bestTime, in: zone) == nil
+                ? "\(day) at \(time)"
+                : Formatting.formatDateTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
             let title = profile == .sunset ? "Best sunset" : "Best night"
             NavigationLink(value: destination(for: best)) {
                 ObservatoryDial(
                     title: title, symbol: profile == .sunset ? "sunset.fill" : "moon.stars.fill",
-                    value: "\(window.score)", suffix: "/100", detail: "\(day) at \(time)",
+                    value: "\(window.score)", suffix: "/100", detail: detail,
                     progress: Double(window.score) / 100, accent: accent, isScore: true
                 )
             }
@@ -96,6 +99,7 @@ struct WeatherPage: View {
                     }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("weekRow")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint("Shows conditions and map planning")
 
@@ -166,12 +170,15 @@ struct ForecastDetailPage: View {
 
 struct ForecastWarning: View {
     @Environment(WeatherStore.self) private var weather
+    @Environment(SettingsStore.self) private var settings
+    @Environment(LocationStore.self) private var location
 
     var body: some View {
-        if weather.forecast != nil, weather.error != nil || weather.isStale {
-            Label(weather.error ?? "Showing a saved forecast.", systemImage: "exclamationmark.triangle")
+        if let message = weather.forecastWarning(format: settings.timeFormat, timeZone: location.timeZone) {
+            Label(message, systemImage: "exclamationmark.triangle")
                 .font(.subheadline)
                 .foregroundStyle(Theme.scoreFair)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, Theme.spacingSM)
         }
     }
@@ -185,11 +192,11 @@ struct ForecastFooter: View {
 
     var body: some View {
         HStack(spacing: Theme.spacingSM) {
-            if let date = weather.lastUpdated {
+            if let date = weather.lastUpdated, weather.error == nil, !weather.isStale {
                 let timestamp = Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
-                Text(weather.isStale ? "Cached forecast from \(timestamp)" : "Updated \(timestamp)")
+                Text("Updated \(timestamp)")
                     .font(.caption)
-                    .foregroundStyle(weather.isStale ? Theme.scoreFair : Theme.mutedForeground)
+                    .foregroundStyle(Theme.mutedForeground)
             }
             Spacer(minLength: 0)
             Button {

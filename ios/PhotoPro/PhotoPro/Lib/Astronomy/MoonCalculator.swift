@@ -1,8 +1,6 @@
 import Foundation
 import SunCalc
 
-private let synodicMonth: Double = 29.53059
-
 enum MoonCalculator {
     /// Map a phase value (0-1) to a human-readable phase name.
     static func getPhaseName(_ phase: Double) -> String {
@@ -61,8 +59,6 @@ enum MoonCalculator {
         let azimuthDeg = ((position.azimuth * 180.0 / .pi) + 180)
             .truncatingRemainder(dividingBy: 360)
 
-        let age = phase * synodicMonth
-
         // Bright limb tilt as seen by the observer: illumination angle (from celestial north)
         // minus the parallactic angle (zenith → celestial north).
         let isWaxing = phase <= 0.5
@@ -73,7 +69,7 @@ enum MoonCalculator {
             phase: phase,
             phaseName: getPhaseName(phase),
             illumination: fraction * 100,
-            age: age,
+            age: MoonEphemeris.ageInDays(at: date),
             distance: MoonEphemeris.distanceKm(at: date),
             emoji: getPhaseEmoji(phase),
             altitude: altitudeDeg,

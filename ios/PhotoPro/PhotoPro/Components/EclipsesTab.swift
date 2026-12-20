@@ -8,28 +8,11 @@ struct EclipsesTab: View {
     @Environment(WeatherStore.self) private var weather
     @State private var visibleOnly = true
 
-    private struct Result: Identifiable {
-        let eclipse: EclipseEvent
-        let visibility: Double
-        let localType: EclipseType
-        /// The place is inside a path region, which is only a rough outline of the central path.
-        let roughPath: Bool
-        var id: String { eclipse.id }
-    }
-
-    private var results: [Result] {
-        let events = EclipseCalculator.getUpcomingEclipses(
-            lunarData: category == .lunar ? EclipseCalculator.loadLunarEclipses() : [],
-            solarData: category == .solar ? EclipseCalculator.loadSolarEclipses() : [],
-            yearsRange: settings.eclipseYearsRange, now: plan.eventsStart(in: location.timeZone)
-        )
-        return events.compactMap { event in
-            let visibility = EclipseCalculator.getVisibilityForLocation(event, lat: location.latitude, lon: location.longitude)
-            if visibleOnly && visibility <= 0 { return nil }
-            let localType = EclipseCalculator.localType(event, lat: location.latitude, lon: location.longitude)
-            let roughPath = EclipseCalculator.isRoughPathMatch(event, lat: location.latitude, lon: location.longitude)
-            return Result(eclipse: event, visibility: visibility, localType: localType, roughPath: roughPath)
-        }
+    private var results: [EclipseCalculator.Observation] {
+        let events = category == .lunar ? EclipseCalculator.loadLunarEclipses() : EclipseCalculator.loadSolarEclipses()
+        return EclipseCalculator.upcoming(events, yearsRange: settings.eclipseYearsRange,
+                                          now: plan.eventsStart(in: location.timeZone),
+                                          lat: location.latitude, lon: location.longitude, visibleOnly: visibleOnly)
     }
 
     var body: some View {
@@ -65,27 +48,26 @@ struct EclipsesTab: View {
         }
     }
 
-    private func card(_ result: Result) -> some View {
+    private func card(_ result: EclipseCalculator.Observation) -> some View {
         let eclipse = result.eclipse
         let zone = location.timeZone
-        let time = Formatting.formatTime(eclipse.date, format: settings.timeFormat, timeZone: zone)
-        let abbreviation = Formatting.timeZoneAbbreviation(zone, at: eclipse.date)
-        let score = weather.getScoreForTime(eclipse.date, profile: .clearSky)
+        let time = Formatting.formatTime(result.instant, format: settings.timeFormat, timeZone: zone)
+        let abbreviation = Formatting.timeZoneAbbreviation(zone, at: result.instant)
+        let score = result.visibility > 0 ? weather.getScoreForTime(result.instant, profile: .clearSky) : nil
         return VStack(alignment: .leading, spacing: Theme.spacingMD) {
-            Text(Formatting.formatDate(eclipse.date, timeZone: zone))
+            Text(Formatting.formatDate(result.instant, timeZone: zone))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.eclipseAccent)
             Text(title(result))
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
-            if category == .solar {
-                // The global instant: the local maximum needs Besselian elements, which the data lacks.
-                VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                    Text("Greatest eclipse (global) at \(time) \(abbreviation)")
-                    Text("The maximum here can differ by an hour or more.")
-                        .font(Theme.captionFont)
-                        .foregroundStyle(Theme.mutedForeground)
-                }
+            if let local = result.local {
+                Text("Local peak at \(time) \(abbreviation)")
+                Text(visibleInterval(local, zone: zone))
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.mutedForeground)
+            } else if category == .solar {
+                Text("Global peak at \(time) \(abbreviation)")
             } else {
                 Text("Peak at \(time) \(abbreviation)")
             }
@@ -93,8 +75,8 @@ struct EclipsesTab: View {
                 Text(visibilityLabel(result))
             }
             .tint(Theme.eclipseAccent)
-            if result.roughPath {
-                Text("This area is a rough outline of the central path, which is narrow. Check a path map for your exact spot.")
+            if result.local?.nearPathLimit == true {
+                Text("Near the edge of the central path. Confirm your exact spot on a detailed path map.")
                     .font(Theme.captionFont)
                     .foregroundStyle(Theme.mutedForeground)
             }
@@ -102,33 +84,45 @@ struct EclipsesTab: View {
                 Label("Too slight to notice with the eye", systemImage: "eye.slash")
                     .foregroundStyle(Theme.sunAccent)
             }
+            if let score { EventWeatherBadge(conditions: score) }
+            NavigationLink(value: ShotMap(time: result.instant, body: category == .solar ? .sun : .moon)) {
+                Label(category == .solar && result.local == nil ? "View global peak on map" : "View peak on map", systemImage: "map")
+                    .frame(minHeight: 44)
+            }
             Text(eclipse.description).foregroundStyle(Theme.mutedForeground)
             Text(globalFacts(eclipse))
                 .foregroundStyle(Theme.primary)
-            if let score { WeatherBadge(conditions: score, showRating: true) }
-            NavigationLink(value: ShotMap(time: eclipse.date, body: category == .solar ? .sun : .moon)) {
-                Label(category == .solar ? "View greatest eclipse on map" : "View peak on map", systemImage: "map")
-                    .frame(minHeight: 44)
-            }
         }
         .font(.subheadline)
         .surfaceCard(accent: Theme.eclipseAccent)
     }
 
-    /// A total or annular solar eclipse is partial outside its central path.
-    private func title(_ result: Result) -> String {
-        let eclipse = result.eclipse
-        if category == .solar && result.visibility > 0 && result.localType != eclipse.type {
-            return "Partial solar eclipse here"
+    private func visibleInterval(_ local: SolarEclipse, zone: TimeZone) -> String {
+        func label(_ date: Date) -> String {
+            if AstroDateHelper.isSameDay(date, local.peak, in: zone) {
+                return Formatting.formatForecastTime(date, format: settings.timeFormat, timeZone: zone)
+            }
+            return Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
         }
-        return "\(eclipse.type.rawValue.capitalized) \(category.rawValue) eclipse"
+        return "Estimated visibility from \(label(local.start)) to \(label(local.end))"
+    }
+
+    private func title(_ result: EclipseCalculator.Observation) -> String {
+        if let local = result.local {
+            return "\(local.type.rawValue.capitalized) solar eclipse here"
+        }
+        return "\(result.eclipse.type.rawValue.capitalized) \(category.rawValue) eclipse"
     }
 
     /// Solar: the share of the Sun covered. Lunar: the share of the eclipse with the Moon up.
-    private func visibilityLabel(_ result: Result) -> String {
+    private func visibilityLabel(_ result: EclipseCalculator.Observation) -> String {
         let percent = Int(result.visibility.rounded())
         switch category {
-        case .solar: return percent > 0 ? "Sun covered here: about \(percent)%" : "Not visible here"
+        case .solar:
+            guard let local = result.local else { return "Not visible here" }
+            if percent == 0 { return "Less than 1% of the Sun covered" }
+            if percent == 100 && local.type != .total { return "Over 99% of the Sun covered" }
+            return "About \(percent)% of the Sun covered"
         case .lunar: return "Moon above the horizon for \(percent)% of the eclipse"
         }
     }

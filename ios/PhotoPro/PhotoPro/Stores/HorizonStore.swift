@@ -1,8 +1,13 @@
 import Foundation
 import Observation
 
-/// Terrain skylines, computed once per location key (3-decimal coordinates) in a background task
-/// and reused for every date and time.
+/// A short pin move can change the skyline even inside the same weather grid cell.
+struct TerrainKey: Hashable, Sendable {
+    let latitude: Double
+    let longitude: Double
+}
+
+/// Terrain skylines, computed once per exact pin and reused for every date and time.
 @MainActor
 @Observable
 final class HorizonStore {
@@ -18,12 +23,12 @@ final class HorizonStore {
     private(set) var state: State = .idle
     /// A skyline with missing tiles stays loaded while they are requested again.
     private(set) var isRetrying = false
-    private var currentKey: String?
+    private var currentKey: TerrainKey?
     @ObservationIgnored private let compute: Compute
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var readers: Set<UUID> = []
-    @ObservationIgnored private var cache: [String: Entry] = [:]
-    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var cache: [TerrainKey: Entry] = [:]
+    @ObservationIgnored private var order: [TerrainKey] = []
     private static let maxProfiles = 12
     /// Missing tiles are requested again on Retry, or on a later visit after this pause.
     static let retryInterval: TimeInterval = 5 * 60
@@ -39,11 +44,11 @@ final class HorizonStore {
     }
 
     /// Avoid displaying another location's result or failure while switching pins.
-    func state(for key: String) -> State {
+    func state(for key: TerrainKey) -> State {
         currentKey == key ? state : .idle
     }
 
-    func profile(for key: String) -> HorizonProfile? {
+    func profile(for key: TerrainKey) -> HorizonProfile? {
         if case .loaded(let profile) = state(for: key) { return profile }
         return nil
     }
@@ -54,7 +59,7 @@ final class HorizonStore {
     /// after `retryInterval` or at once with `retry`; only a location change cancels it.
     func load(latitude: Double, longitude: Double, retry: Bool = false, now: Date = Date()) async {
         guard !Task.isCancelled else { return }
-        let key = LocationKey.make(latitude: latitude, longitude: longitude)
+        let key = TerrainKey(latitude: latitude, longitude: longitude)
         if currentKey != key {
             pending?.cancel()
             pending = nil
@@ -108,7 +113,7 @@ final class HorizonStore {
         }
     }
 
-    private func apply(_ profile: HorizonProfile, for key: String, requested: Date) {
+    private func apply(_ profile: HorizonProfile, for key: TerrainKey, requested: Date) {
         let cached = cache[key]
         guard profile.hasElevationData else {
             state = cached.map { .loaded($0.profile) } ?? .failed

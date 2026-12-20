@@ -91,7 +91,8 @@ The SunCalc fork computes the Sun with the low-accuracy method of Meeus ch. 25, 
   | Neither otherwise | No window |
 
   - The Sun tab shows an all-day window as one row ("10:31 to 16:22"), and open ends as "Until 04:53" and "From 22:08".
-  - The light timeline and the countdown still use only the crossings that happen.
+  - Home and Sun combine crossings from the previous, selected and following solar days. Keep distinct instants from the start of the selected local day up to the start of the next, sorted by time. On 29 June 2027 Reykjavík has two sunsets. The live dial counts down to the next crossing. A pinned dial totals the illuminated portions of the actual local day.
+  - Keep the original solar day pair for each photography window and show dates when its boundaries cross midnight. A live timeline shows up to four upcoming events, advancing to the next day after the last event.
 
 ## Terrain Horizon (Real First/Last Light)
 
@@ -115,7 +116,7 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
   - At each sample: `drop = d² / (2R) · (1 − 0.13)` with R = 6,371,008.8 m (Earth's curvature minus terrestrial refraction), and angle = `atan((h − drop − eye) / d)`.
   - Skyline angle for the ray = the maximum angle, in degrees. Keep its distance, and whether that point is sea (`h < 1`).
 - **Skyline at any azimuth:** linear interpolation between the two neighbouring rays.
-- Compute once per location (in a background worker/task) and reuse it for every date and time.
+- Compute each skyline in the background using the exact pin coordinates as its key. Nearby points can share raw elevation tiles and the rounded forecast key. Changing only the clock or date reuses the computed profile.
 
 ### First and last light
 
@@ -134,6 +135,7 @@ The test follows the top edge of the disc with the conventions of the listed ris
 - Scan the local day from local midnight every 2 minutes, then bisect each visibility change to within 5 s.
   - **First light** = the first hidden → visible change.
   - **Last light** = the last visible → hidden change.
+  - Compare first light with the first local sunrise and last light with the last local sunset, including crossings from adjacent solar days. Omit a difference when its reference crossing is absent.
   - The same scan for the Moon gives "Moon clears the terrain" and "Moon drops behind the terrain".
 - If the body is never visible that day, both are absent. If it stays visible all day, both are also absent. Distinguish the two cases using the initial visibility.
 
@@ -145,8 +147,9 @@ The map draws the Sun's or the Moon's path over the selected local day like a su
 - **Projection:** the horizon is a circle around the spot. A sky point at azimuth A and altitude h above the planner horizon lies on the great circle from the spot with initial bearing A, at ground distance `radius × cos h`, with h clamped to 0–90° so a point at or just past the zenith stays on the spot.
 - **Path:** sample from the start of the local day to the next start of day every 5 minutes. Keep the runs above the planner horizon and end each run on the circle at the crossing found by linear interpolation between samples, unless a day boundary cuts it.
 - **Radius:** 0.42 × the shorter side of the map, converted to ground metres with the scale along the screen line through the camera's centre, which pitch does not change. Round it to a quarter octave, `2^(round(4·log2 r)/4)`, so that pans and small zooms keep the same geometry. Until the map reports its camera, estimate the scale from the region shown on opening, or use 5 km.
-- **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval, as the Sun tab shows them; otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 29 June 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 16 June 2027); the sunset row is then absent, while the Sun tab still shows that sunset with the solar day. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
+- **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval. Otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 29 June 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 16 June 2027); the sunset row is then absent on both Map and Sun. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
 - **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude of the centre (its geometric altitude + `R`) and the clearance of the upper limb, `upperLimbAltitude − (skyline(azimuth) + 0.039°)`, the same test as First and last light.
+  - A crossing within half a second of the selected instant keeps the solid ray and the disc on the flat horizon. The separate terrain readout shows “At the skyline” for absolute clearance below 0.05°, preserving the signed value for calculations.
 - **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day. A time chosen while the day follows the clock belongs to that day: when local midnight passes, the planner keeps it as a private day instead of moving the chosen time to the new day.
 
 ## Moon Ephemeris
@@ -188,7 +191,8 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - **Moon distance** = Δ. It is used for supermoons and the displayed distance. Below 362,000 km the Moon tab labels it "Supermoon distance" inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full), otherwise "Near perigee".
 - **Sun apparent longitude** λ☉ = Solar Longitude (below) − 0.00569°.
 - **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon. Both longitudes leave out nutation, so it cancels.
-- **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against the Sun's apparent place and distance (Sun Times → Sun position). Both are within 0.01° of JPL's, so the fraction is within 0.02%. Waxing and waning swap with the sign of the bright limb angle, which changes at conjunction or opposition in right ascension, not in ecliptic longitude: the phase value, and the Moon's age with it, can stay on the wrong side for up to about 4 hours after a new or full moon.
+- **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against the Sun's apparent place and distance (Sun Times → Sun position). Both are within 0.01° of JPL's, so the fraction is within 0.02%. Waxing and waning swap with the sign of the bright limb angle, which changes at conjunction or opposition in right ascension, not in ecliptic longitude: the phase value can stay on the wrong side for up to about 4 hours after a new or full moon.
+- **Moon age** is elapsed time since the most recent new moon in ecliptic longitude. Cache surrounding conjunctions on a common UTC search grid. Show a duration during the first 24 hours, then days of 86,400 seconds.
 
 ### Accuracy
 
@@ -256,7 +260,7 @@ The night profile **always** includes the moon sub-score. If a caller doesn't pa
 
 ### Clear-sky profile
 
-For targets that any cloud hides and that the Moon's brightness does not affect: solar eclipses and lunar eclipses (at the eclipse instant) and full moons (at 22:00 local on the full moon's date).
+Use this profile for solar eclipses at the local visible maximum, lunar eclipses at greatest eclipse, and full moons at 22:00 local on the full moon’s date. All cloud layers affect the score. Moon brightness is irrelevant.
 
 | Component | Weight | Formula / thresholds |
 |-----------|--------|----------------------|
@@ -291,6 +295,8 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 | **Sunset** | `sunset(D) − 90 min ≤ h ≤ sunset(D) + 60 min` | No sunset that day (polar) → no sunset candidates |
 | **Night** | `dusk(D) ≤ h < dawn(D + 1)` (civil twilight, sun at −6°) | `dusk(D)` absent: if the Sun at solar noon is below −6° (deep polar night), start at 18:00 D local; otherwise (white night) there are no night candidates. `dawn(D + 1)` absent: end at 06:00 D+1 local |
 
+- Night windows bound the search. Every candidate must also have geometric solar altitude ≤ −6° at the forecast instant. Omit the night option if none qualifies.
+- For a repeated local time show the UTC offset at the exact forecast instant, including the spoken label and map preview.
 - Skip candidate hours that are already in the past (before the start of the current hour).
 - Also evaluate the date *before* the first forecast date. That way the rest of tonight is scored when the forecast starts after midnight.
 - Daily score = the highest-scoring candidate. Keep its hour as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
@@ -299,7 +305,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 
 ### Trend indicator
 
-- Compare the day's score with the score for the **same profile at the same time 24 h later** (observation time + 24 h). Omit the trend if the exact hour is missing.
+- Compare the day's score with the score for the **same profile at the same time 24 h later** (observation time + 24 h). Omit the trend if the exact hour is missing or the night comparison would be above −6°.
 - Delta ≥ +10 → `↗ improving`. Delta ≤ −10 → `↘ getting worse`. Otherwise `→ steady`.
 
 ### Opportunity ranking (combined score)
@@ -309,7 +315,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
   - timingAlignment = `100 − (timeDiffMinutes / 30) × 100`, clamped
 - Combined score = `0.5 × astronomy + 0.5 × weather` (astronomy only if no forecast covers the event)
 - Weather for an opportunity = sunset profile at the Sun event time. Label a score without weather as astronomy only.
-- Event weather for opportunities (at the Sun event) and eclipses (at the eclipse instant) uses the forecast hour nearest that instant, and only within 2 hours of it. Otherwise the event has no weather score. Full moons are scored at 22:00 local on their date (see Clear-sky profile), and meteor showers and comets at the nearest dark hour within 12 hours of the peak (see Meteor Showers and Comets).
+- Event weather for opportunities (at the Sun event) and eclipses (at the visible solar maximum or greatest lunar eclipse) uses the forecast hour nearest that instant, and only within 2 hours of it. Otherwise the event has no weather score. Full moons are scored at 22:00 local on their date (see Clear-sky profile), and meteor showers and comets at the nearest dark hour within 12 hours of the peak (see Meteor Showers and Comets).
 
 ## Proximity Finder (Moon/Sun Photo Opportunities)
 
@@ -338,7 +344,7 @@ Detects moon and sun rise/set events that happen close together in time, with th
    - **Same-event pairs** (moonrise+sunrise, moonset+sunset), where the moon is beside the Sun: deviation = `circ(moonAz, sunAz)`.
    - **Cross pairs** (moonrise+sunset, moonset+sunrise), where the moon is opposite the Sun (the full-moon shot): deviation = `circ(moonAz, sunAz + 180)`.
 5. Keep pairs with deviation ≤ 30° **and** moon illumination ≥ 5% at the midpoint. A moon fainter than that is invisible next to the Sun.
-6. `azimuthDiff` = that deviation. Quality and astronomy score use it as-is.
+6. `azimuthDiff` = that deviation. Use the original deviation, interval and illumination for grading and scoring. Round only the displayed values.
 
 Display same side deviations as angular separation. Display opposite side deviations as the angle from opposition. The direction to face is the Moon’s bearing at moonrise or moonset.
 
@@ -431,22 +437,22 @@ The visibility label describes the maximum altitude of the radiant and is shown 
 
 - A comet's `peakDate` is a nominal instant that can be daytime locally. Score the **night profile** at the forecast hour nearest the peak within 12 hours of it, not before the current hour, with the local Sun at or below −6°. Show that hour's date and time. Omit the score if there is no such hour.
 - A comet is listed while it is active or upcoming. The bundled list covers through the end of the last comet's peak window (`peakEnd`); the empty state names that date.
+- The observing windows are planning estimates. For 45P, 104P, 22P and 19P the nominal peak is the brightest daily geocentric total magnitude in the selected window from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) in December 2026. Use the latest apparition with `DES=<designation>;CAP;`, centre `500@399`, quantities 1, 9 and 23. Declination bounds are approximate. Comet brightness can change substantially. Observing context comes from the Cambridge [2027](https://people.ast.cam.ac.uk/~jds/preds27.pdf) and [2028](https://people.ast.cam.ac.uk/~jds/preds28.pdf) comet previews.
+- Check every peak against its observing window before archiving and warn when fewer than 90 days remain.
 
 ## Eclipse Visibility
 
-- **Solar eclipses:** bounding-box check against the predefined visibility regions for each eclipse. The best matching region's percentage wins. It is the share of the Sun covered at the location ("Sun covered here"). No matching region: not visible here.
-- **Local type (solar):** a total, annular or hybrid eclipse keeps its type only inside the central path: the best matching region is a path region (its name contains "Totality" or "Annular", e.g. "Totality: …", "Annular path: …", "Annular at sunset: …") or, for a total eclipse, covers 100%. Elsewhere the eclipse is shown as partial here. With an Azores override, only a total eclipse at 100% stays total. The regions are bounding boxes, far wider than the path itself, so a place that keeps the central type can still see a partial eclipse: without an Azores override, the card adds that the area is a rough outline of the central path.
+- **Solar eclipses.** Eclipse Predictions by Fred Espenak, NASA's GSFC. Each event stores the polynomial [Besselian elements](https://eclipse.gsfc.nasa.gov/SEbeselm/SEbeselm2001/SE2028Jan26Abeselm.html) for its date. The reference epoch in UTC is the table hour in terrestrial time minus the tabulated ΔT in seconds. Use hours from that epoch as the polynomial argument.
+- Project the observer onto the fundamental plane using reduced latitude, Earth axis ratio 0.99664719 and hour angle `μ + east longitude − ΔT / 239.346` in degrees. Correct the cone radii by subtracting `ζ tan f` for the two cones. The distance from the projected observer to the shadow axis is `r`.
+- Find daylight segments over the six table hours with a five minute grid and bisection at −0.833°. Minimise `r` over each segment. Outside the corrected penumbral radius L1 there is no overlap. For `r < |L2|`, negative L2 gives totality and positive L2 gives annularity. Other overlap is partial. Flag locations within 0.001 equatorial Earth radii of the central path limit.
+- **Coverage** uses the intersection area of two discs with radii `(L1 + L2) / 2` and `(L1 − L2) / 2`, divided by the solar disc area. The UI gives estimates over a level horizon. Visibility starts and ends at overlap or the local horizon, whichever limits the interval. Only the outer contacts may extend up to 30 minutes beyond the table, as occurs in Madeira in January 2028.
 - **Lunar eclipses:** sample the moon's altitude every 5 minutes across the eclipse duration, centred on the peak. Visibility score = percentage of samples with the moon above the horizon, shown as "Moon above the horizon for N% of the eclipse". Region boxes aren't used for lunar eclipses.
 - **Shallow penumbral eclipses:** a penumbral eclipse with magnitude below 0.6 is flagged as too slight to notice with the eye.
-- **São Miguel / Azores override:** if the location is inside the override bounds and the eclipse has an entry, the override replaces the computed value. Keys are the eclipse instant in ISO 8601 with milliseconds (`2026-08-12T17:46:00.000Z`).
-- **Times:** the eclipse `date` instant, displayed in the location time zone.
-  - Lunar: the peak, the same instant everywhere ("Peak at …").
-  - Solar: the **global** greatest eclipse ("Greatest eclipse (global) at …"), with a note that the maximum at the location can differ by an hour or more. Local circumstances would need Besselian elements, which the data does not have.
-  - The weather score and the map preview use the same instant.
+- **Local times.** Solar cards, weather and map previews share the estimated visible peak in the selected zone. An invisible solar event in the worldwide list gives the global peak with no weather score. Lunar events use their global greatest eclipse instant.
 - **Global facts:** duration and magnitude describe the whole eclipse. For a total, annular or hybrid solar eclipse the duration is the maximum on the centre line; for a partial solar eclipse it is the span worldwide.
-- **Listing:** an eclipse stays listed until `date + duration / 2`. A solar eclipse stays at least 3 hours after greatest eclipse, because a central eclipse's duration is its centre-line maximum and local maxima can come hours after the global one.
+- **Listing:** a lunar eclipse stays listed until `date + duration / 2`. The local solar list uses the end of visibility at the pin. The worldwide list keeps solar eclipses for at least 3 hours after greatest eclipse and through the local end if later.
 - **Data coverage:** the bundled data ends with the last eclipse in each file (currently 2030). When the chosen range reaches past it, the list says the data covers through that date, and the empty state says so instead of suggesting a longer range.
-- **Weather:** the clear-sky profile at the eclipse instant.
+- **Weather:** use the clear sky profile at the observing instant above, only for events visible here.
 
 ## Zodiac Signs
 
@@ -483,6 +489,7 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
   - Keep at most the 10 most recent locations.
 - **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.
+- **Saved weather:** show the retrieval date and time in the location zone when stale or after a failed refresh, including on event scores and their breakdowns.
 - **Failed refresh:** with a cached forecast, warn that it is shown instead of live weather. The next automatic check clears the warning if the cache is still fresh; a new fetch also clears it. After a failed automatic fetch the next check comes within 30 minutes. A failed manual refresh does not reschedule the check already waiting, which comes at the next local hour or cache expiry, at most an hour later.
 
 ## Appendix — Meeus Table 47.A (Moon longitude and distance)

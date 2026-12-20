@@ -18,10 +18,7 @@ struct ObservatoryDial: View {
     @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
     @ScaledMetric(relativeTo: .largeTitle) private var valueScale: CGFloat = 1
 
-    private var height: CGFloat {
-        if isScore { return compact ? 131 : 158 }
-        return compact ? 140 : 169
-    }
+    private var height: CGFloat { isScore ? 158 : 169 }
 
     var body: some View {
         let arc = Orbit(progress: min(max(progress, 0), 1), accent: accent)
@@ -34,6 +31,26 @@ struct ObservatoryDial: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Theme.spacingSM)
                     .background(accent.opacity(0.065), in: RoundedRectangle(cornerRadius: Theme.radiusXL))
+            } else if compact {
+                // A side label leaves room for the full list and 44 pt targets on short phones.
+                HStack(spacing: Theme.spacingLG) {
+                    ZStack(alignment: .bottom) {
+                        arc
+                        reading.frame(maxWidth: 105)
+                    }
+                    .frame(width: 158, height: 83)
+                    VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                        Label(title, systemImage: symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(accent)
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.primary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 ZStack(alignment: .bottom) {
                     arc
@@ -68,27 +85,31 @@ struct ObservatoryDial: View {
             .lineLimit(large ? nil : 1)
             .minimumScaleFactor(0.78)
             .frame(maxWidth: large ? .infinity : height * 1.05)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value)
-                    .font(large ? .system(.largeTitle, design: .rounded, weight: .medium)
-                          : .system(size: (isScore && compact ? 34 : 45) * valueScale, weight: .medium, design: .rounded))
-                    .tracking(-1.1)
-                    .foregroundStyle(Theme.foreground)
-                if !suffix.isEmpty {
-                    Text(suffix)
-                        .font(.system(.body, design: .rounded, weight: .medium))
-                        .foregroundStyle(Theme.mutedForeground)
-                        .fixedSize()
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.55)
+            reading
             Text(detail)
                 .font(large ? .subheadline : .system(size: textSize))
                 .foregroundStyle(Theme.primary)
                 .lineLimit(large ? nil : 1)
                 .minimumScaleFactor(0.8)
         }
+    }
+
+    private var reading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(value)
+                .font(typeSize >= .xxLarge ? .system(.largeTitle, design: .rounded, weight: .medium)
+                      : .system(size: (compact ? 32 : 45) * valueScale, weight: .medium, design: .rounded))
+                .tracking(-1.1)
+                .foregroundStyle(Theme.foreground)
+            if !suffix.isEmpty {
+                Text(suffix)
+                    .font(.system(.body, design: .rounded, weight: .medium))
+                    .foregroundStyle(Theme.mutedForeground)
+                    .fixedSize()
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.55)
     }
 }
 

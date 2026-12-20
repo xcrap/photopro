@@ -109,7 +109,7 @@ struct MapPlannerPage: View {
         .searchSuggestions {
             ForEach(search.suggestions) { suggestion in
                 Button {
-                    Task { await pick(suggestion) }
+                    search.resolve(suggestion, in: locationStore, apply: pick)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(suggestion.title)
@@ -123,12 +123,8 @@ struct MapPlannerPage: View {
                 }
                 .disabled(search.isSearching)
             }
-            if let message = search.errorMessage {
+            if let message = search.feedback {
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.mutedForeground)
-            } else if search.foundNothing {
-                Text("No places found. Check the spelling or try a nearby town.")
                     .font(.caption)
                     .foregroundStyle(Theme.mutedForeground)
             }
@@ -154,6 +150,10 @@ struct MapPlannerPage: View {
             visibleRegion = region
             search.region = region
         }
+        .onDisappear { search.cancelSelection() }
+        .onChange(of: searchPresented) {
+            if !searchPresented { search.cancelSelection() }
+        }
         .onChange(of: sharedPlan.now) { old, new in
             preview.day?.store.refresh(at: new)
             preview.keepDay(from: old, to: new, in: zone, shared: sharedPlan)
@@ -173,7 +173,7 @@ struct MapPlannerPage: View {
             // A fix refreshed on return to the app changes no status, but it moves the pin.
             recenter()
         }
-        .task(id: locationStore.coordinateKey) {
+        .task(id: locationStore.terrainKey) {
             await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude)
         }
     }
@@ -324,9 +324,8 @@ struct MapPlannerPage: View {
         }
     }
 
-    private func pick(_ suggestion: PlaceSearchModel.Suggestion) async {
-        let query = search.query
-        guard let place = await search.resolve(suggestion), search.query == query, searchPresented else { return }
+    private func pick(_ place: PlaceResult) {
+        guard searchPresented else { return }
         locationStore.useSearchedPlace(place)
         search.clear()
         searchPresented = false
@@ -419,7 +418,7 @@ struct MapPlannerPage: View {
             Label("Over the real horizon", systemImage: "mountain.2.fill")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.mutedForeground)
-            switch horizonStore.state(for: locationStore.coordinateKey) {
+            switch horizonStore.state(for: locationStore.terrainKey) {
             case .idle, .loading:
                 ProgressView("Reading terrain…")
                     .font(Theme.captionFont)

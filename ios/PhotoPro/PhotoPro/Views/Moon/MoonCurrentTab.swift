@@ -60,9 +60,13 @@ struct MoonCurrentTab: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Text(phase).font(Theme.headlineFont)
-                    Text(String(format: "Age %.1f days", moon.age))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Theme.primary)
+                    if let age = moon.age {
+                        let amount = age < 1 ? Formatting.formatDuration(minutes: age * 1440)
+                                             : String(format: "%.1f days", age)
+                        Text("Age \(amount)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Theme.primary)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

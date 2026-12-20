@@ -26,19 +26,18 @@ struct LightEvent {
 
     /// Only show events on the labeled local day. A pinned date includes both
     /// sequences. Live mode advances to the next sequence after the last event.
-    static func schedule(_ sun: SunTimes, on date: Date, zone: TimeZone, live: Bool,
-                         tomorrow: (Date) -> SunTimes) -> [LightEvent] {
-        func events(_ times: SunTimes, on day: Date) -> [LightEvent] {
-            (morning(times) + evening(times))
-                .filter { AstroDateHelper.isSameDay($0.time, day, in: zone) }
+    static func schedule(_ sun: LocalSunDay, at date: Date, live: Bool) -> [LightEvent] {
+        func events(_ day: LocalSunDay) -> [LightEvent] {
+            var seen = Set<Date>()
+            return day.samples.flatMap { morning($0) + evening($0) }
+                .filter { day.contains($0.time) && seen.insert($0.time).inserted }
                 .sorted { $0.time < $1.time }
         }
-        let today = events(sun, on: date)
+        let today = events(sun)
         guard live else { return today }
         let remaining = today.filter { $0.time > date }
         if !remaining.isEmpty || today.isEmpty { return Array(remaining.prefix(4)) }
-        let next = AstroDateHelper.addDays(1, to: date, in: zone)
-        return Array(events(tomorrow(next), on: next).prefix(4))
+        return Array(events(sun.tomorrow).prefix(4))
     }
 }
 

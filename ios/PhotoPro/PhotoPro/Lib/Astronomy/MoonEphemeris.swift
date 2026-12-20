@@ -1,5 +1,6 @@
 import Foundation
 import SunCalc
+import Synchronization
 
 /// Moon ephemeris from Meeus, "Astronomical Algorithms", chapter 47: the displayed distance,
 /// supermoons and full/new moon instants. The series lives in the SunCalc fork, which uses it for
@@ -67,14 +68,33 @@ enum MoonEphemeris {
         }
     }
 
+    /// New moon instants are geocentric. Keep a single bounded window shared by Home and
+    /// Moon, independent of observer and zone, so a clock tick only needs an interval lookup.
+    private static let conjunctions = Mutex<[Date]>([])
+
+    static func ageInDays(at date: Date) -> Double? {
+        let previous = conjunctions.withLock { instants -> Date? in
+            if let first = instants.first, let last = instants.last, date >= first, date < last {
+                return instants.last { $0 <= date }
+            }
+            let span: TimeInterval = 32 * 86400
+            instants = findPhaseInstants(start: date.addingTimeInterval(-span),
+                                         end: date.addingTimeInterval(span), target: .new)
+            return instants.last { $0 <= date }
+        }
+        return previous.map { date.timeIntervalSince($0) / 86400 }
+    }
+
     /// Every new or full moon instant in `[start, end)`.
     /// Samples the elongation once per day, then bisects the crossing day to under 1 second.
     static func findPhaseInstants(start: Date, end: Date, target: PhaseTarget) -> [Date] {
         var results: [Date] = []
         let startT = start.timeIntervalSince1970
         let endT = end.timeIntervalSince1970
-        var t = startT
-        var previous = elongation(at: start)
+        // Use the same UTC grid for every request. Bisection then rounds the same way
+        // regardless of the query start. Include crossings that round up to the start.
+        var t = floor((startT - 1) / 86400) * 86400
+        var previous = elongation(at: Date(timeIntervalSince1970: t))
 
         while t < endT {
             let next = t + 86400

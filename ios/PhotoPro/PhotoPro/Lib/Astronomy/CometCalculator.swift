@@ -30,9 +30,12 @@ enum CometCalculator {
     /// Loaded once, lazily and thread-safely (static `let`). Bad entries, including unparseable
     /// dates, are skipped and reported by `BundledData`.
     private static let comets: [CometJSON] = BundledData.loadArray("comets", of: CometJSON.self).filter { comet in
-        let valid = [comet.peakStart, comet.peakEnd, comet.peakDate].allSatisfy { ISODate.parse($0) != nil }
-        if !valid { BundledData.report("Dropped comet \(comet.id): invalid date") }
-        return valid
+        guard let start = ISODate.parse(comet.peakStart), let end = ISODate.parse(comet.peakEnd),
+              let peak = ISODate.parse(comet.peakDate), start <= peak, peak <= end else {
+            BundledData.report("Dropped comet \(comet.id): invalid observing window")
+            return false
+        }
+        return true
     }
 
     /// Number of comets loaded from the bundle.
@@ -72,8 +75,6 @@ enum CometCalculator {
                     name: comet.name,
                     designation: comet.id,
                     peakDate: peakDateParsed,
-                    perihelionDate: peakDateParsed,
-                    perihelionDistance: 0,
                     peakMagnitude: comet.magnitude,
                     hemisphere: comet.visibility.hemisphere ?? "both",
                     description: comet.description,

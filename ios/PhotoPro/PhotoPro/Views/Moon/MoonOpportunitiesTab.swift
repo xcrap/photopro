@@ -21,7 +21,7 @@ struct MoonOpportunitiesTab: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.mutedForeground)
                         .fixedSize(horizontal: false, vertical: true)
-                    if weather.isStale { Label("Saved forecast", systemImage: "clock") }
+                    ForecastWarning()
                 }
                 if filtered.isEmpty {
                     if goodWeatherOnly && !events.isEmpty {
@@ -91,6 +91,7 @@ struct OpportunityCard: View {
                         WeatherBadge(conditions: conditions, showRating: true)
                     }
                     Text("Combined \(combined)/100").font(.headline)
+                    ForecastWarning()
                 } else {
                     Text("Forecast pending").foregroundStyle(Theme.mutedForeground)
                 }

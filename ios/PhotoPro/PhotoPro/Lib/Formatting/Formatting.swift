@@ -40,6 +40,28 @@ enum Formatting {
         }
     }
 
+    /// Only show an offset if a second instant has the same local date and clock.
+    /// Check the actual offset change, since some clocks turn back by half an hour.
+    static func repeatedTimeOffset(at date: Date, in timeZone: TimeZone) -> String? {
+        let offset = timeZone.secondsFromGMT(for: date)
+        for interval in [-86_400.0, 86_400.0] {
+            let other = timeZone.secondsFromGMT(for: date.addingTimeInterval(interval))
+            guard other != offset else { continue }
+            let twin = date.addingTimeInterval(TimeInterval(offset - other))
+            guard timeZone.secondsFromGMT(for: twin) == other else { continue }
+            let minutes = abs(offset) / 60
+            let suffix = minutes % 60 == 0 ? "" : String(format: ":%02d", minutes % 60)
+            return "UTC\(offset < 0 ? "−" : "+")\(minutes / 60)\(suffix)"
+        }
+        return nil
+    }
+
+    static func formatForecastTime(_ date: Date, format: TimeFormat, timeZone: TimeZone) -> String {
+        let clock = formatTime(date, format: format, timeZone: timeZone)
+        guard let offset = repeatedTimeOffset(at: date, in: timeZone) else { return clock }
+        return "\(clock) \(offset)"
+    }
+
     /// "start to end", or `—` when either end is absent.
     static func formatTimeRange(_ start: Date?, _ end: Date?, format: TimeFormat, timeZone: TimeZone) -> String {
         guard let start, let end else { return "—" }
@@ -67,7 +89,7 @@ enum Formatting {
 
     /// Date + time, e.g. "Nov 4, 14:05".
     static func formatDateTime(_ date: Date, format: TimeFormat, timeZone: TimeZone) -> String {
-        "\(formatDateShort(date, timeZone: timeZone)), \(formatTime(date, format: format, timeZone: timeZone))"
+        "\(formatDateShort(date, timeZone: timeZone)), \(formatForecastTime(date, format: format, timeZone: timeZone))"
     }
 
     // MARK: - Number Formatting
@@ -168,10 +190,5 @@ enum ISODate {
         if let date = try? plain.parse(string) { return date }
         if let date = try? dateOnly.parse(string) { return date }
         return nil
-    }
-
-    /// "2026-08-12T17:46:00.000Z" — the eclipse override key format (ALGORITHM.md → "Eclipse Visibility").
-    static func stringWithMilliseconds(_ date: Date) -> String {
-        withFractional.format(date)
     }
 }

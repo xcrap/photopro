@@ -198,6 +198,7 @@ enum WeatherScoring {
 
     static func getScoreForTime(forecast: WeatherForecast, time: Date, profile: WeatherProfile, moonIllumination: Double? = nil) -> ScoredConditions? {
         guard let weather = findClosestForecastHour(forecast: forecast, targetTime: time) else { return nil }
+        if profile == .night && !isDark(at: weather.time, in: forecast) { return nil }
         return scoreWeatherConditions(profile: profile, weather: weather, moonIllumination: moonIllumination)
     }
 
@@ -233,11 +234,17 @@ enum WeatherScoring {
             let time = Date(timeIntervalSince1970: forecast.hourly.time[index])
             guard time >= earliest, time <= end else { continue }
             if let best, abs(time.timeIntervalSince(peak)) >= abs(best.time.timeIntervalSince(peak)) { continue }
-            if SunCalculator.getSunPosition(date: time, lat: forecast.latitude, lon: forecast.longitude).altitude <= -6 {
+            if isDark(at: time, in: forecast) {
                 best = forecast.point(at: index)
             }
         }
         return best
+    }
+
+    /// Dusk and dawn can disappear on different days as white nights begin or end.
+    /// Even inside a fallback time range, check the Sun at the forecast instant.
+    private static func isDark(at time: Date, in forecast: WeatherForecast) -> Bool {
+        SunCalculator.getSunPosition(date: time, lat: forecast.latitude, lon: forecast.longitude).altitude <= -6
     }
 
     // MARK: - Daily Photo Scores
@@ -247,6 +254,7 @@ enum WeatherScoring {
     /// - Sunset: `sunset − 90 min ≤ h ≤ sunset + 60 min` (none without a sunset).
     /// - Night: `dusk(D) ≤ h < dawn(D + 1)`. Without dusk: 18:00 if the noon sun is below −6°
     ///   (deep polar night), otherwise none (white night). Without dawn(D + 1): until 06:00 D + 1.
+    ///   These are search bounds only. Each night hour must also pass `isDark`.
     static func candidateWindows(
         day: Date, latitude: Double, longitude: Double, timeZone: TimeZone
     ) -> (sunset: ClosedRange<Date>?, night: Range<Date>?) {
@@ -296,14 +304,16 @@ enum WeatherScoring {
         func bestWindow(_ profile: WeatherProfile, contains: (Date) -> Bool) -> PhotoWindow? {
             var best: (time: Date, conditions: ScoredConditions)?
             for point in points where contains(point.time) {
+                if profile == .night && !isDark(at: point.time, in: forecast) { continue }
                 let score = scoreWeatherConditions(profile: profile, weather: point)
                 if score.score > (best?.conditions.score ?? -1) {
                     best = (point.time, score)
                 }
             }
             guard let best else { return nil }
-            let delta = byTime[best.time.addingTimeInterval(24 * 3600)].map {
-                scoreWeatherConditions(profile: profile, weather: $0).score - best.conditions.score
+            let delta = byTime[best.time.addingTimeInterval(24 * 3600)].flatMap { point -> Int? in
+                if profile == .night && !isDark(at: point.time, in: forecast) { return nil }
+                return scoreWeatherConditions(profile: profile, weather: point).score - best.conditions.score
             }
             return PhotoWindow(bestTime: best.time, conditions: best.conditions, trendDelta: delta)
         }

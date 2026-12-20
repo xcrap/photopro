@@ -33,7 +33,8 @@ enum PlannerColors {
 struct TerrainLightSummary: Sendable {
     let sun: TerrainHorizon.Light
     let moon: TerrainHorizon.Light
-    let sunTimes: SunTimes
+    let sunrise: Date?
+    let sunset: Date?
     let riseSkyline: (angle: Double, distance: Double, sea: Bool)?
     let setSkyline: (angle: Double, distance: Double, sea: Bool)?
 
@@ -46,25 +47,28 @@ struct TerrainLightSummary: Sendable {
         let lat = profile.latitude, lon = profile.longitude
         sun = TerrainHorizon.light(.sun, on: day, profile: profile, timeZone: timeZone)
         moon = TerrainHorizon.light(.moon, on: day, profile: profile, timeZone: timeZone)
-        sunTimes = SunCalculator.getSunTimes(date: day, lat: lat, lon: lon, timeZone: timeZone)
+        let local = LocalSunDay(day: PlannerDay(containing: day, in: timeZone), lat: lat, lon: lon)
+        // Match the scan's first rising and last setting changes even on a day with two sunsets.
+        sunrise = local.occurrences(\.sunrise).first
+        sunset = local.occurrences(\.sunset).last
         func skyline(_ time: Date?) -> (Double, Double, Bool)? {
             guard !profile.isPartial, let time else { return nil }
             let az = PlannerRays.sunAzimuth(at: time, lat: lat, lon: lon)
             return (profile.skyline(atAzimuth: az), profile.skylineDistance(atAzimuth: az), profile.skylineIsSea(atAzimuth: az))
         }
-        riseSkyline = skyline(sunTimes.sunrise)
-        setSkyline = skyline(sunTimes.sunset)
+        riseSkyline = skyline(sunrise)
+        setSkyline = skyline(sunset)
     }
 
     /// Minutes first light comes after sunrise (negative: before).
     var riseDelayMinutes: Int? {
-        guard let first = sun.first, let rise = sunTimes.sunrise else { return nil }
+        guard let first = sun.first, let rise = sunrise else { return nil }
         return Int((first.timeIntervalSince(rise) / 60).rounded())
     }
 
     /// Minutes last light comes before sunset (negative: after).
     var setLeadMinutes: Int? {
-        guard let last = sun.last, let set = sunTimes.sunset else { return nil }
+        guard let last = sun.last, let set = sunset else { return nil }
         return Int((set.timeIntervalSince(last) / 60).rounded())
     }
 }
@@ -219,7 +223,7 @@ struct TerrainHorizonCard: View {
                 .foregroundStyle(Theme.sunAccent)
                 .padding(.bottom, Theme.spacingMD)
 
-            switch horizonStore.state(for: locationStore.coordinateKey) {
+            switch horizonStore.state(for: locationStore.terrainKey) {
             case .idle, .loading:
                 HStack(spacing: Theme.spacingSM) {
                     ProgressView()
@@ -246,7 +250,7 @@ struct TerrainHorizonCard: View {
             }
         }
         .surfaceCard(accent: Theme.sunAccent)
-        .task(id: locationStore.coordinateKey) {
+        .task(id: locationStore.terrainKey) {
             await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude)
         }
     }

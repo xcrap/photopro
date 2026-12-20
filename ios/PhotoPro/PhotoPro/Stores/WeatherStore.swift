@@ -158,6 +158,14 @@ final class WeatherStore {
 
     // MARK: - Score Helpers
 
+    /// Keep a saved score useful offline while making its age clear at the point of use.
+    func forecastWarning(format: TimeFormat, timeZone: TimeZone) -> String? {
+        guard let lastUpdated, isStale || error != nil else { return nil }
+        let timestamp = Formatting.formatDateTime(lastUpdated, format: format, timeZone: timeZone)
+        let prefix = error == nil ? "" : "Live weather unavailable. "
+        return "\(prefix)Saved forecast from \(timestamp)"
+    }
+
     func getScoreForTime(_ time: Date, profile: WeatherProfile, moonIllumination: Double? = nil) -> ScoredConditions? {
         guard let forecast else { return nil }
         return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile, moonIllumination: moonIllumination)

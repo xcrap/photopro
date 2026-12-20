@@ -83,7 +83,7 @@ struct DayScoreCard: View {
     /// Keep the evening grouping, but show the actual date of a shoot after midnight.
     private func timeText(_ option: PhotoWindow) -> String {
         if AstroDateHelper.isSameDay(day.displayDate, option.bestTime, in: zone) {
-            return Formatting.formatTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
+            return Formatting.formatForecastTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
         }
         return Formatting.formatDateTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
     }

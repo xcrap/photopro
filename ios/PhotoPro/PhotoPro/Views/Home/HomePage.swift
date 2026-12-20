@@ -126,10 +126,8 @@ private struct HomeTimeline: View {
 
     var body: some View {
         let zone = location.timeZone
-        let sun = SunCalculator.getSunTimes(date: date, lat: location.latitude, lon: location.longitude, timeZone: zone)
-        let block = LightEvent.schedule(sun, on: date, zone: zone, live: plan.isLive) { tomorrow in
-            return SunCalculator.getSunTimes(date: tomorrow, lat: location.latitude, lon: location.longitude, timeZone: zone)
-        }
+        let sun = LocalSunDay(day: PlannerDay(containing: date, in: zone), lat: location.latitude, lon: location.longitude)
+        let block = LightEvent.schedule(sun, at: date, live: plan.isLive)
         if let message = sun.polarState.message {
             PolarNotice(message: message).padding(.top, Theme.spacingLG)
         }

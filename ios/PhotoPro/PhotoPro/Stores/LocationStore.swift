@@ -36,6 +36,8 @@ final class LocationStore {
     var name: String? = defaultName
     var gpsEnabled: Bool = true
     var gpsStatus: GpsStatus = .idle
+    /// A place search may finish after a new location choice, even one at the same coordinates.
+    @ObservationIgnored private(set) var selectionRevision = 0
     /// Counts the GPS fixes that moved the location, so the map can follow them.
     private(set) var gpsMoves = 0
     var savedLocations: [SavedLocation] = []
@@ -115,6 +117,10 @@ final class LocationStore {
         LocationKey.make(latitude: latitude, longitude: longitude)
     }
 
+    var terrainKey: TerrainKey {
+        TerrainKey(latitude: latitude, longitude: longitude)
+    }
+
     /// - Parameters:
     ///   - usesGPS: `false` never asks for location access or a fix (the app hosting unit tests).
     ///   - reverseGeocode: finds the time zone and place name of coordinates (MapKit by default).
@@ -170,6 +176,7 @@ final class LocationStore {
     ///   - timeZoneIdentifier: a zone known for these coordinates (searched place, saved location).
     ///   - resolveName: replace `name` with the reverse-geocoded place name when it arrives.
     func setLocation(lat: Double, lon: Double, name: String? = nil, timeZoneIdentifier: String? = nil, resolveName: Bool = false) {
+        selectionRevision += 1
         let newKey = LocationKey.make(latitude: lat, longitude: lon)
         let coordinatesChanged = newKey != coordinateKey
         let previousName = realName
@@ -270,6 +277,7 @@ final class LocationStore {
     }
 
     func setGpsEnabled(_ enabled: Bool) {
+        selectionRevision += 1
         gpsEnabled = enabled
         saveToStorage()
         if enabled {
@@ -354,6 +362,7 @@ final class LocationStore {
     // MARK: - GPS
 
     func requestLocation() {
+        selectionRevision += 1
         guard gpsEnabled, usesGPS else { return }
         gpsStatus = .requesting
 

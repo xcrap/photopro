@@ -29,7 +29,7 @@ struct MoonFullMoonsTab: View {
                        let score = weather.getScoreForTime(evening, profile: .clearSky) {
                         Text("Weather at \(Formatting.formatTime(evening, format: settings.timeFormat, timeZone: zone))")
                             .font(.subheadline)
-                        WeatherBadge(conditions: score, showRating: true)
+                        EventWeatherBadge(conditions: score)
                     }
                     NavigationLink(value: ShotMap(time: moon.date, body: .moon)) {
                         Label("Plan on map", systemImage: "map").frame(minHeight: 44)

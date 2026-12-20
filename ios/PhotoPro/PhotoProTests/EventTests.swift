@@ -104,7 +104,7 @@ struct EventTests {
         // Berlin: greatest eclipse at 17:52 CET; the eclipse lasts 5h 36m.
         let lunar = try eclipse("2028-12-31T16:52:00Z", .lunar)
         func listed(at now: Date) -> Bool {
-            EclipseCalculator.getUpcomingEclipses(lunarData: [lunar], solarData: [], yearsRange: 1, now: now).isEmpty == false
+            !EclipseCalculator.upcoming([lunar], yearsRange: 1, now: now, lat: 52.52, lon: 13.405, visibleOnly: false).isEmpty
         }
         #expect(listed(at: lunar.date.addingTimeInterval(60)))
         #expect(listed(at: lunar.date.addingTimeInterval(2 * 3600 + 47 * 60)))
@@ -115,7 +115,7 @@ struct EventTests {
         // Totality lasts 6m 23s on the centre line, but local maxima are hours apart.
         let solar = try eclipse("2027-08-02T10:07:00Z", .solar)
         func listed(at now: Date) -> Bool {
-            EclipseCalculator.getUpcomingEclipses(lunarData: [], solarData: [solar], yearsRange: 1, now: now).isEmpty == false
+            !EclipseCalculator.upcoming([solar], yearsRange: 1, now: now, lat: 52.52, lon: 13.405, visibleOnly: false).isEmpty
         }
         #expect(listed(at: solar.date.addingTimeInterval(2 * 3600)))
         #expect(!listed(at: solar.date.addingTimeInterval(3 * 3600 + 60)))
@@ -123,17 +123,76 @@ struct EventTests {
 
     @Test func centralSolarEclipsesArePartialOutsideTheirPath() throws {
         let annular = try eclipse("2028-01-26T15:08:00Z", .solar)
-        // Seville is in the "Annular at sunset" region, Madrid is not.
-        #expect(EclipseCalculator.localType(annular, lat: 37.389, lon: -5.984) == .annular)
-        #expect(EclipseCalculator.localType(annular, lat: 40.417, lon: -3.704) == .partial)
-        // A path region is a box around the path, so only the match inside one is marked as rough.
-        #expect(EclipseCalculator.isRoughPathMatch(annular, lat: 37.389, lon: -5.984))
-        #expect(!EclipseCalculator.isRoughPathMatch(annular, lat: 40.417, lon: -3.704))
+        let elements = try #require(annular.elements)
+        #expect(elements.circumstances(on: annular.date, latitude: 37.389, longitude: -5.984)?.type == .annular)
+        #expect(elements.circumstances(on: annular.date, latitude: 40.417, longitude: -3.704)?.type == .partial)
 
         let total = try eclipse("2027-08-02T10:07:00Z", .solar)
-        #expect(EclipseCalculator.localType(total, lat: 36.14, lon: -5.35) == .total) // Gibraltar
-        #expect(EclipseCalculator.localType(total, lat: 52.52, lon: 13.405) == .partial) // Berlin
-        #expect(EclipseCalculator.getVisibilityForLocation(total, lat: 52.52, lon: 13.405) == 42)
+        let august = try #require(total.elements)
+        #expect(august.circumstances(on: total.date, latitude: 36.14, longitude: -5.35)?.type == .total)
+        let berlin = try #require(august.circumstances(on: total.date, latitude: 52.52, longitude: 13.405))
+        #expect(berlin.type == .partial)
+        #expect(abs(berlin.coverage - 34) < 1)
+        #expect(august.circumstances(on: total.date, latitude: newYorkLatitude, longitude: newYorkLongitude) == nil)
+    }
+
+    // Local reference times from timeanddate.com/eclipse/in/portugal for each city.
+    @Test func lisbonAndFunchalStraddleTheAnnularPath() throws {
+        let event = try eclipse("2028-01-26T15:08:00Z", .solar)
+        let elements = try #require(event.elements)
+        let lisbon = try #require(elements.circumstances(on: event.date, latitude: 38.722, longitude: -9.139))
+        let funchal = try #require(elements.circumstances(on: event.date, latitude: 32.65, longitude: -16.91))
+        #expect(lisbon.type == .partial)
+        #expect(funchal.type == .annular)
+        #expect(abs(lisbon.peak.timeIntervalSince(try date("2028-01-26T16:54:00Z"))) < 60)
+        #expect(abs(lisbon.end.timeIntervalSince(try date("2028-01-26T17:50:00Z"))) < 90)
+        #expect(abs(funchal.peak.timeIntervalSince(try date("2028-01-26T16:50:00Z"))) < 60)
+        #expect(abs(funchal.end.timeIntervalSince(try date("2028-01-26T18:08:00Z"))) < 90)
+    }
+
+    @Test func localListUsesVisiblePeakAndKeepsTheLastSecondsInMadeira() throws {
+        let event = try eclipse("2028-01-26T15:08:00Z", .solar)
+        func listed(_ now: Date) -> [EclipseCalculator.Observation] {
+            EclipseCalculator.upcoming([event], yearsRange: 1, now: now, lat: 32.65, lon: -16.91, visibleOnly: true)
+        }
+        let card = try #require(listed(event.date.addingTimeInterval(3 * 3600 + 1)).first)
+        let local = try #require(card.local)
+        #expect(card.instant == local.peak)
+        #expect(card.instant != event.date)
+        #expect(listed(local.end.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test func pontaDelgadaHasFinishedBeforeGlobalMaximum() throws {
+        let event = try eclipse("2027-08-02T10:07:00Z", .solar)
+        let local = try #require(event.elements?.circumstances(on: event.date, latitude: 37.741, longitude: -25.675))
+        #expect(local.type == .partial)
+        #expect(abs(local.start.timeIntervalSince(try date("2027-08-02T07:36:00Z"))) < 60)
+        #expect(abs(local.peak.timeIntervalSince(try date("2027-08-02T08:33:00Z"))) < 60)
+        #expect(abs(local.end.timeIntervalSince(try date("2027-08-02T09:35:00Z"))) < 60)
+        #expect(local.end < event.date)
+        #expect(abs(local.coverage - 87) < 1)
+        let prior = try eclipse("2026-08-12T17:46:00Z", .solar)
+        let previous = try #require(prior.elements?.circumstances(on: prior.date, latitude: 37.741, longitude: -25.675))
+        #expect(previous.coverage.rounded() == 77)
+    }
+
+    @Test func solarCatalogueContainsCompletePolynomialsAndValidLocalIntervals() throws {
+        for event in EclipseCalculator.loadSolarEclipses() {
+            let e = try #require(event.elements)
+            let sizes = [e.x, e.y, e.d, e.l1, e.l2, e.mu].map(\.count)
+            #expect(sizes == [4, 4, 3, 3, 3, 2])
+            var seen = false
+            for lat in stride(from: -80.0, through: 80.0, by: 20) {
+                for lon in stride(from: -180.0, to: 180.0, by: 30) {
+                    guard let local = e.circumstances(on: event.date, latitude: lat, longitude: lon) else { continue }
+                    seen = true
+                    #expect(local.start <= local.peak && local.peak <= local.end)
+                    #expect(local.coverage > 0 && local.coverage <= 100)
+                    #expect(local.type == .partial || local.type == event.type)
+                }
+            }
+            #expect(seen)
+        }
     }
 
     @Test func shallowPenumbralEclipsesAreFlaggedAsInvisible() throws {
@@ -148,7 +207,19 @@ struct EventTests {
         let now = try date("2026-12-20T12:00:00Z")
         #expect(EclipseCalculator.dataEnd(for: .solar, yearsRange: 5, now: now) == lastSolar)
         #expect(EclipseCalculator.dataEnd(for: .solar, yearsRange: 2, now: now) == nil)
-        #expect(CometCalculator.lastCoveredDate == (try date("2027-02-01T00:00:00Z")))
+        #expect(CometCalculator.lastCoveredDate == (try date("2029-01-01T00:00:00Z")))
+    }
+
+    @Test func cometCalendarExtendsBeyondEnckeAndExpiresAtWindowEnd() throws {
+        let start = try date("2027-02-02T00:00:00Z")
+        let remaining = CometCalculator.getComets(userLatitude: 37.74, now: start)
+        #expect(remaining.map(\.designation) == ["45P", "104P", "22P", "19P"])
+        for event in remaining {
+            let atPeak = CometCalculator.getComets(userLatitude: 37.74, now: event.peakDate)
+            #expect(atPeak.contains { $0.id == event.id && $0.isActive })
+        }
+        let end = try #require(CometCalculator.lastCoveredDate)
+        #expect(CometCalculator.getComets(userLatitude: 37.74, now: end.addingTimeInterval(1)).isEmpty)
     }
 
     // MARK: - Bundled data
@@ -167,7 +238,7 @@ struct EventTests {
         #expect(EclipseCalculator.loadSolarEclipses().count == 16)
         #expect(EclipseCalculator.loadLunarEclipses().count == 16)
         #expect(MeteorCalculator.bundledShowerCount == 9)
-        #expect(CometCalculator.bundledCometCount == 1)
+        #expect(CometCalculator.bundledCometCount == 5)
     }
 
     // MARK: - Weather
