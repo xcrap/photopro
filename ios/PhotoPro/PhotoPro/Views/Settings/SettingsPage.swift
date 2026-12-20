@@ -105,7 +105,7 @@ struct SettingsPage: View {
                         }
                         .font(.caption.weight(.medium))
                     }
-                    .swipeActions(edge: .trailing) {
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             locationStore.removeSavedLocation(id: saved.id)
                         } label: {
@@ -117,7 +117,7 @@ struct SettingsPage: View {
                         } label: {
                             Label("Edit", systemImage: "pencil")
                         }
-                        .tint(.orange)
+                        .tint(Theme.secondary)
                     }
                 }
 
@@ -166,6 +166,38 @@ struct SettingsPage: View {
                     )
                     .accessibilityLabel("Eclipse range in years")
                     .accessibilityValue("\(settingsStore.eclipseYearsRange)")
+                }
+            }
+
+            // MARK: - About
+            Section("About") {
+                LabeledContent("Version", value: Credits.appVersion)
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    Link("Weather data by Open-Meteo.com", destination: Credits.openMeteo)
+                    Link("Licensed under CC BY 4.0", destination: Credits.ccBy4)
+                        .font(.caption)
+                }
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    Text("Terrain data from Terrain Tiles on AWS")
+                    ForEach(Credits.terrain, id: \.self) { credit in
+                        Text(credit)
+                            .font(.caption)
+                            .foregroundStyle(Theme.mutedForeground)
+                    }
+                    Link("Terrain data sources", destination: Credits.terrainSources)
+                        .font(.caption)
+                }
+                VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                    Text("Sun and Moon calculations use SunCalc")
+                    Text(Credits.sunCalcCopyright)
+                        .font(.caption)
+                        .foregroundStyle(Theme.mutedForeground)
+                    DisclosureGroup("MIT License") {
+                        Text(Credits.mitPermission)
+                            .font(.caption)
+                            .foregroundStyle(Theme.mutedForeground)
+                    }
+                    .font(.caption)
                 }
             }
         }
@@ -223,6 +255,52 @@ extension SettingsPage {
         }
         if !alreadySaved { placeToSave = place }
     }
+}
+
+// MARK: - About
+
+/// Version and data credits. The terrain lines are the attribution the Terrain Tiles dataset
+/// requires, word for word (tilezen/joerd docs/attribution.md, Mapzen's hosted tiles).
+private enum Credits {
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "–"
+        let build = info?["CFBundleVersion"] as? String ?? "–"
+        return "\(version) (\(build))"
+    }
+
+    static let openMeteo = URL(string: "https://open-meteo.com/")!
+    static let ccBy4 = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+    static let terrainSources = URL(string: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md")!
+
+    static let terrain = [
+        "Mapzen",
+        "ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736;",
+        "Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017;",
+        "Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich;",
+        "Canada terrain data contains information licensed under the Open Government Licence – Canada;",
+        "Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers;",
+        "Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration",
+        "Mexico terrain data source: INEGI, Continental relief, 2016;",
+        "New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved);",
+        "Norway terrain data © Kartverket;",
+        "United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;",
+        "United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey."
+    ]
+
+    /// From ios/SunCalc/LICENSE.
+    static let sunCalcCopyright = """
+        Copyright (c) 2014 Chimani, LLC.
+        Copyright (c) 2023 Alexandre Colucci
+        """
+
+    static let mitPermission = """
+        Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+        """
 }
 
 // MARK: - Location Dialog
