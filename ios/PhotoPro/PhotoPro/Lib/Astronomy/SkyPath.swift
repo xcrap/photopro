@@ -73,4 +73,12 @@ enum SkyPath {
         // Keep its marker at the pin rather than reflecting it onto the opposite bearing.
         radius * cos(min(90, max(0, altitude)) * .pi / 180)
     }
+
+    /// Ground radius of the horizon circle: 0.42 × the map's shorter side, rounded to a quarter
+    /// octave so that pans and small zooms keep the same geometry.
+    static func radius(metersPerPoint: Double, shortSide: Double) -> Double {
+        let meters = 0.42 * shortSide * metersPerPoint
+        guard meters.isFinite, meters > 0 else { return 5_000 }
+        return pow(2, (log2(meters) * 4).rounded() / 4)
+    }
 }

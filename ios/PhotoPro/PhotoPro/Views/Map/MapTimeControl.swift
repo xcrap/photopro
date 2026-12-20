@@ -27,6 +27,8 @@ struct MapTimeControl: View {
 
     private var accent: Color { bodyType == .sun ? Theme.sunAccent : Theme.moonAccent }
 
+    private static let voiceOverStep = 10.0
+
     var body: some View {
         let clockLayout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
@@ -60,6 +62,15 @@ struct MapTimeControl: View {
                 .accessibilityIdentifier("mapTimeSlider")
                 .accessibilityLabel("Preview time")
                 .accessibilityValue("\(clock) \(zoneLabel)")
+                .accessibilityAdjustableAction { direction in
+                    // A swipe moves to the next whole 10 minutes; the step buttons keep single minutes.
+                    let step = Self.voiceOverStep
+                    switch direction {
+                    case .increment: preview(day.time(at: (floor(minute / step) + 1) * step))
+                    case .decrement: preview(day.time(at: (ceil(minute / step) - 1) * step))
+                    @unknown default: break
+                    }
+                }
                 stepButton(1)
             }
 
@@ -100,8 +111,9 @@ struct MapTimeControl: View {
             LegendSwatch(color: PlannerColors.color(for: ray.kind), dashed: ray.isDashed)
             Text("Azimuth \(Int(ray.azimuth.rounded()) % 360)° \(Formatting.compassDirection(ray.azimuth))")
         }
-        if let altitude = ray.altitude {
-            Text("Altitude \(Formatting.formatDegrees(altitude))")
+        // Apparent, like the clearance below; SunCalc's altitude only places the ray on the path.
+        if let altitude = ray.apparentAltitude {
+            Text("Apparent altitude \(Formatting.formatDegrees(altitude))")
         }
     }
 

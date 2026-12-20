@@ -38,11 +38,10 @@ private struct ObservatoryPage: ViewModifier {
                     .accessibilityIdentifier("locationSettings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        MapPlannerPage(initialBody: mapBody)
-                    } label: {
+                    NavigationLink(value: PlannerMap(body: mapBody)) {
                         Label("Plan on map", systemImage: "map")
                     }
+                    .accessibilityIdentifier("planOnMap")
                 }
             }
             .mapDestinations()

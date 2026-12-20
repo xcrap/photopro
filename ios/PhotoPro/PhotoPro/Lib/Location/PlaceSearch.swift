@@ -28,34 +28,68 @@ final class PlaceSearchModel: NSObject {
     private(set) var suggestions: [Suggestion] = []
     private(set) var isSearching = false
     private(set) var errorMessage: String?
+    /// MapKit answered the current text with no places.
+    private(set) var foundNothing = false
 
-    @ObservationIgnored private let completer = MKLocalSearchCompleter()
-
-    override init() {
-        super.init()
-        completer.resultTypes = [.address, .pointOfInterest]
-        completer.delegate = self
+    /// Prefer places in this region, such as the visible map.
+    @ObservationIgnored var region: MKCoordinateRegion? {
+        didSet {
+            if let region { completer?.region = region }
+        }
     }
+
+    /// Created by the first query, so a screen that never searches allocates no completer.
+    @ObservationIgnored private var completer: MKLocalSearchCompleter?
 
     private func updateQuery() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         errorMessage = nil
+        foundNothing = false
         if trimmed.isEmpty {
-            completer.cancel()
+            completer?.cancel()
             suggestions = []
         } else {
-            completer.queryFragment = trimmed
+            activeCompleter().queryFragment = trimmed
         }
+    }
+
+    private func activeCompleter() -> MKLocalSearchCompleter {
+        if let completer { return completer }
+        let completer = MKLocalSearchCompleter()
+        completer.resultTypes = [.address, .pointOfInterest]
+        if let region { completer.region = region }
+        completer.delegate = self
+        self.completer = completer
+        return completer
     }
 
     fileprivate func receive(_ results: [MKLocalSearchCompletion]) {
         suggestions = results.prefix(8).enumerated().map { index, completion in
             Suggestion(id: index, title: completion.title, subtitle: completion.subtitle, completion: completion)
         }
+        foundNothing = results.isEmpty
     }
 
-    fileprivate func fail(_ message: String) {
-        errorMessage = message
+    /// Drop the previous text's suggestions, so they never sit beside an error.
+    fileprivate func fail(_ error: Error) {
+        suggestions = []
+        if (error as? MKError)?.code == .placemarkNotFound {
+            foundNothing = true
+        } else {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    /// Plain text instead of MapKit's "MKErrorDomain error 3".
+    static func message(for error: Error) -> String {
+        switch (error as? MKError)?.code {
+        case .loadingThrottled:
+            "Too many searches. Wait a moment and try again."
+        case .placemarkNotFound:
+            "Couldn't find that place."
+        default:
+            "Search isn't available. Check your connection and try again."
+        }
     }
 
     /// Resolve a suggestion to a coordinate and time zone.
@@ -63,8 +97,15 @@ final class PlaceSearchModel: NSObject {
         isSearching = true
         defer { isSearching = false }
         let search = MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion.completion))
-        guard let item = try? await search.start().mapItems.first else {
-            errorMessage = "Couldn't find that place"
+        let item: MKMapItem
+        do {
+            guard let first = try await search.start().mapItems.first else {
+                errorMessage = "Couldn't find that place."
+                return nil
+            }
+            item = first
+        } catch {
+            errorMessage = Self.message(for: error)
             return nil
         }
         let coordinate = item.location.coordinate
@@ -90,6 +131,6 @@ extension PlaceSearchModel: @MainActor MKLocalSearchCompleterDelegate {
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        fail(error.localizedDescription)
+        fail(error)
     }
 }

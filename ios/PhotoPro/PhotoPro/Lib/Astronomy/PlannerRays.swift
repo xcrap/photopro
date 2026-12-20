@@ -56,7 +56,10 @@ struct PlannerEvent: Identifiable, Sendable {
     let time: Date
     /// Degrees from north, clockwise.
     let azimuth: Double
+    /// SunCalc's altitude, which places the ray on the sky path.
     var altitude: Double?
+    /// Refracted altitude for the readout, the same as first and last light use.
+    var apparentAltitude: Double?
 
     var id: String { kind.rawValue }
     var isDashed: Bool { kind == .sunBelow || kind == .moonBelow }
@@ -73,15 +76,16 @@ enum PlannerRays {
         return (azimuth, pos.altitude * 180 / .pi)
     }
 
+    /// Rise and set inside the local day [start, end), like the sky path and the slider.
     static func events(_ body: SkyPath.Body, day: PlannerDay, lat: Double, lon: Double) -> [PlannerEvent] {
         var events: [PlannerEvent] = []
         switch body {
         case .sun:
-            let sun = SunCalculator.getSunTimes(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
-            if let rise = sun.sunrise {
+            let sun = sunRiseSet(day: day, lat: lat, lon: lon)
+            if let rise = sun.rise {
                 events.append(PlannerEvent(kind: .sunrise, label: "Sunrise", time: rise, azimuth: sunAzimuth(at: rise, lat: lat, lon: lon)))
             }
-            if let set = sun.sunset {
+            if let set = sun.set {
                 events.append(PlannerEvent(kind: .sunset, label: "Sunset", time: set, azimuth: sunAzimuth(at: set, lat: lat, lon: lon)))
             }
         case .moon:
@@ -96,14 +100,32 @@ enum PlannerRays {
         return events
     }
 
+    /// `getTimes` returns a solar day, whose sunset can fall after local midnight. Take the
+    /// solar days at noon before, on and after the local day, and keep the first sunrise and the
+    /// first sunset inside it, as `getMoonTimes` does for the Moon.
+    static func sunRiseSet(day: PlannerDay, lat: Double, lon: Double) -> (rise: Date?, set: Date?) {
+        let noon = AstroDateHelper.localNoon(for: day.start, in: day.timeZone)
+        let solarDays = (-1...1).map { offset in
+            SunCalculator.getSunTimes(date: AstroDateHelper.addDays(offset, to: noon, in: day.timeZone),
+                                      lat: lat, lon: lon, timeZone: day.timeZone)
+        }
+        func first(_ times: [Date?]) -> Date? {
+            times.compactMap { $0 }.filter { $0 >= day.start && $0 < day.end }.min()
+        }
+        return (first(solarDays.map(\.sunrise)), first(solarDays.map(\.sunset)))
+    }
+
     static func position(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double) -> PlannerEvent {
         let sky = SkyPath.position(body, at: time, lat: lat, lon: lon)
         let kind: PlannerEvent.Kind = switch body {
         case .sun: sky.up ? .sunNow : .sunBelow
         case .moon: sky.up ? .moonNow : .moonBelow
         }
+        let target: TerrainHorizon.Body = body == .sun ? .sun : .moon
+        let apparent = TerrainHorizon.apparentPosition(target, at: time, latitude: lat, longitude: lon)
         return PlannerEvent(kind: kind, label: body == .sun ? "Sun" : "Moon", time: time,
-                            azimuth: sky.point.azimuth, altitude: sky.point.altitude + SkyPath.horizon(body))
+                            azimuth: sky.point.azimuth, altitude: sky.point.altitude + SkyPath.horizon(body),
+                            apparentAltitude: apparent.altitude)
     }
 
     /// Signed clearance of the upper limb, using the same apparent altitude as first and last light.

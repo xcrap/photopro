@@ -17,12 +17,13 @@ struct MapPlannerPage: View {
 
     private let eventTime: Date?
     @State private var bodies: Bodies
-    @State private var previewDay: MapPreviewDay?
-    @State private var preview: (time: Date, zone: TimeZone)?
-    @State private var track: MapTrack?
+    @State private var preview = MapPreview()
+    @State private var tracks = MapTrackMemo()
     @State private var position: MapCameraPosition = .automatic
     @State private var visibleRegion: MKCoordinateRegion?
-    @State private var dragCoordinate: CLLocationCoordinate2D?
+    @State private var metersPerPoint: Double?
+    /// Resets when the drag ends or the system cancels it.
+    @GestureState private var dragCoordinate: CLLocationCoordinate2D?
     @State private var showImagery = false
     @State private var didCenter = false
     @State private var search = PlaceSearchModel()
@@ -33,7 +34,7 @@ struct MapPlannerPage: View {
         self.eventTime = eventTime
     }
 
-    private var plan: PlanningStore { previewDay?.store ?? sharedPlan }
+    private var plan: PlanningStore { preview.plan(shared: sharedPlan) }
 
     private var pin: CLLocationCoordinate2D {
         dragCoordinate ?? CLLocationCoordinate2D(latitude: locationStore.latitude, longitude: locationStore.longitude)
@@ -41,17 +42,31 @@ struct MapPlannerPage: View {
 
     private static let defaultSpan = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
 
+    /// Until MapKit reports the camera, estimate the scale from the region set on appear.
     private func skyRadius(mapSize: CGSize) -> Double {
-        guard let region = visibleRegion, mapSize.height > 0 else { return 5_000 }
-        let metersPerPoint = region.span.latitudeDelta * Geodesy.earthRadius * .pi / 180 / mapSize.height
-        return 0.42 * min(mapSize.width, mapSize.height) * metersPerPoint
+        let estimate = visibleRegion.map {
+            $0.span.latitudeDelta * Geodesy.earthRadius * .pi / 180 / max(1, mapSize.height)
+        }
+        guard let scale = metersPerPoint ?? estimate else { return 5_000 }
+        return SkyPath.radius(metersPerPoint: scale, shortSide: min(mapSize.width, mapSize.height))
+    }
+
+    /// Ground scale along the screen line through the camera's centre. Unlike the visible region,
+    /// it does not change with pitch, which can stretch the region out to the horizon.
+    private static func metersPerPoint(_ proxy: MapProxy, around center: CLLocationCoordinate2D) -> Double? {
+        guard let point = proxy.convert(center, to: .local),
+              let west = proxy.convert(CGPoint(x: point.x - 50, y: point.y), from: .local),
+              let east = proxy.convert(CGPoint(x: point.x + 50, y: point.y), from: .local) else { return nil }
+        let meters = CLLocation(latitude: west.latitude, longitude: west.longitude)
+            .distance(from: CLLocation(latitude: east.latitude, longitude: east.longitude))
+        return meters > 0 ? meters / 100 : nil
     }
 
     var body: some View {
         let zone = locationStore.timeZone
-        let date = plan.date(in: zone)
-        let day = PlannerDay(containing: date, in: zone)
-        let time = plan.isLive ? plan.now : preview.map { day.matching($0.time, from: $0.zone) } ?? date
+        let plan = self.plan
+        let day = PlannerDay(containing: plan.date(in: zone), in: zone)
+        let time = preview.time(on: day, plan: plan)
         let ray = PlannerRays.position(bodies.sky, at: time, lat: pin.latitude, lon: pin.longitude)
 
         GeometryReader { geo in
@@ -60,10 +75,12 @@ struct MapPlannerPage: View {
                               height: sideBySide ? geo.size.height : geo.size.height * 0.46)
             let key = MapTrack.Key(day: day, body: bodies.sky, latitude: locationStore.latitude,
                                    longitude: locationStore.longitude, radius: skyRadius(mapSize: size))
-            let current = track?.key.sameDayAndSpot(as: key) == true && dragCoordinate == nil ? track : nil
+            // Built in this pass, so a Sun/Moon switch or a zoom never renders without a track.
+            // While the pin moves, the day's geometry still belongs to the old spot.
+            let current = dragCoordinate == nil ? tracks.track(for: key) : nil
             let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                map(track: current?.key.radius == key.radius ? current : nil, ray: ray, radius: key.radius)
+                map(track: current, ray: ray, radius: key.radius)
                     .frame(width: size.width, height: size.height)
                     .overlay(alignment: .bottomTrailing) {
                         Button {
@@ -78,9 +95,6 @@ struct MapPlannerPage: View {
                         .accessibilityLabel("Center on the pin")
                     }
                 panel(day: day, ray: ray, events: current?.events)
-            }
-            .onChange(of: key, initial: true) {
-                track = MapTrack(key: key)
             }
         }
         .background(Theme.background)
@@ -112,6 +126,10 @@ struct MapPlannerPage: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(Theme.mutedForeground)
+            } else if search.foundNothing {
+                Text("No places found. Check the spelling or try a nearby town.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.mutedForeground)
             }
         }
         .toolbar {
@@ -128,24 +146,23 @@ struct MapPlannerPage: View {
             guard !didCenter else { return }
             didCenter = true
             if let eventTime {
-                previewDay = MapPreviewDay(time: eventTime, in: zone, now: sharedPlan.now)
-                preview = (eventTime, zone)
+                preview.open(eventTime, in: zone, shared: sharedPlan)
             }
             let region = MKCoordinateRegion(center: pin, span: Self.defaultSpan)
             position = .region(region)
             visibleRegion = region
+            search.region = region
         }
         .onChange(of: sharedPlan.now) {
-            previewDay?.store.refresh(at: sharedPlan.now)
+            preview.day?.store.refresh(at: sharedPlan.now)
         }
-        .onChange(of: previewDay?.dayChanged == true) {
-            if let previewDay, previewDay.dayChanged {
-                previewDay.apply(to: sharedPlan, in: zone)
-                self.previewDay = nil
-            }
+        .onChange(of: preview.day?.dayChanged == true) {
+            preview.applyDayChange(to: sharedPlan, in: zone)
         }
-        .onChange(of: plan.isLive) {
-            if plan.isLive { preview = nil }
+        .onChange(of: LiveState(store: ObjectIdentifier(plan), isLive: plan.isLive)) { old, new in
+            // Today in the date navigator follows the clock again. Leaving the private day for
+            // the shared one is not a tap on Today.
+            if new.isLive, !old.isLive, new.store == old.store { preview.followClock() }
         }
         .onChange(of: locationStore.gpsStatus) {
             if locationStore.gpsStatus == .granted { recenter() }
@@ -155,14 +172,14 @@ struct MapPlannerPage: View {
         }
     }
 
+    private struct LiveState: Equatable {
+        let store: ObjectIdentifier
+        let isLive: Bool
+    }
+
+    /// Rows, the slider and the step buttons only move the time; they never change a day.
     private func show(_ time: Date) {
-        let zone = locationStore.timeZone
-        if plan.isLive {
-            previewDay = MapPreviewDay(time: time, in: zone, now: sharedPlan.now)
-        } else if !AstroDateHelper.isSameDay(time, plan.date(in: zone), in: zone) {
-            plan.select(time, in: zone)
-        }
-        preview = (time, zone)
+        preview.show(time, in: locationStore.timeZone)
     }
 
     // MARK: - Map
@@ -179,6 +196,8 @@ struct MapPlannerPage: View {
                 if let track {
                     ForEach(Array(track.paths.enumerated()), id: \.offset) { _, path in
                         MapPolyline(path)
+                            .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                        MapPolyline(path)
                             .stroke((body == .sun ? PlannerColors.sunPath : PlannerColors.moonPath).opacity(0.9),
                                     style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                     }
@@ -191,6 +210,9 @@ struct MapPlannerPage: View {
                 }
 
                 if ray.isDashed {
+                    // A continuous dark casing keeps the dashes readable on satellite imagery.
+                    MapPolyline(coordinates: line)
+                        .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     MapPolyline(coordinates: line)
                         .stroke(color.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [7, 6]))
                 } else {
@@ -215,14 +237,13 @@ struct MapPlannerPage: View {
                     pinView
                         .gesture(
                             DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                                .onChanged { value in
-                                    dragCoordinate = proxy.convert(value.location, from: .global)
+                                .updating($dragCoordinate) { value, state, _ in
+                                    state = proxy.convert(value.location, from: .global)
                                 }
                                 .onEnded { value in
                                     if let coordinate = proxy.convert(value.location, from: .global) {
                                         commit(coordinate)
                                     }
-                                    dragCoordinate = nil
                                 }
                         )
                 }
@@ -238,6 +259,10 @@ struct MapPlannerPage: View {
             .environment(\.colorScheme, .dark)
             .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region
+                search.region = context.region
+                if let scale = Self.metersPerPoint(proxy, around: context.camera.centerCoordinate) {
+                    metersPerPoint = scale
+                }
             }
             // Simultaneous, like the long-press: a plain onTapGesture loses to MapKit's own gestures.
             .simultaneousGesture(
@@ -313,14 +338,12 @@ struct MapPlannerPage: View {
                 DateNavigator()
                     .environment(plan)
                 MapTimeControl(
-                    day: day, ray: ray, isLive: plan.isLive, isDraggingPin: dragCoordinate != nil,
-                    bodyType: bodies.sky, preview: show, resume: { plan.today() }
+                    day: day, ray: ray, isLive: plan.isLive && preview.instant == nil, isDraggingPin: dragCoordinate != nil,
+                    bodyType: bodies.sky, preview: show, resume: { preview.resume(sharedPlan) }
                 )
                 MapSpotControls { recenter(span: Self.defaultSpan) }
                     .padding(.vertical, Theme.spacingMD)
-                if let events {
-                    directions(events, day: day)
-                }
+                directions(events, day: day)
                 Text("Elevation data excludes trees and buildings. Clearance uses the upper edge of the disc.")
                     .font(Theme.captionFont)
                     .foregroundStyle(Theme.mutedForeground)
@@ -333,47 +356,50 @@ struct MapPlannerPage: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func directions(_ events: [PlannerEvent], day: PlannerDay) -> some View {
+    private func directions(_ events: [PlannerEvent]?, day: PlannerDay) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Label(bodies.rawValue, systemImage: bodies == .sun ? "sun.max.fill" : "moon.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(bodies == .sun ? Theme.sunAccent : Theme.moonAccent)
 
-            ForEach(events) { event in
-                Button {
-                    show(event.time)
-                } label: {
-                    HStack(spacing: Theme.spacingMD) {
-                        LegendSwatch(color: PlannerColors.color(for: event.kind), dashed: false)
-                        VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                            Text(event.label)
-                                .font(.subheadline)
-                            Text(Formatting.formatTime(event.time, format: settingsStore.timeFormat, timeZone: day.timeZone))
-                                .font(Theme.captionFont.monospacedDigit())
-                                .foregroundStyle(Theme.mutedForeground)
+            if let events {
+                ForEach(events) { event in
+                    Button {
+                        show(event.time)
+                    } label: {
+                        HStack(spacing: Theme.spacingMD) {
+                            LegendSwatch(color: PlannerColors.color(for: event.kind), dashed: false)
+                            VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                                Text(event.label)
+                                    .font(.subheadline)
+                                Text(Formatting.formatTime(event.time, format: settingsStore.timeFormat, timeZone: day.timeZone))
+                                    .font(Theme.captionFont.monospacedDigit())
+                                    .foregroundStyle(Theme.mutedForeground)
+                            }
+                            Spacer(minLength: 0)
+                            Text("\(Int(event.azimuth.rounded()) % 360)° \(Formatting.compassDirection(event.azimuth))")
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                            Image(systemName: "scope")
+                                .foregroundStyle(Theme.primary)
+                                .accessibilityHidden(true)
                         }
-                        Spacer(minLength: 0)
-                        Text("\(Int(event.azimuth.rounded()) % 360)° \(Formatting.compassDirection(event.azimuth))")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
-                        Image(systemName: "scope")
-                            .foregroundStyle(Theme.primary)
-                            .accessibilityHidden(true)
+                        .foregroundStyle(Theme.foreground)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(Theme.foreground)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Preview this event on the map")
+                    .accessibilityIdentifier("mapEvent.\(event.kind.rawValue)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Preview this event on the map")
-            }
-            if events.isEmpty {
-                if bodies == .sun,
-                   let message = SunCalculator.getSunTimes(date: day.start, lat: pin.latitude, lon: pin.longitude, timeZone: day.timeZone).polarState.message {
-                    PolarNotice(message: message)
-                } else if bodies == .moon {
-                    Text("No moonrise or moonset this day.")
-                        .font(Theme.captionFont)
-                        .foregroundStyle(Theme.mutedForeground)
+                if events.isEmpty {
+                    if bodies == .sun,
+                       let message = SunCalculator.getSunTimes(date: day.start, lat: pin.latitude, lon: pin.longitude, timeZone: day.timeZone).polarState.message {
+                        PolarNotice(message: message)
+                    } else if bodies == .moon {
+                        Text("No moonrise or moonset this day.")
+                            .font(Theme.captionFont)
+                            .foregroundStyle(Theme.mutedForeground)
+                    }
                 }
             }
 
@@ -398,7 +424,7 @@ struct MapPlannerPage: View {
     }
 }
 
-/// Opening an event or scrubbing today must not replace the day under the Back
+/// Opening an event on another day must not replace the day under the Back
 /// button. Only an explicit day change, including Today, updates the shared plan.
 @MainActor
 struct MapPreviewDay {
@@ -425,6 +451,67 @@ struct MapPreviewDay {
     }
 }
 
+/// The map's own time. The day comes from the shared plan, or from a private day when an event
+/// opens on another date. Showing a time (an event row, the slider, the step buttons) never
+/// re-pins either day: only the date navigator, Today and Now change it.
+@MainActor
+struct MapPreview {
+    private(set) var day: MapPreviewDay?
+    private(set) var instant: (time: Date, zone: TimeZone)?
+
+    func plan(shared: PlanningStore) -> PlanningStore { day?.store ?? shared }
+
+    /// An event from another screen. On the shared day it needs no private day.
+    mutating func open(_ time: Date, in zone: TimeZone, shared: PlanningStore) {
+        if !AstroDateHelper.isSameDay(time, shared.date(in: zone), in: zone) {
+            day = MapPreviewDay(time: time, in: zone, now: shared.now)
+        }
+        instant = (time, zone)
+    }
+
+    mutating func show(_ time: Date, in zone: TimeZone) {
+        instant = (time, zone)
+    }
+
+    /// The shown instant, kept by clock time on another day; otherwise the plan's own time.
+    func time(on day: PlannerDay, plan: PlanningStore) -> Date {
+        instant.map { day.matching($0.time, from: $0.zone) } ?? plan.date(in: day.timeZone)
+    }
+
+    /// Today: follow the clock again.
+    mutating func followClock() {
+        instant = nil
+    }
+
+    /// Now: follow the clock on the current day, on every tab.
+    mutating func resume(_ shared: PlanningStore) {
+        day = nil
+        instant = nil
+        shared.today()
+    }
+
+    /// A day picked in the private date navigator replaces the shared day.
+    mutating func applyDayChange(to shared: PlanningStore, in zone: TimeZone) {
+        guard let day, day.dayChanged else { return }
+        day.apply(to: shared, in: zone)
+        self.day = nil
+    }
+}
+
+/// Builds the track for a key once, in the pass that first needs it, and keeps it for slider
+/// changes and live clock ticks. A Sun/Moon switch or a zoom then never renders an empty map.
+@MainActor
+private final class MapTrackMemo {
+    private var last: MapTrack?
+
+    func track(for key: MapTrack.Key) -> MapTrack {
+        if let last, last.key == key { return last }
+        let track = MapTrack(key: key)
+        last = track
+        return track
+    }
+}
+
 /// MapKit geometry is reused across slider changes and live clock ticks.
 private struct MapTrack {
     struct Key: Equatable {
@@ -433,11 +520,6 @@ private struct MapTrack {
         let latitude: Double
         let longitude: Double
         let radius: Double
-
-        /// A zoom changes the geometry but should keep the terrain rows mounted.
-        func sameDayAndSpot(as other: Key) -> Bool {
-            day == other.day && body == other.body && latitude == other.latitude && longitude == other.longitude
-        }
     }
 
     struct Ray: Identifiable {

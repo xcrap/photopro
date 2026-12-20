@@ -23,7 +23,7 @@ Day-dependent calculations all use location-local days:
 - Daily weather grouping and candidate hours
 - Calendar month for folk names, blue moons and black moons
 
-A live selection follows the clock and refreshes on foreground. Choosing today's local date, with the arrows or the date picker, returns to the live selection; only a map event preview pins today. A pinned date keeps its year, month and day in the location time zone. Moonrise, moonset, terrain and sky path scans use the interval from the start of the selected local day up to the next start of day. A change to daylight saving can shorten or lengthen that interval.
+A live selection follows the clock and refreshes on foreground. Choosing today's local date, with the arrows or the date picker, returns to the live selection; only a map event preview pins today. A pinned date keeps its year, month and day in the location time zone. Moonrise, moonset, terrain and sky path scans, and the map planner's sunrise and sunset, use the interval from the start of the selected local day up to the next start of day. A change to daylight saving can shorten or lengthen that interval.
 
 Day differences compare local noons to handle days that begin at 01:00. A pinned date uses local noon for positions and the beginning of the day for event searches. The map slider measures elapsed minutes from the first valid instant of the local date. An event preview retains the exact instant until the user moves the slider.
 
@@ -96,6 +96,18 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
   - **Last light** = the last visible → hidden change.
   - The same scan for the Moon gives "Moon clears the terrain" and "Moon drops behind the terrain".
 - If the body is never visible that day, both are absent. If it stays visible all day, both are also absent. Distinguish the two cases using the initial visibility.
+
+## Map planner
+
+The map draws the Sun's or the Moon's path over the selected local day like a sun-path diagram: the sky dome seen from above, centred on the spot.
+
+- **Planner horizon:** altitudes are measured from the altitude at which rise and set happen, so the path meets the horizon exactly at the rise and set rays. For the Sun that is SunCalc's geometric −0.833°; for the Moon it is the same horizon as the Moon's rise/set condition in `getMoonTimes`.
+- **Projection:** the horizon is a circle around the spot. A sky point at azimuth A and altitude h above the planner horizon lies on the great circle from the spot with initial bearing A, at ground distance `radius × cos h`, with h clamped to 0–90° so a point at or just past the zenith stays on the spot.
+- **Path:** sample from the start of the local day to the next start of day every 5 minutes. Keep the runs above the planner horizon and end each run on the circle at the crossing found by linear interpolation between samples, unless a day boundary cuts it.
+- **Radius:** 0.42 × the shorter side of the map, converted to ground metres with the scale along the screen line through the camera's centre, which pitch does not change. Round it to a quarter octave, `2^(round(4·log2 r)/4)`, so that pans and small zooms keep the same geometry. Until the map reports its camera, estimate the scale from the region shown on opening, or use 5 km.
+- **Rise and set:** the first sunrise and the first sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day before, the day and the day after, and keep the earliest of each event inside the interval. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
+- **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude (as in First and last light) and the clearance of the upper limb, `apparentAltitude + semiDiameter − skyline(azimuth)`.
+- **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day.
 
 ## Moon Ephemeris
 

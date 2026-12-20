@@ -1,0 +1,143 @@
+import Foundation
+import MapKit
+import Testing
+@testable import PhotoPro
+
+struct MapPlannerTests {
+    private static let reykjavik = (lat: 64.1466, lon: -21.9426)
+
+    private func reykjavikDay(_ instant: String) throws -> PlannerDay {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        return PlannerDay(containing: try Date(instant, strategy: .iso8601), in: zone)
+    }
+
+    @Test(arguments: ["2027-06-21T12:00:00Z", "2027-06-22T12:00:00Z"])
+    func riseAndSetStayInsideTheLocalDay(instant: String) throws {
+        let day = try reykjavikDay(instant)
+        let (lat, lon) = Self.reykjavik
+        // The solar day from getTimes at local noon ends with a sunset after local midnight.
+        let solar = SunCalculator.getSunTimes(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
+        #expect(try #require(solar.sunset) >= day.end)
+
+        for body in [SkyPath.Body.sun, .moon] {
+            for event in PlannerRays.events(body, day: day, lat: lat, lon: lon) {
+                #expect(event.time >= day.start && event.time < day.end, "\(event.label) \(event.time)")
+                // Each ray meets the sky path on the horizon.
+                #expect(abs(SkyPath.position(body, at: event.time, lat: lat, lon: lon).point.altitude) < 0.05)
+            }
+        }
+        // The sunset shortly after midnight belongs to the previous solar day.
+        let sun = PlannerRays.events(.sun, day: day, lat: lat, lon: lon)
+        #expect(sun.map(\.kind) == [.sunrise, .sunset])
+        let sunset = try #require(sun.last?.time)
+        #expect(sunset.timeIntervalSince(day.start) < 3600)
+        #expect(sunset < solar.sunrise ?? .distantFuture)
+    }
+
+    @Test @MainActor func showingAnEventNeverChangesTheDay() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        let (lat, lon) = Self.reykjavik
+        let june21 = try Date("2027-06-21T12:00:00Z", strategy: .iso8601)
+
+        // Live on June 21, then pinned to June 21 while the clock is weeks earlier.
+        let live = PlanningStore(now: try Date("2027-06-21T10:00:00Z", strategy: .iso8601))
+        let pinned = PlanningStore(now: try Date("2027-06-01T10:00:00Z", strategy: .iso8601))
+        pinned.select(june21, in: zone)
+        for shared in [live, pinned] {
+            let original = shared.pinnedDay
+            var preview = MapPreview()
+            for _ in 0..<3 {
+                let plan = preview.plan(shared: shared)
+                let day = PlannerDay(containing: plan.date(in: zone), in: zone)
+                for event in PlannerRays.events(.sun, day: day, lat: lat, lon: lon) {
+                    preview.show(event.time, in: zone)
+                    let shown = preview.plan(shared: shared)
+                    #expect(preview.time(on: PlannerDay(containing: shown.date(in: zone), in: zone), plan: shown) == event.time)
+                }
+            }
+            #expect(preview.day == nil)
+            #expect(shared.pinnedDay == original)
+            #expect(AstroDateHelper.isSameDay(shared.date(in: zone), june21, in: zone))
+        }
+    }
+
+    @Test @MainActor func eventOnAnotherDayUsesAPrivateDay() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
+        let now = try Date("2027-01-02T18:00:00Z", strategy: .iso8601)
+        let shared = PlanningStore(now: now)
+        let event = try Date("2027-01-22T09:06:13Z", strategy: .iso8601)
+
+        var preview = MapPreview()
+        preview.open(event, in: zone, shared: shared)
+        let plan = preview.plan(shared: shared)
+        let day = PlannerDay(containing: plan.date(in: zone), in: zone)
+        #expect(preview.day != nil)
+        #expect(preview.time(on: day, plan: plan) == event)
+        for shown in PlannerRays.events(.moon, day: day, lat: 37.74, lon: -25.67) {
+            preview.show(shown.time, in: zone)
+        }
+        preview.applyDayChange(to: shared, in: zone)
+        #expect(shared.isLive)
+        #expect(AstroDateHelper.isSameDay(preview.plan(shared: shared).date(in: zone), event, in: zone))
+
+        // Only an explicit day change reaches the shared plan; Now returns it to the clock.
+        preview.day?.store.move(by: 1, in: zone)
+        preview.applyDayChange(to: shared, in: zone)
+        #expect(preview.day == nil)
+        #expect(shared.pinnedDay?.day == 23)
+        preview.resume(shared)
+        #expect(shared.isLive && preview.instant == nil)
+
+        // An event on the shared day needs no private day.
+        var sameDay = MapPreview()
+        sameDay.open(now.addingTimeInterval(3600), in: zone, shared: shared)
+        #expect(sameDay.day == nil)
+        let today = PlannerDay(containing: shared.date(in: zone), in: zone)
+        #expect(sameDay.time(on: today, plan: shared) == now.addingTimeInterval(3600))
+    }
+
+    @Test func altitudeReadoutMatchesTheClearance() throws {
+        let zone = try #require(TimeZone(identifier: "America/New_York"))
+        let day = PlannerDay(containing: try Date("2026-12-20T17:00:00Z", strategy: .iso8601), in: zone)
+        let (lat, lon) = (40.7128, -74.006)
+        let profile = HorizonProfile(latitude: lat, longitude: lon, elevation: 0,
+                                     angles: [0], distances: [1000], sea: [true])
+        let sunrise = try #require(PlannerRays.events(.sun, day: day, lat: lat, lon: lon).first { $0.kind == .sunrise })
+        for minutes in [0.0, 4] {
+            let time = sunrise.time.addingTimeInterval(minutes * 60)
+            for body in [SkyPath.Body.sun, .moon] {
+                let ray = PlannerRays.position(body, at: time, lat: lat, lon: lon)
+                let apparent = try #require(ray.apparentAltitude)
+                let semiDiameter = body == .sun ? 0.27 : 0.26
+                #expect(abs(PlannerRays.clearance(body, at: time, profile: profile) - (apparent + semiDiameter)) < 1e-9)
+            }
+            // At sunrise the readout is refracted, about half a degree above the geometric altitude.
+            let sun = PlannerRays.position(.sun, at: time, lat: lat, lon: lon)
+            #expect(try #require(sun.apparentAltitude) - (sun.altitude ?? 0) > 0.4)
+        }
+    }
+
+    @Test func rayLengthKeepsItsScaleAcrossSmallChanges() {
+        let side = 400.0
+        let centre = 16_384 / (0.42 * side)
+        for drift in [0.95, 0.98, 1.0, 1.02, 1.05] {
+            #expect(SkyPath.radius(metersPerPoint: centre * drift, shortSide: side) == 16_384)
+        }
+        #expect(SkyPath.radius(metersPerPoint: centre * 2, shortSide: side) == 32_768)
+        for metersPerPoint in [0.8, 7.3, 97.5, 1_234.0] {
+            let radius = SkyPath.radius(metersPerPoint: metersPerPoint, shortSide: side)
+            #expect(abs(log2(radius / (0.42 * side * metersPerPoint))) <= 0.125 + 1e-9)
+        }
+        #expect(SkyPath.radius(metersPerPoint: 0, shortSide: side) == 5_000)
+        #expect(SkyPath.radius(metersPerPoint: .nan, shortSide: side) == 5_000)
+    }
+
+    @Test @MainActor func searchErrorsReadAsPlainText() {
+        let throttled = PlaceSearchModel.message(for: MKError(.loadingThrottled))
+        #expect(throttled.hasPrefix("Too many searches"))
+        let offline = PlaceSearchModel.message(for: URLError(.notConnectedToInternet))
+        for message in [throttled, offline] {
+            #expect(!message.contains("MKErrorDomain") && !message.contains("error"))
+        }
+    }
+}
