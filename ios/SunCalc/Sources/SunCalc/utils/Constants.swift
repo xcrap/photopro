@@ -16,11 +16,6 @@ class Constants {
 		return π / 180.0
 	}
 
-	// swiftlint:disable:next identifier_name
-	class func E() -> Double {
-		return Constants.RAD() * 23.4397 // obliquity of the earth
-	}
-
 	class func PI() -> Double {
 		return π
 	}

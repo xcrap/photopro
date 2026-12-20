@@ -26,19 +26,25 @@ struct TerrainLightTests {
         let noon: String
         let usnoMoonrise: String
         let usnoMoonset: String
+        let usnoSunrise: String
+        let usnoSunset: String
         var testDescription: String { name }
     }
 
     static let sites = [
         Site(name: "Lisbon", latitude: 38.7223, longitude: -9.1393, zone: "Europe/Lisbon",
-             noon: "2026-12-24T12:00:00Z", usnoMoonrise: "2026-12-24T17:49:00Z", usnoMoonset: "2026-12-24T08:30:00Z"),
+             noon: "2026-12-24T12:00:00Z", usnoMoonrise: "2026-12-24T17:49:00Z", usnoMoonset: "2026-12-24T08:30:00Z",
+             usnoSunrise: "2026-12-24T07:52:00Z", usnoSunset: "2026-12-24T17:20:00Z"),
         Site(name: "Ponta Delgada", latitude: 37.741, longitude: -25.67, zone: "Atlantic/Azores",
-             noon: "2026-12-24T13:00:00Z", usnoMoonrise: "2026-12-24T19:02:00Z", usnoMoonset: "2026-12-24T09:35:00Z"),
+             noon: "2026-12-24T13:00:00Z", usnoMoonrise: "2026-12-24T19:02:00Z", usnoMoonset: "2026-12-24T09:35:00Z",
+             usnoSunrise: "2026-12-24T08:56:00Z", usnoSunset: "2026-12-24T18:29:00Z"),
         // The Moon only grazes the horizon: it is down for 34 minutes at Tromsø and up for 34 at Longyearbyen.
         Site(name: "Tromsø", latitude: 69.6492, longitude: 18.9553, zone: "Europe/Oslo",
-             noon: "2026-09-29T10:00:00Z", usnoMoonrise: "2026-09-29T12:54:00Z", usnoMoonset: "2026-09-29T12:20:00Z"),
+             noon: "2026-09-29T10:00:00Z", usnoMoonrise: "2026-09-29T12:54:00Z", usnoMoonset: "2026-09-29T12:20:00Z",
+             usnoSunrise: "2026-09-29T04:51:00Z", usnoSunset: "2026-09-29T16:16:00Z"),
         Site(name: "Longyearbyen", latitude: 78.2232, longitude: 15.6267, zone: "Arctic/Longyearbyen",
-             noon: "2026-09-13T10:00:00Z", usnoMoonrise: "2026-09-13T12:00:00Z", usnoMoonset: "2026-09-13T12:34:00Z")
+             noon: "2026-09-13T10:00:00Z", usnoMoonrise: "2026-09-13T12:00:00Z", usnoMoonset: "2026-09-13T12:34:00Z",
+             usnoSunrise: "2026-09-13T03:22:00Z", usnoSunset: "2026-09-13T18:20:00Z")
     ]
 
     private func utc(_ text: String) throws -> Date {
@@ -62,6 +68,28 @@ struct TerrainLightTests {
         let light = TerrainHorizon.light(.moon, on: date, profile: level, timeZone: zone)
         #expect(abs(try #require(light.first).timeIntervalSince(rise)) < 5)
         #expect(abs(try #require(light.last).timeIntervalSince(set)) < 5)
+    }
+
+    /// Over level ground first and last light are sunrise and sunset. SunCalc's original times came
+    /// from an hour-angle formula that was a minute or more away from its own Sun position, so the
+    /// two could not agree; `getTimes` now solves on that position.
+    @Test(arguments: sites)
+    func levelGroundGivesTheListedSunriseAndSunset(site: Site) throws {
+        let zone = try #require(TimeZone(identifier: site.zone))
+        let date = try utc(site.noon)
+        let listed = SunCalculator.getSunTimes(date: date, lat: site.latitude, lon: site.longitude, timeZone: zone)
+        let rise = try #require(listed.sunrise)
+        let set = try #require(listed.sunset)
+        #expect(abs(rise.timeIntervalSince(try utc(site.usnoSunrise))) <= 45)
+        #expect(abs(set.timeIntervalSince(try utc(site.usnoSunset))) <= 45)
+
+        let level = HorizonProfile.level(latitude: site.latitude, longitude: site.longitude)
+        let summary = TerrainLightSummary(profile: level, day: date, timeZone: zone)
+        #expect(abs(try #require(summary.sun.first).timeIntervalSince(rise)) < 5)
+        #expect(abs(try #require(summary.sun.last).timeIntervalSince(set)) < 5)
+        // The Sun tab's row reads "Same as sunrise" and "Same as sunset".
+        #expect(summary.riseDelayMinutes == 0)
+        #expect(summary.setLeadMinutes == 0)
     }
 
     /// A ridge 3° high all round. The Moon clears it when its upper limb appears 3° above level

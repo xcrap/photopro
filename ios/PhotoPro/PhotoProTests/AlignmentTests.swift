@@ -5,24 +5,29 @@ import Testing
 struct AlignmentTests {
     /// Moonrise and moonset may move by minutes with the Moon model; Sun times may not.
     private let moonTolerance: TimeInterval = 20 * 60
+    /// Sunsets are from JPL Horizons: the Sun's airless elevation at each minute from the site at sea
+    /// level, crossing −0.833° by linear interpolation. The model is within 3 seconds of them.
+    private let sunTolerance: TimeInterval = 20
     private let fairbanks = (lat: 64.84, lon: -147.72)
 
-    /// Fairbanks, 17 July 2027: sunset at 23:56 AKDT and the full moon rises just after midnight.
-    private let fairbanksSunset = ISO8601DateFormatter().date(from: "2027-07-18T07:56:25Z")
+    /// Fairbanks, 17 July 2027: sunset at 23:52 AKDT and the full moon rises just after midnight.
+    private let fairbanksSunset = ISO8601DateFormatter().date(from: "2027-07-18T07:52:21Z")
 
     private func fairbanksPair(in events: [ProximityEvent]) -> [ProximityEvent] {
-        events.filter { $0.type == .moonriseSunset && $0.sunTime.timeIntervalSince(fairbanksSunset ?? .distantPast).magnitude < 60 }
+        events.filter {
+            $0.type == .moonriseSunset && $0.sunTime.timeIntervalSince(fairbanksSunset ?? .distantPast).magnitude < sunTolerance
+        }
     }
 
     @Test func pairsAMoonriseWithTheSunsetOfThePreviousSolarDay() throws {
-        // Nuuk, 19 July 2027: the sunset at 00:19 belongs to the solar day of 18 July.
+        // Nuuk, 19 July 2027: the sunset at 00:15 belongs to the solar day of 18 July.
         let zone = try #require(TimeZone(identifier: "America/Nuuk"))
         let day = try Date("2027-07-19T14:00:00Z", strategy: .iso8601)
-        let sunset = try Date("2027-07-19T01:19:18Z", strategy: .iso8601)
+        let sunset = try Date("2027-07-19T01:15:32Z", strategy: .iso8601)
         let moonrise = try Date("2027-07-19T01:21:15Z", strategy: .iso8601)
         let events = ProximityFinder.findProximityEvents(startDate: day, days: 1, lat: 64.18, lon: -51.69, timeZone: zone)
         let event = try #require(events.first { $0.type == .moonriseSunset })
-        #expect(abs(event.sunTime.timeIntervalSince(sunset)) < 60)
+        #expect(abs(event.sunTime.timeIntervalSince(sunset)) < sunTolerance)
         #expect(abs(event.moonTime.timeIntervalSince(moonrise)) <= moonTolerance)
         #expect(event.date == AstroDateHelper.localMidnight(for: day, in: zone))
         #expect(event.moonIllumination >= 90)
@@ -116,18 +121,20 @@ struct AlignmentTests {
 struct LightWindowTests {
     private let reykjavik = (lat: 64.1466, lon: -21.9426)
 
+    /// Reference instants are from JPL Horizons: the Sun's airless elevation at each minute from
+    /// Reykjavik at sea level, crossing the altitude by linear interpolation.
     private func near(_ date: Date?, _ iso: String) -> Bool {
         guard let date, let expected = ISO8601DateFormatter().date(from: iso) else { return false }
-        return abs(date.timeIntervalSince(expected)) < 60
+        return abs(date.timeIntervalSince(expected)) < 20
     }
 
     @Test func countdownIncludesYesterdaysSunsetAfterMidnight() throws {
-        // Reykjavik, 22 June 2026 at 00:01: the sunset of 21 June is at 00:05.
+        // Reykjavik, 22 June 2026 at 00:01: the sunset of 21 June is at 00:03:57 (USNO: 00:04).
         let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
         let now = try Date("2026-06-22T00:01:00Z", strategy: .iso8601)
         let event = try #require(Countdown.getNextEvent(now: now, latitude: reykjavik.lat, longitude: reykjavik.lon, timeZone: zone))
         #expect(event.type == .sunset)
-        #expect(abs(event.secondsUntil - (4 * 60 + 11)) < 60)
+        #expect(abs(event.secondsUntil - (2 * 60 + 57)) < 20)
     }
 
     @Test func goldenHourLastsAllDayWhenTheSunStaysBelowSixDegrees() throws {
@@ -135,8 +142,8 @@ struct LightWindowTests {
         let sun = SunCalculator.getSunTimes(date: try Date("2026-12-21T12:00:00Z", strategy: .iso8601),
                                             lat: reykjavik.lat, lon: reykjavik.lon, timeZone: zone)
         #expect(sun.goldenHourSpan == .allDay)
-        #expect(near(sun.goldenHourMorningStart, "2026-12-21T10:31:21Z"))
-        #expect(near(sun.goldenHourEnd, "2026-12-21T16:22:44Z"))
+        #expect(near(sun.goldenHourMorningStart, "2026-12-21T10:30:09Z"))
+        #expect(near(sun.goldenHourEnd, "2026-12-21T16:21:35Z"))
         // The +6° crossings do not happen and are never replaced by other times.
         #expect(sun.goldenHourMorningEnd == nil && sun.goldenHourStart == nil)
         #expect(sun.blueHourSpan == .morningAndEvening)
@@ -147,8 +154,8 @@ struct LightWindowTests {
         let solstice = SunCalculator.getSunTimes(date: try Date("2026-06-21T12:00:00Z", strategy: .iso8601),
                                                  lat: reykjavik.lat, lon: reykjavik.lon, timeZone: zone)
         #expect(solstice.goldenHourSpan == .throughTheNight)
-        #expect(near(solstice.goldenHourStart, "2026-06-21T22:08:00Z"))
-        #expect(near(solstice.goldenHourMorningEnd, "2026-06-21T04:53:33Z"))
+        #expect(near(solstice.goldenHourStart, "2026-06-21T22:06:50Z"))
+        #expect(near(solstice.goldenHourMorningEnd, "2026-06-21T04:52:21Z"))
         #expect(solstice.goldenHourEnd == nil && solstice.goldenHourMorningStart == nil)
         #expect(solstice.blueHourSpan == .none)
         #expect(solstice.blueHourMorningStart == nil && solstice.blueHourEveningEnd == nil)
@@ -157,7 +164,7 @@ struct LightWindowTests {
                                             lat: reykjavik.lat, lon: reykjavik.lon, timeZone: zone)
         #expect(may.goldenHourSpan == .morningAndEvening)
         #expect(may.blueHourSpan == .throughTheNight)
-        #expect(near(may.blueHourEveningStart, "2026-05-20T23:53:13Z"))
+        #expect(near(may.blueHourEveningStart, "2026-05-20T23:56:23Z"))
         #expect(may.blueHourEveningEnd == nil && may.blueHourMorningStart == nil)
     }
 

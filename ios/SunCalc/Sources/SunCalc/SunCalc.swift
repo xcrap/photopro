@@ -10,8 +10,6 @@ import Foundation
 // swiftlint:disable identifier_name
 
 public class SunCalc {
-	let J0: Double = 0.0009
-
 	/// Geometric altitude of the Sun's centre at sunrise and sunset, in degrees: the upper limb on the
 	/// horizon with 34′ of refraction.
 	public static let sunriseAltitude: Double = -0.833
@@ -35,25 +33,21 @@ public class SunCalc {
 	/// Sun at −4° setting (end of the evening golden hour, start of the evening blue hour).
 	public var blueHour: Date?
 
-	// swiftlint:disable:next function_parameter_count
-	class func getSetJ(h: Double, phi: Double, dec: Double, lw: Double, n: Double, M: Double, L: Double) -> Double {
-        let w: Double = TimeUtils.getHourAngle(h: h, phi: phi, d: dec)
-        let a: Double = TimeUtils.getApproxTransit(ht: w, lw: lw, n: n)
-
-        return TimeUtils.getSolarTransitJ(ds: a, M: M, L: L)
-	}
-
+	/// The Sun's times for the solar day whose upper transit is nearest `date` (see `init`).
 	public class func getTimes(date: Date, latitude: Double, longitude: Double) -> SunCalc {
 		return SunCalc(date: date, latitude: latitude, longitude: longitude)
 	}
 
+	/// Geocentric position of the Sun's centre (see `SunPosition`): Meeus ch. 25 with aberration and
+	/// nutation, and apparent sidereal time. The Sun's parallax (0.002°) is left out, as in the
+	/// −0.833° of sunrise and sunset.
 	public class func getSunPosition(timeAndDate: Date, latitude: Double, longitude: Double) -> SunPosition {
 		let lw: Double = Constants.RAD() * -longitude
 		let phi: Double = Constants.RAD() * latitude
         let d: Double = DateUtils.toDays(date: timeAndDate)
 
-        let c: EquatorialCoordinates = SunUtils.getSunCoords(d: d)
-        let H: Double = PositionUtils.getSiderealTime(d: d, lw: lw) - c.rightAscension
+        let c: GeocentricCoordinates = SunUtils.getSunCoords(d: d)
+        let H: Double = MoonUtils.getSiderealTime(d: d, lw: lw, equationOfEquinoxes: c.equationOfEquinoxes) - c.rightAscension
 
 		let azimuth = PositionUtils.getAzimuth(h: H, phi: phi, dec: c.declination)
 		let altitude = PositionUtils.getAltitude(h: H, phi: phi, dec: c.declination)
@@ -96,10 +90,10 @@ public class SunCalc {
 
 	public class func getMoonIllumination(timeAndDate: Date) -> MoonIllumination {
         let d: Double = DateUtils.toDays(date: timeAndDate)
-        let s: EquatorialCoordinates = SunUtils.getSunCoords(d: d)
+        let s: GeocentricCoordinates = SunUtils.getSunCoords(d: d)
         let m: GeocentricCoordinates = MoonUtils.getMoonCoords(d: d)
 
-		let sdist: Double = 149598000 // distance from Earth to Sun in km
+		let sdist: Double = s.distance // distance from Earth to Sun in km
 
 		let phi = acos(sin(s.declination) * sin(m.declination)
 					   + cos(s.declination) * cos(m.declination) * cos(s.rightAscension - m.rightAscension))
@@ -161,78 +155,55 @@ public class SunCalc {
         return MoonTimes(rise: rise, set: set, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
     }
 
+	/// Times for the solar day whose upper transit (solar noon) is nearest `date`: from the lower
+	/// transit before it to the lower transit after it.
+	///
+	/// Each time is found on the same position as `getSunPosition`: the transits by the hour angle,
+	/// the altitude crossings by bisection to half a second, the morning one between the first lower
+	/// transit and noon and the evening one between noon and the second lower transit. A pair is
+	/// given only when the Sun is below the altitude at both lower transits and above it at noon, so
+	/// each altitude has both its times or neither.
 	init(date: Date, latitude: Double, longitude: Double) {
 		let lw: Double = Constants.RAD() * -longitude
 		let phi: Double = Constants.RAD() * latitude
         let d: Double = DateUtils.toDays(date: date)
 
+		// The mean Sun picks the day, as in suncalc; the transits themselves come from the position.
         let n: Double = TimeUtils.getJulianCycle(d: d, lw: lw)
-        let ds: Double = TimeUtils.getApproxTransit(ht: 0, lw: lw, n: n)
+		let track = SunTrack(lw: lw, phi: phi)
+		let noon: Double = track.transit(near: TimeUtils.getApproxTransit(ht: 0, lw: lw, n: n), hourAngle: 0)
+		let before: Double = track.transit(near: noon - 0.5, hourAngle: Constants.PI())
+		let after: Double = track.transit(near: noon + 0.5, hourAngle: Constants.PI())
 
-        let M: Double = SunUtils.getSolarMeanAnomaly(d: ds)
-        let L: Double = SunUtils.getEclipticLongitudeM(M: M)
-        let dec: Double = PositionUtils.getDeclination(l: L, b: 0)
+        self.solarNoon = DateUtils.fromJulian(j: J2000 + noon)
+        self.nadir = DateUtils.fromJulian(j: J2000 + before)
 
-        let Jnoon: Double = TimeUtils.getSolarTransitJ(ds: ds, M: M, L: L)
+		let lowBefore: Double = track.altitude(d: before)
+		let high: Double = track.altitude(d: noon)
+		let lowAfter: Double = track.altitude(d: after)
 
-        self.solarNoon = DateUtils.fromJulian(j: Jnoon)
-        self.nadir = DateUtils.fromJulian(j: Jnoon - 0.5)
+		func crossings(_ degrees: Double) -> (rise: Date?, set: Date?) {
+			let h = degrees * Constants.RAD()
+			guard lowBefore < h, high > h, lowAfter < h else { return (nil, nil) }
+			return (DateUtils.fromJulian(j: J2000 + track.crossing(altitude: h, from: before, to: noon)),
+					DateUtils.fromJulian(j: J2000 + track.crossing(altitude: h, from: noon, to: after)))
+		}
 
-		// sun times configuration (angle, morning name, evening name)
-		// unrolled the loop working on this data:
-		// var times = [
-		//             [-0.833, 'sunrise',       'sunset'      ],
-		//             [ -0.3, 'sunriseEnd',    'sunsetStart' ],
-		//             [   -6, 'dawn',          'dusk'        ],
-		//             [  -12, 'nauticalDawn',  'nauticalDusk'],
-		//             [  -18, 'nightEnd',      'night'       ],
-		//             [    6, 'goldenHourEnd', 'goldenHour'  ]
-		//             ];
-
-		var h: Double = SunCalc.sunriseAltitude
-        var Jset: Double = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		var Jrise: Double = Jnoon - (Jset - Jnoon)
-
-        self.sunrise = DateUtils.fromJulian(j: Jrise)
-        self.sunset = DateUtils.fromJulian(j: Jset)
-
-		h = -0.3
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.sunriseEnd = DateUtils.fromJulian(j: Jrise)
-        self.sunsetStart = DateUtils.fromJulian(j: Jset)
-
-		h = -6
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.dawn = DateUtils.fromJulian(j: Jrise)
-        self.dusk = DateUtils.fromJulian(j: Jset)
-
-		h = -12
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.nauticalDawn = DateUtils.fromJulian(j: Jrise)
-        self.nauticalDusk = DateUtils.fromJulian(j: Jset)
-
-		h = -18
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.nightEnd = DateUtils.fromJulian(j: Jrise)
-        self.night = DateUtils.fromJulian(j: Jset)
-
-		h = 6
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.goldenHourEnd = DateUtils.fromJulian(j: Jrise)
-        self.goldenHour = DateUtils.fromJulian(j: Jset)
-
+		// suncalc's times (angle, morning name, evening name):
+		//   [-0.833, 'sunrise',       'sunset'      ]
+		//   [  -0.3, 'sunriseEnd',    'sunsetStart' ]
+		//   [    -6, 'dawn',          'dusk'        ]
+		//   [   -12, 'nauticalDawn',  'nauticalDusk']
+		//   [   -18, 'nightEnd',      'night'       ]
+		//   [     6, 'goldenHourEnd', 'goldenHour'  ]
+		(self.sunrise, self.sunset) = crossings(SunCalc.sunriseAltitude)
+		(self.sunriseEnd, self.sunsetStart) = crossings(-0.3)
+		(self.dawn, self.dusk) = crossings(-6)
+		(self.nauticalDawn, self.nauticalDusk) = crossings(-12)
+		(self.nightEnd, self.night) = crossings(-18)
+		(self.goldenHourEnd, self.goldenHour) = crossings(6)
 		// Photographers' light: blue hour −6°…−4°, golden hour −4°…+6° (JS: addTime(-4, 'blueHourEnd', 'blueHour'))
-		h = -4
-        Jset = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
-		Jrise = Jnoon - (Jset - Jnoon)
-        self.blueHourEnd = DateUtils.fromJulian(j: Jrise)
-        self.blueHour = DateUtils.fromJulian(j: Jset)
-
+		(self.blueHourEnd, self.blueHour) = crossings(-4)
 	}
 }
 

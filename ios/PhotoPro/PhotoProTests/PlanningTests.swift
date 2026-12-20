@@ -29,11 +29,15 @@ struct PlanningTests {
         let date = try Date("2027-01-22T01:00:00Z", strategy: .iso8601)
         let events = ProximityFinder.findProximityEvents(startDate: date, days: 1, lat: 37.741, lon: -25.67, timeZone: zone)
         var event = try #require(events.first { $0.type == .moonsetSunrise })
-        #expect(event.alignmentDescription == "2.6° from opposite")
+        // JPL Horizons, Ponta Delgada at sea level, halfway between sunrise (08:53:50 UTC) and moonset
+        // (08:59:18 UTC): the Sun at azimuth 114.93° and the Moon at 297.62°, so 2.69° from opposite.
+        #expect(abs(event.azimuthDiff - 2.7) <= 0.1)
+        let angle = Formatting.formatDegrees(event.azimuthDiff)
+        #expect(event.alignmentDescription == "\(angle) from opposite")
         #expect(event.combinedScore(weather: nil) == nil)
         #expect(event.combinedScore(weather: 0) == (event.astronomyScore + 1) / 2)
         event.type = .moonriseSunrise
-        #expect(event.alignmentDescription == "2.6° apart")
+        #expect(event.alignmentDescription == "\(angle) apart")
         event.timeDiffMinutes = 0.1
         #expect(event.timingDescription == "Moonrise within a minute of sunrise")
     }

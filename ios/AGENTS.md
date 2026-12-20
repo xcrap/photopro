@@ -4,7 +4,7 @@
 
 ## Tech Stack
 - Swift 6 / SwiftUI (iPhone only, iOS 26+) / Xcode 26+
-- Timac/SunCalc — local fork at `SunCalc/` (precision fix: `π = Double.pi`; Moon = Meeus ch. 47 at TT with nutation and topocentric parallax, shared with `MoonEphemeris` via `getMoonEclipticPosition`; refraction = the JS suncalc 1.9 `astroRefraction` formula scaled to 34′ on the apparent horizon and not clamped at 0; moonrise/moonset = upper limb on the horizon, USNO convention; `upperLimbAltitude` on both positions is 0 at the listed rise and set; `MoonPosition.parallacticAngle`)
+- Timac/SunCalc — local fork at `SunCalc/` (precision fix: `π = Double.pi`; Sun = Meeus ch. 25 with aberration and nutation, and `getTimes` solves every time on that position, so the Sun is at the event's altitude at the listed instant; Moon = Meeus ch. 47 at TT with nutation and topocentric parallax, shared with `MoonEphemeris` via `getMoonEclipticPosition`; refraction = the JS suncalc 1.9 `astroRefraction` formula scaled to 34′ on the apparent horizon and not clamped at 0; moonrise/moonset = upper limb on the horizon, USNO convention; `upperLimbAltitude` on both positions is 0 at the listed rise and set; `MoonPosition.parallacticAngle`)
 - `@Observable` + UserDefaults persistence
 - URLSession async/await (Open-Meteo weather API)
 - CoreLocation for GPS

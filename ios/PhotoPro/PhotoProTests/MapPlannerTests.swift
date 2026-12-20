@@ -23,7 +23,7 @@ struct MapPlannerTests {
             for event in PlannerRays.events(body, day: day, lat: lat, lon: lon) {
                 #expect(event.time >= day.start && event.time < day.end, "\(event.label) \(event.time)")
                 // Each ray meets the sky path on the horizon.
-                #expect(abs(SkyPath.position(body, at: event.time, lat: lat, lon: lon).point.altitude) < 0.05)
+                #expect(abs(SkyPath.position(body, at: event.time, lat: lat, lon: lon).point.altitude) < 0.005)
             }
         }
         // The sunset shortly after midnight belongs to the previous solar day.
@@ -98,17 +98,19 @@ struct MapPlannerTests {
     @Test func theDaysOwnSunsetIsKeptWhenTwoFallInsideTheLocalDay() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
         let (lat, lon) = Self.reykjavik
-        // 1 July 2027: the sunset of 30 June comes seconds after midnight, the day's own just before the next.
-        let july1 = try reykjavikDay("2027-07-01T12:00:00Z")
-        let own = SunCalculator.getSunTimes(date: july1.start, lat: lat, lon: lon, timeZone: zone)
-        let times = PlannerRays.sunRiseSet(day: july1, lat: lat, lon: lon)
+        // JPL Horizons (airless elevation each minute, crossing −0.833°) has these sunsets in June 2027:
+        // 15th 23:59:46, 17th 00:00:54 (none on the 16th), then 29th 00:00:28 and 29th 23:59:18.
+        // 29 June: the sunset of 28 June comes seconds after midnight, the day's own just before the next.
+        let june29 = try reykjavikDay("2027-06-29T12:00:00Z")
+        let own = SunCalculator.getSunTimes(date: june29.start, lat: lat, lon: lon, timeZone: zone)
+        let times = PlannerRays.sunRiseSet(day: june29, lat: lat, lon: lon)
         let sunset = try #require(times.set)
         #expect(sunset == own.sunset)
-        #expect(july1.end.timeIntervalSince(sunset) < 300)
+        #expect(abs(sunset.timeIntervalSince(try Date("2027-06-29T23:59:18Z", strategy: .iso8601))) < 10)
         #expect(try #require(times.rise) < sunset)
 
-        // 15 June 2027: the day's own sunset comes after midnight and the one before it fell on 14 June.
-        let none = PlannerRays.sunRiseSet(day: try reykjavikDay("2027-06-15T12:00:00Z"), lat: lat, lon: lon)
+        // 16 June: the day's own sunset comes after midnight and the one before it fell on 15 June.
+        let none = PlannerRays.sunRiseSet(day: try reykjavikDay("2027-06-16T12:00:00Z"), lat: lat, lon: lon)
         #expect(none.rise != nil)
         #expect(none.set == nil)
     }

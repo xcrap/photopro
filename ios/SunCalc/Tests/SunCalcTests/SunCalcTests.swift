@@ -12,7 +12,6 @@ final class SunCalcTests: XCTestCase {
 	var date: Date = Date()
 	var LAT: Double = 50.5
 	var LNG: Double = 30.5
-	let NEARNESS = 1e-9
 
 	override func setUpWithError() throws {
 		var calendar: Calendar = Calendar(identifier: Calendar.Identifier.gregorian)
@@ -26,28 +25,34 @@ final class SunCalcTests: XCTestCase {
         // Put teardown code here. This method is called after the invocation of each test method in the class.
     }
 
-    func test_sun_getTimes() {
+    func test_sun_getTimes() throws {
+        // JPL Horizons, Sun (10) from 50.5° N 30.5° E at sea level, airless azimuth and elevation at each
+        // minute from 2013-03-04 21:00 to 2013-03-05 23:30 UT: the instants at which the elevation crosses
+        // each altitude and the azimuth crosses 180° and 0°, by linear interpolation. USNO lists the day as
+        // civil twilight 04:01, rise 04:34, transit 10:09, set 15:46, civil twilight 16:19.
         let sunCalc = SunCalc.getTimes(date: date, latitude: LAT, longitude: LNG)
-
-		let formatter: DateFormatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
-		formatter.timeZone = TimeZone(abbreviation: "GMT")
-
-        XCTAssertEqual(formatter.string(from: sunCalc.solarNoon!), "2013-03-05T10:10:57Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.nadir!), "2013-03-04T22:10:57Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunrise!), "2013-03-05T04:34:56Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunset!), "2013-03-05T15:46:57Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunriseEnd!), "2013-03-05T04:38:19Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.sunsetStart!), "2013-03-05T15:43:34Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.dawn!), "2013-03-05T04:02:17Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.dusk!), "2013-03-05T16:19:36Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.nauticalDawn!), "2013-03-05T03:24:31Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.nauticalDusk!), "2013-03-05T16:57:22Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.nightEnd!), "2013-03-05T02:46:17Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.night!), "2013-03-05T17:35:36Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.goldenHourEnd!), "2013-03-05T05:19:01Z")
-		XCTAssertEqual(formatter.string(from: sunCalc.goldenHour!), "2013-03-05T15:02:52Z")
+        let references: [(Date?, String)] = [
+            (sunCalc.solarNoon, "2013-03-05T10:09:26Z"),
+            (sunCalc.nadir, "2013-03-04T22:09:33Z"),
+            (sunCalc.sunrise, "2013-03-05T04:33:30Z"),
+            (sunCalc.sunset, "2013-03-05T15:46:16Z"),
+            (sunCalc.sunriseEnd, "2013-03-05T04:36:54Z"),
+            (sunCalc.sunsetStart, "2013-03-05T15:42:52Z"),
+            (sunCalc.dawn, "2013-03-05T04:00:54Z"),
+            (sunCalc.dusk, "2013-03-05T16:18:56Z"),
+            (sunCalc.nauticalDawn, "2013-03-05T03:23:11Z"),
+            (sunCalc.nauticalDusk, "2013-03-05T16:56:45Z"),
+            (sunCalc.nightEnd, "2013-03-05T02:45:02Z"),
+            (sunCalc.night, "2013-03-05T17:35:03Z"),
+            (sunCalc.goldenHourEnd, "2013-03-05T05:17:32Z"),
+            (sunCalc.goldenHour, "2013-03-05T15:02:10Z"),
+            (sunCalc.blueHourEnd, "2013-03-05T04:13:29Z"),
+            (sunCalc.blueHour, "2013-03-05T16:06:19Z")
+        ]
+        for (time, reference) in references {
+            let expected = try Date(reference, strategy: .iso8601)
+            XCTAssertEqual(try XCTUnwrap(time).timeIntervalSince(expected), 0, accuracy: 6, reference)
+        }
 	}
 
 	func test_sun_getTimes_invalid() {
@@ -65,9 +70,12 @@ final class SunCalcTests: XCTestCase {
 	}
 
 	func test_sun_getPosition() {
+        // JPL Horizons, Sun (10) from 50.5° N 30.5° E at sea level, 2013-03-05 00:00 UTC: airless azimuth
+        // 36.960279° from north, elevation −39.949452°. SunCalc counts the azimuth from south.
         let sunPos: SunPosition = SunCalc.getSunPosition(timeAndDate: date, latitude: LAT, longitude: LNG)
-        XCTAssertEqual(sunPos.azimuth, -2.5003175907168385, accuracy: NEARNESS)
-        XCTAssertEqual(sunPos.altitude, -0.7000406838781611, accuracy: NEARNESS)
+        let degree = Constants.PI() / 180
+        XCTAssertEqual(sunPos.azimuth, (36.960279 - 180) * degree, accuracy: 0.015 * degree)
+        XCTAssertEqual(sunPos.altitude, -39.949452 * degree, accuracy: 0.01 * degree)
 	}
 
 	func test_getMoonPosition() {
@@ -88,12 +96,12 @@ final class SunCalcTests: XCTestCase {
 	func test_getMoonIllumination() {
         // JPL Horizons, geocentric, 2013-03-05 00:00 UTC: 49.1151% illuminated, Sun–Moon–Earth angle 91.0139°
         // (waning, so phase = 0.5 + 91.0139 / 360), bright limb position angle 276.127° − 180° = 96.127°.
-        // SunCalc's own Sun trails the equinox of date by a few tenths of a degree, hence the tolerances.
+        // The Sun and the Moon are both within 0.01° of JPL's, which is 0.0002 of the fraction at a quarter.
         let moonIllum: MoonIllumination = SunCalc.getMoonIllumination(timeAndDate: date)
         let degree = Constants.PI() / 180
-        XCTAssertEqual(moonIllum.fraction, 0.491151, accuracy: 0.005)
-        XCTAssertEqual(moonIllum.phase, 0.752816, accuracy: 0.002)
-        XCTAssertEqual(moonIllum.angle, 96.127 * degree, accuracy: 0.5 * degree)
+        XCTAssertEqual(moonIllum.fraction, 0.491151, accuracy: 0.0005)
+        XCTAssertEqual(moonIllum.phase, 0.752816, accuracy: 0.0002)
+        XCTAssertEqual(moonIllum.angle, 96.127 * degree, accuracy: 0.2 * degree)
 	}
 
     func test_getMoonTimes() {

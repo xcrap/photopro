@@ -31,6 +31,38 @@ Day differences compare local noons to handle days that begin at 01:00. A pinned
 
 - Call SunCalc `getTimes` with the instant of **12:00 local time** (location time zone) on the selected date. SunCalc returns the solar day nearest the given instant, so passing local midnight or an arbitrary time can return the previous or next day.
 
+### Sun position
+
+The SunCalc fork computes the Sun with the low-accuracy method of Meeus ch. 25, at TT = UT + 69 s (the ΔT of the Moon Ephemeris). T is in Julian centuries from J2000.0.
+
+- **Geometric mean longitude** `L0 = 280.46646° + 36000.76983°·T + 0.0003032°·T²`
+- **Mean anomaly** `M = 357.52911° + 35999.05029°·T − 0.0001537°·T²`
+- **Eccentricity** `e = 0.016708634 − 0.000042037·T − 0.0000001267·T²`
+- **Equation of the centre** `C = (1.914602° − 0.004817°·T − 0.000014°·T²)·sin M + (0.019993° − 0.000101°·T)·sin 2M + 0.000289°·sin 3M`
+- **Distance** `R = 1.000001018 × (1 − e²) / (1 + e·cos(M + C))` AU, with 1 AU = 149,597,870.7 km.
+- **Apparent longitude** `λ = L0 + C − 20.4898″ / R + Δψ`: aberration, and the nutation Δψ of the Moon Ephemeris. The obliquity is ε = ε₀ + Δε.
+- **Right ascension and declination** `α = atan2(cos ε · sin λ, cos λ)`, `δ = asin(sin ε · sin λ)`.
+- **Hour angle** = Greenwich mean sidereal time + Δψ·cos ε + east longitude − α, as for the Moon. Altitude and azimuth are geocentric: the Sun's parallax (0.002°) is left out, as in the −0.833° of sunrise and sunset.
+- `getSunPosition`: `altitude` is this geometric (airless) altitude of the centre. `apparentAltitude` adds `R` (Moon Ephemeris → Refraction). `upperLimbAltitude` is the apparent altitude of the top edge, 0 at sunrise and sunset (First and last light).
+- The Moon's illumination uses the same Sun. Solar Longitude (below) is a separate, J2000 longitude for meteor showers.
+
+### Solving the times
+
+`getTimes` finds every time on that position, so the Sun is at an event's altitude at the listed instant, and the terrain and the map read the same Sun as the Sun tab.
+
+- **Solar noon** is the upper transit (hour angle 0) nearest the given instant. The search starts at the mean Sun's transit, `J2000 + 0.0009 + (round(d − 0.0009 − lw/2π) + lw/2π)` days with `lw` the west longitude, and corrects it by `−H / 2π` days four times.
+- **The solar day** runs from the lower transit before solar noon (`nadir`) to the lower transit after it, both found the same way from half a day either side.
+- **Each altitude** has a rising time between the first lower transit and solar noon and a setting time between solar noon and the second lower transit, each bisected to half a second.
+- **Both or neither:** the pair is listed only when the Sun is below the altitude at both lower transits and above it at solar noon. On the one solar day a year when a spell without that crossing begins or ends at a place (the first or last day of the midnight sun, or of nights that stay brighter than a twilight), the Sun crosses the altitude once; that single crossing is not listed and the day counts with the spell.
+- **Altitudes:** sunrise and sunset −0.833°, `sunriseEnd` and `sunsetStart` −0.3°, civil −6°, nautical −12°, astronomical −18°, and the photographer hours below.
+
+### Sun accuracy
+
+- Meeus example 25.a (1992-10-13 0h TD) is reproduced: apparent α = 198.38083°, δ = −7.78507° (within 0.001°), R = 0.99766.
+- JPL Horizons, 271 instants at nine sites from the equator to Longyearbyen, 2025–2031: altitude and azimuth are within 0.01°.
+- JPL Horizons, the instants at which the Sun crosses each listed altitude, and its transits: within 3 s at Kyiv, and within 6 s at Reykjavik, Nuuk and Fairbanks near the midnight sun, where SunCalc's original hour-angle formula was up to 4 minutes late.
+- USNO, 112 sunrises and sunsets, 110 civil twilights and 121 transits at the same sites, 2026–2031: all within USNO's rounding to the minute (at most 35 s from the rounded value). Polar day and polar night agree: no rise or set is listed where USNO has none.
+
 ### Photographer hours (Sun altitude)
 
 | Window | Morning | Evening |
@@ -46,15 +78,15 @@ Day differences compare local noons to handle days that begin at 01:00. A pinned
   - Golden hour PM = +6° setting
   - Blue hour PM = −4° setting
 - **Polar day/night:** when the Sun never reaches an event's altitude on that day, the event is **absent** (`null` / `nil`). Never substitute another time.
-  - UI shows `—`, plus "Sun stays up all day" (sun altitude > 0 at solar noon and no sunset) or "Sun stays below the horizon" (no sunrise and altitude < 0 at solar noon). SunCalc gives the rising and setting at each altitude as a pair, both or neither, so a day with a sunrise but no sunset does not occur.
+  - UI shows `—`, plus "Sun stays up all day" (sun altitude > 0 at solar noon and no sunset) or "Sun stays below the horizon" (no sunrise and altitude < 0 at solar noon). `getTimes` lists the rising and setting at each altitude as a pair, both or neither (Solving the times), so a day with a sunrise but no sunset does not occur.
   - Countdown and other features skip absent events.
 - **Windows the Sun does not leave:** a golden or blue hour lies between a lower and an upper altitude (golden −4° and +6°, blue −6° and −4°). When the Sun misses one of them on a day, the windows follow the table below. The missing crossings stay absent and are never replaced by another time, and an open end is shown as open.
 
   | Crossings that day | Window |
   |--------------------|--------|
   | Lower and upper | Morning (lower rising → upper rising) and evening (upper setting → lower setting) |
-  | Lower only (the Sun never reaches the upper altitude) | **All day:** one window from the lower rising to the lower setting, e.g. golden hour 10:31–16:22 at Reykjavik on 21 December |
-  | Upper only (the Sun never sinks to the lower altitude) | **Through the night:** the morning window runs until the upper rising, and the evening window from the upper setting until the next upper rising, with an open end, e.g. golden hour from 22:08 at Reykjavik on 21 June |
+  | Lower only (the Sun never reaches the upper altitude) | **All day:** one window from the lower rising to the lower setting, e.g. golden hour 10:30–16:21 at Reykjavik on 21 December 2026 |
+  | Upper only (the Sun never sinks to the lower altitude) | **Through the night:** the morning window runs until the upper rising, and the evening window from the upper setting until the next upper rising, with an open end, e.g. golden hour from 22:06 at Reykjavik on 21 June 2026 |
   | Neither, Sun altitude at solar noon between the two | **All day and night** (only within 5° of the poles) |
   | Neither otherwise | No window |
 
@@ -95,7 +127,8 @@ The test follows the top edge of the disc with the conventions of the listed ris
 - **Apparent altitude of the limb** (`upperLimbAltitude`) = that altitude + `R` of that altitude (Moon Ephemeris → Refraction). The refraction is taken at the limb and not at the centre: at rise and set the limb is at −34′, where `R` is exactly 34′, so its apparent altitude is 0. The centre is a semi-diameter lower, where `R` is about 37′; refracting the centre and adding the semi-diameter would lift the limb 0.04° too high.
 - **Level-ground horizon:** the listed rise and set put the horizon at 0°. From an eye 1.7 m up, level ground or open sea lies 0.039° below that, `sqrt(2 × 1.7 × (1 − 0.13) / R)`, which is the skyline the ray march finds there. The skyline is measured from this level-ground horizon.
 - **Visible** when `upperLimbAltitude > skyline(azimuth) + 0.039°`.
-  - Over level ground or open sea, first and last light are the listed rise and set, at every latitude. A Moon that grazes the horizon for half an hour in the Arctic clears the terrain for the same half hour.
+  - Over level ground or open sea, first and last light are the listed rise and set, at every latitude, to within a second. A Moon that grazes the horizon for half an hour in the Arctic clears the terrain for the same half hour.
+  - Two kinds of day keep a difference, because the scan and the listed times do not pick the same event. When the Moon sets twice in one local day, the listed moonset is the first and "drops behind the terrain" is the last. On the day the midnight sun begins or ends, the Sun's single crossing is found by the scan and not listed (Sun Times → Solving the times).
   - Terrain moves the times by what the limb takes between the level-ground horizon and the skyline. A ridge at 3° is cleared with the refraction of its own altitude, about 14′.
   - Only the dip of the eye's own 1.7 m is left out. Higher ground keeps its dip: from a 100 m cliff the sea skyline is at −0.30° and the limb shows from −0.26°.
 - Scan the local day from local midnight every 2 minutes, then bisect each visibility change to within 5 s.
@@ -112,7 +145,7 @@ The map draws the Sun's or the Moon's path over the selected local day like a su
 - **Projection:** the horizon is a circle around the spot. A sky point at azimuth A and altitude h above the planner horizon lies on the great circle from the spot with initial bearing A, at ground distance `radius × cos h`, with h clamped to 0–90° so a point at or just past the zenith stays on the spot.
 - **Path:** sample from the start of the local day to the next start of day every 5 minutes. Keep the runs above the planner horizon and end each run on the circle at the crossing found by linear interpolation between samples, unless a day boundary cuts it.
 - **Radius:** 0.42 × the shorter side of the map, converted to ground metres with the scale along the screen line through the camera's centre, which pitch does not change. Round it to a quarter octave, `2^(round(4·log2 r)/4)`, so that pans and small zooms keep the same geometry. Until the map reports its camera, estimate the scale from the region shown on opening, or use 5 km.
-- **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval, as the Sun tab shows them; otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 1 July 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 15 June 2027); the sunset row is then absent, while the Sun tab still shows that sunset with the solar day. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
+- **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval, as the Sun tab shows them; otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 29 June 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 16 June 2027); the sunset row is then absent, while the Sun tab still shows that sunset with the solar day. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
 - **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude of the centre (its geometric altitude + `R`) and the clearance of the upper limb, `upperLimbAltitude − (skyline(azimuth) + 0.039°)`, the same test as First and last light.
 - **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day. A time chosen while the day follows the clock belongs to that day: when local midnight passes, the planner keeps it as a private day instead of moving the chosen time to the new day.
 
@@ -155,7 +188,7 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - **Moon distance** = Δ. It is used for supermoons and the displayed distance. Below 362,000 km the Moon tab labels it "Supermoon distance" inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full), otherwise "Near perigee".
 - **Sun apparent longitude** λ☉ = Solar Longitude (below) − 0.00569°.
 - **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon. Both longitudes leave out nutation, so it cancels.
-- **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against SunCalc's own Sun. That Sun trails the equinox of date (by about 0.45° in 2026), so the fraction is within 0.5%. Waxing and waning swap with the sign of the bright limb angle, which changes at conjunction or opposition in right ascension, not in ecliptic longitude: the phase value, and the Moon's age with it, can stay on the wrong side for up to about 4 hours after a new or full moon.
+- **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against the Sun's apparent place and distance (Sun Times → Sun position). Both are within 0.01° of JPL's, so the fraction is within 0.02%. Waxing and waning swap with the sign of the bright limb angle, which changes at conjunction or opposition in right ascension, not in ecliptic longitude: the phase value, and the Moon's age with it, can stay on the wrong side for up to about 4 hours after a new or full moon.
 
 ### Accuracy
 
