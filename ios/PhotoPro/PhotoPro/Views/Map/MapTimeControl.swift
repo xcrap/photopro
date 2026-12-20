@@ -111,7 +111,7 @@ struct MapTimeControl: View {
             LegendSwatch(color: PlannerColors.color(for: ray.kind), dashed: ray.isDashed)
             Text("Azimuth \(Int(ray.azimuth.rounded()) % 360)° \(Formatting.compassDirection(ray.azimuth))")
         }
-        // Apparent, like the clearance below; SunCalc's altitude only places the ray on the path.
+        // The centre's apparent altitude. The ray's own altitude is the upper limb's, like the clearance below.
         if let altitude = ray.apparentAltitude {
             Text("Apparent altitude \(Formatting.formatDegrees(altitude))")
         }

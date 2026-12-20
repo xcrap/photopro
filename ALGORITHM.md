@@ -87,10 +87,17 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
 
 ### First and last light
 
-- **Apparent altitude:**
-  - Sun: SunCalc's altitude plus astronomical refraction `R(h) = 0.0002967 / tan(h + 0.00312536 / (h + 0.08901179))` radians, with h clamped to ≥ 0.
-  - Moon: SunCalc's moon altitude as is. It is already topocentric (parallax included) and refracted with the same `R(h)`, for the centre of the disc (see Moon Ephemeris).
-- **Visible** when the upper limb clears the skyline: `apparentAltitude + semiDiameter > skyline(azimuth)`. Semi-diameter is 0.27° for the Sun and 0.26° for the Moon.
+The test follows the top edge of the disc with the conventions of the listed rise and set, so that both agree where the ground is level.
+
+- **Upper limb:** its geometric (airless) altitude is the centre's plus the semi-diameter that rise and set use.
+  - Sun: SunCalc's geometric altitude + 0.2663°, the 0.833° of sunrise and sunset less 34′ (`SunPosition.semiDiameter`).
+  - Moon: the topocentric geometric altitude + 0.2725 × the horizontal parallax, 0.245° to 0.279° (`MoonPosition.semiDiameter`).
+- **Apparent altitude of the limb** (`upperLimbAltitude`) = that altitude + `R` of that altitude (Moon Ephemeris → Refraction). The refraction is taken at the limb and not at the centre: at rise and set the limb is at −34′, where `R` is exactly 34′, so its apparent altitude is 0. The centre is a semi-diameter lower, where `R` is about 37′; refracting the centre and adding the semi-diameter would lift the limb 0.04° too high.
+- **Level-ground horizon:** the listed rise and set put the horizon at 0°. From an eye 1.7 m up, level ground or open sea lies 0.039° below that, `sqrt(2 × 1.7 × (1 − 0.13) / R)`, which is the skyline the ray march finds there. The skyline is measured from this level-ground horizon.
+- **Visible** when `upperLimbAltitude > skyline(azimuth) + 0.039°`.
+  - Over level ground or open sea, first and last light are the listed rise and set, at every latitude. A Moon that grazes the horizon for half an hour in the Arctic clears the terrain for the same half hour.
+  - Terrain moves the times by what the limb takes between the level-ground horizon and the skyline. A ridge at 3° is cleared with the refraction of its own altitude, about 14′.
+  - Only the dip of the eye's own 1.7 m is left out. Higher ground keeps its dip: from a 100 m cliff the sea skyline is at −0.30° and the limb shows from −0.26°.
 - Scan the local day from local midnight every 2 minutes, then bisect each visibility change to within 5 s.
   - **First light** = the first hidden → visible change.
   - **Last light** = the last visible → hidden change.
@@ -101,12 +108,12 @@ Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide th
 
 The map draws the Sun's or the Moon's path over the selected local day like a sun-path diagram: the sky dome seen from above, centred on the spot.
 
-- **Planner horizon:** altitudes are measured from the altitude at which rise and set happen, so the path meets the horizon exactly at the rise and set rays. For the Sun that is SunCalc's geometric −0.833°; for the Moon it is a fixed −0.34° for the refracted centre, the mean of the rise and set condition in `getMoonTimes`. The true value follows the Moon's semi-diameter, from −0.327° to −0.362°, so the path can end up to 0.03° of azimuth from the rise or set ray at mid latitudes and up to 0.7° in the Arctic.
+- **Planner horizon:** the path's altitude is the apparent altitude of the upper limb (`upperLimbAltitude`, as in First and last light). It is 0 at the listed rise and set of either body, whatever the Moon's distance, so the path meets the horizon at the rise and set rays and the moving ray is solid from the listed rise to the listed set.
 - **Projection:** the horizon is a circle around the spot. A sky point at azimuth A and altitude h above the planner horizon lies on the great circle from the spot with initial bearing A, at ground distance `radius × cos h`, with h clamped to 0–90° so a point at or just past the zenith stays on the spot.
 - **Path:** sample from the start of the local day to the next start of day every 5 minutes. Keep the runs above the planner horizon and end each run on the circle at the crossing found by linear interpolation between samples, unless a day boundary cuts it.
 - **Radius:** 0.42 × the shorter side of the map, converted to ground metres with the scale along the screen line through the camera's centre, which pitch does not change. Round it to a quarter octave, `2^(round(4·log2 r)/4)`, so that pans and small zooms keep the same geometry. Until the map reports its camera, estimate the scale from the region shown on opening, or use 5 km.
 - **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval, as the Sun tab shows them; otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 1 July 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 15 June 2027); the sunset row is then absent, while the Sun tab still shows that sunset with the solar day. For the Moon, the first rise and first set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
-- **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude (as in First and last light) and the clearance of the upper limb, `apparentAltitude + semiDiameter − skyline(azimuth)`.
+- **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude of the centre (its geometric altitude + `R`) and the clearance of the upper limb, `upperLimbAltitude − (skyline(azimuth) + 0.039°)`, the same test as First and last light.
 - **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day. A time chosen while the day follows the clock belongs to that day: when local midnight passes, the planner keeps it as a private day instead of moving the chosen time to the new day.
 
 ## Moon Ephemeris
@@ -122,8 +129,15 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - **Apparent place:** nutation Δψ and Δε from the short series of ch. 22 (terms in Ω, 2L☉, 2L☾ and 2Ω). The obliquity is ε = ε₀ (22.2) + Δε. RA and Dec come from λ☾ + Δψ, β and ε.
 - **Hour angle** = Greenwich mean sidereal time (12.4, from UT) + Δψ·cos ε + east longitude − RA.
 - **Topocentric place** (ch. 40): parallax for an observer at sea level on the ellipsoid (ρ sin φ′ and ρ cos φ′ from ch. 11, sin π = 6378.14 km / Δ). Altitude and azimuth use the topocentric hour angle and declination with the geodetic latitude. So does the parallactic angle (14.1), which the phase icon uses to tilt the lit side.
-- **Refraction:** JS suncalc 1.9 `astroRefraction`, `R(h) = 0.0002967 / tan(h + 0.00312536 / (h + 0.08901179))` radians, with the true altitude clamped at ≥ 0 (so 0.484° at and below the horizon).
-- `getMoonPosition`: `altitude` is the topocentric apparent altitude of the centre of the disc, refraction included. `azimuth` keeps SunCalc's convention (from south, positive westward); callers convert it to from north. `distance` is geocentric.
+- **Refraction:** `R(h) = k / tan(h + 0.00312536 / (h + 0.08901179))` radians for a true (airless) altitude h in radians. This is formula 16.4 of Meeus with the constants of JS suncalc 1.9 `astroRefraction` (10.26 and 5.10 in degrees).
+  - `k = 34′ × tan(−34′ + 0.00312536 / (0.08901179 − 34′))` = 0.00029294 (1.007′), where suncalc has 0.0002967 (1.02′). It makes `R(−34′) = 34′` exactly: a point on the apparent horizon is refracted by the standard 34′ that sunrise, sunset, moonrise and moonset assume. From the horizon up the curve stays within 0.5′ of Bennett's formula (Meeus 16.3).
+  - h is clamped at −1.897°, where the formula peaks at 0.736°, so the apparent altitude always rises with the true altitude. JS suncalc clamps h at 0, which leaves only 29′ below the horizon and puts the limb 0.08° under the horizon at rise.
+  - The Sun's apparent altitudes use the same `R`.
+- `getMoonPosition`:
+  - `geometricAltitude` is the topocentric airless altitude of the centre of the disc, and `altitude` is the apparent one, `geometricAltitude + R`.
+  - `semiDiameter` = 0.2725 × the horizontal parallax, as moonrise and moonset use it.
+  - `upperLimbAltitude` = `limb + R(limb)` with `limb = geometricAltitude + semiDiameter`: the apparent altitude of the top edge, which is 0 at moonrise and moonset.
+  - `azimuth` keeps SunCalc's convention (from south, positive westward); callers convert it to from north. `distance` is geocentric.
 
 ### Moonrise and moonset
 
@@ -134,7 +148,7 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
   - The first rise and the first set inside the interval are kept. An instant equal to the end belongs to the next day.
   - A spell above or below the horizon shorter than 5 minutes can be missed.
 - **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted). The Moon tab shows `—` with "Moon stays up all day" or "Moon stays below the horizon".
-- In refracted terms the centre is at about −0.34° at rise and set (−0.26° − 34′ + 0.484°). The map's sky path uses −0.34° as the Moon's horizon, so the path meets the rise and set rays.
+- At rise and set `upperLimbAltitude` is 0. The centre's apparent altitude is then about −0.22° (−0.83° + 37′), because refraction grows towards the horizon. The terrain test and the map's sky path follow the limb, so both meet the listed times.
 
 ### Distance, phases and illumination
 

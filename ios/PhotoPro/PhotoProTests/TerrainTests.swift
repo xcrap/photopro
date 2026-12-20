@@ -30,6 +30,24 @@ struct TerrainTests {
         #expect(abs(profile.skyline(atAzimuth: 0) + 0.039) < 0.001)
     }
 
+    /// Open sea from the ray march is the level-ground horizon, so its light is the listed rise and set.
+    @Test func openSeaGivesTheListedMoonriseAndMoonset() throws {
+        let sea = TerrainHorizon.skyline(latitude: 0, longitude: 0, mosaics: [
+            mosaic(zoom: 12, metres: 0), mosaic(zoom: 10, metres: 0), mosaic(zoom: 8, metres: 0)
+        ])
+        #expect(sea.sea.allSatisfy { $0 })
+        for azimuth in stride(from: 0.0, to: 360, by: 45) {
+            #expect(abs(sea.skyline(atAzimuth: azimuth) + TerrainHorizon.levelDip) < 0.0005)
+        }
+
+        let zone = try #require(TimeZone(identifier: "UTC"))
+        let date = try Date("2026-12-24T12:00:00Z", strategy: .iso8601)
+        let listed = MoonCalculator.getMoonRiseSet(date: date, lat: 0, lon: 0, timeZone: zone)
+        let light = TerrainHorizon.light(.moon, on: date, profile: sea, timeZone: zone)
+        #expect(abs(try #require(light.first).timeIntervalSince(try #require(listed.rise))) < 5)
+        #expect(abs(try #require(light.last).timeIntervalSince(try #require(listed.set))) < 5)
+    }
+
     @Test func measuredSeaAndMissingGroundAreDistinct() {
         let sea = mosaic(zoom: 12, metres: 0)
         let missing = mosaic(zoom: 12, metres: nil)

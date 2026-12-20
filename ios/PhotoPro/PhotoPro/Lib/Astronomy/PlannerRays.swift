@@ -56,9 +56,9 @@ struct PlannerEvent: Identifiable, Sendable {
     let time: Date
     /// Degrees from north, clockwise.
     let azimuth: Double
-    /// SunCalc's altitude, which places the ray on the sky path.
+    /// Apparent altitude of the upper limb, 0 at rise and set, which places the ray on the sky path.
     var altitude: Double?
-    /// Refracted altitude for the readout, the same as first and last light use.
+    /// Apparent altitude of the centre, for the readout.
     var apparentAltitude: Double?
 
     var id: String { kind.rawValue }
@@ -116,22 +116,19 @@ enum PlannerRays {
     }
 
     static func position(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double) -> PlannerEvent {
-        let sky = SkyPath.position(body, at: time, lat: lat, lon: lon)
+        let apparent = TerrainHorizon.apparentPosition(body, at: time, latitude: lat, longitude: lon)
+        let up = apparent.upperLimb > 0
         let kind: PlannerEvent.Kind = switch body {
-        case .sun: sky.up ? .sunNow : .sunBelow
-        case .moon: sky.up ? .moonNow : .moonBelow
+        case .sun: up ? .sunNow : .sunBelow
+        case .moon: up ? .moonNow : .moonBelow
         }
-        let target: TerrainHorizon.Body = body == .sun ? .sun : .moon
-        let apparent = TerrainHorizon.apparentPosition(target, at: time, latitude: lat, longitude: lon)
         return PlannerEvent(kind: kind, label: body == .sun ? "Sun" : "Moon", time: time,
-                            azimuth: sky.point.azimuth, altitude: sky.point.altitude + SkyPath.horizon(body),
+                            azimuth: apparent.azimuth, altitude: apparent.upperLimb,
                             apparentAltitude: apparent.altitude)
     }
 
-    /// Signed clearance of the upper limb, using the same apparent altitude as first and last light.
+    /// Signed clearance of the upper limb, the same test as first and last light.
     static func clearance(_ body: SkyPath.Body, at time: Date, profile: HorizonProfile) -> Double {
-        let target: TerrainHorizon.Body = body == .sun ? .sun : .moon
-        let position = TerrainHorizon.apparentPosition(target, at: time, latitude: profile.latitude, longitude: profile.longitude)
-        return position.altitude + target.semiDiameter - profile.skyline(atAzimuth: position.azimuth)
+        TerrainHorizon.clearance(body, at: time, profile: profile)
     }
 }

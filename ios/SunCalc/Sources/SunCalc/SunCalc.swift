@@ -12,6 +12,10 @@ import Foundation
 public class SunCalc {
 	let J0: Double = 0.0009
 
+	/// Geometric altitude of the Sun's centre at sunrise and sunset, in degrees: the upper limb on the
+	/// horizon with 34′ of refraction.
+	public static let sunriseAltitude: Double = -0.833
+
 	public var sunrise: Date?
 	public var sunriseEnd: Date?
 	public var goldenHourEnd: Date?
@@ -69,16 +73,17 @@ public class SunCalc {
             hourAngle: geocentricH, declination: c.declination, distance: c.distance, observer: MoonUtils.getObserver(phi: phi))
         let H: Double = topocentric.hourAngle
         let dec: Double = topocentric.declination
-        var h: Double = PositionUtils.getAltitude(h: H, phi: phi, dec: dec)
+        let h: Double = PositionUtils.getAltitude(h: H, phi: phi, dec: dec)
 
 		// formula 14.1 of "Astronomical Algorithms" 2nd edition by Jean Meeus (Willmann-Bell, Richmond) 1998.
 		let pa: Double = atan2(sin(H), tan(phi) * cos(dec) - sin(dec) * cos(H))
 
-		// altitude correction for refraction (matches JS suncalc 1.9: h = h + astroRefraction(h))
-		h += PositionUtils.getAstroRefraction(h: h)
+		// The same semi-diameter as `MoonTrack.upperLimb`, so the upper limb is on the horizon at rise and set.
+		let semiDiameter: Double = MoonUtils.k * asin(MoonUtils.earthRadius / c.distance)
 
 		let azimuth = PositionUtils.getAzimuth(h: H, phi: phi, dec: dec)
-		return MoonPosition(azimuth: azimuth, altitude: h, distance: c.distance, parallacticAngle: pa)
+		return MoonPosition(
+			azimuth: azimuth, geometricAltitude: h, semiDiameter: semiDiameter, distance: c.distance, parallacticAngle: pa)
 	}
 
 	/// Geocentric ecliptic longitude, latitude and distance of the Moon (Meeus ch. 47, mean equinox of
@@ -184,7 +189,7 @@ public class SunCalc {
 		//             [    6, 'goldenHourEnd', 'goldenHour'  ]
 		//             ];
 
-		var h: Double = -0.833
+		var h: Double = SunCalc.sunriseAltitude
         var Jset: Double = SunCalc.getSetJ(h: h * Constants.RAD(), phi: phi, dec: dec, lw: lw, n: n, M: M, L: L)
 		var Jrise: Double = Jnoon - (Jset - Jnoon)
 

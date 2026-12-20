@@ -25,9 +25,6 @@ class MoonUtils {
 	/// Moon radius / Earth equatorial radius: semi-diameter = k × horizontal parallax (Meeus ch. 15).
 	static let k: Double = 0.2725
 
-	/// Standard refraction at the horizon, 34′ (USNO, Meeus ch. 15), in radians.
-	static let horizonRefraction: Double = 34.0 / 60 * Constants.RAD()
-
 	/// Meeus Table 47.A: (D, M, M′, F, Σl coefficient [1e-6°], Σr coefficient [1e-3 km]).
 	static let table47A: [(d: Double, m: Double, mp: Double, f: Double, l: Double, r: Double)] = [
 		(0, 0, 1, 0, 6288774, -20905355),
@@ -351,7 +348,7 @@ struct MoonTrack {
 	func upperLimb(seconds: Double) -> Double {
 		let g = geocentric(days: seconds / DAY_SECONDS)
 		let semiDiameter = MoonUtils.k * asin(1 / sqrt(g.x * g.x + g.y * g.y + g.z * g.z))
-		return altitude(g, seconds: seconds) + semiDiameter + MoonUtils.horizonRefraction
+		return altitude(g, seconds: seconds) + semiDiameter + PositionUtils.horizonRefraction
 	}
 }
 

@@ -73,12 +73,16 @@ final class SunCalcTests: XCTestCase {
 	func test_getMoonPosition() {
         // JPL Horizons, Moon (301) from 50.5° N 30.5° E at sea level, 2013-03-05 00:00 UTC: airless azimuth
         // 124.641918°, elevation −0.023068°, geocentric range 370,158.7 km. The fork adds its refraction,
-        // 0.483957° at and below 0°. Meeus ch. 47 distances are within about 45 km of JPL's.
+        // 28.9′ (0.481°) just below 0°. Meeus ch. 47 distances are within about 45 km of JPL's.
         let moonPos: MoonPosition = SunCalc.getMoonPosition(timeAndDate: date, latitude: LAT, longitude: LNG)
         let degree = Constants.PI() / 180
         XCTAssertEqual(moonPos.azimuth, (124.641918 - 180) * degree, accuracy: 0.01 * degree)
-        XCTAssertEqual(moonPos.altitude, (-0.023068 + 0.483957) * degree, accuracy: 0.01 * degree)
+        XCTAssertEqual(moonPos.geometricAltitude, -0.023068 * degree, accuracy: 0.01 * degree)
+        XCTAssertEqual(moonPos.altitude, (-0.023068 + 0.481) * degree, accuracy: 0.01 * degree)
         XCTAssertEqual(moonPos.distance, 370158.7, accuracy: 50)
+        // Semi-diameter = 0.2725 × the horizontal parallax; at JPL's range the parallax is
+        // asin(6378.14 / 370158.7) = 0.9873°, so 0.2690°.
+        XCTAssertEqual(moonPos.semiDiameter, 0.2690 * degree, accuracy: 0.0005 * degree)
 	}
 
 	func test_getMoonIllumination() {

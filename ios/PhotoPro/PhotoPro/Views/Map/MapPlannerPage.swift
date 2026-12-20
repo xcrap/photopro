@@ -192,8 +192,7 @@ struct MapPlannerPage: View {
 
     private func map(track: MapTrack?, ray: PlannerEvent, radius: Double) -> some View {
         let body = bodies.sky
-        let angle = (ray.altitude ?? 0) - SkyPath.horizon(body)
-        let length = SkyPath.distance(altitude: angle, radius: radius)
+        let length = SkyPath.distance(altitude: ray.altitude ?? 0, radius: radius)
         let line = Geodesy.bearingLine(from: pin, bearing: ray.azimuth, meters: length)
         let color = PlannerColors.color(for: ray.kind)
 

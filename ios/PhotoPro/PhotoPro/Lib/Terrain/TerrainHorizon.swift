@@ -157,10 +157,22 @@ enum TerrainHorizon {
     enum Body: Sendable {
         case sun
         case moon
-
-        /// Upper-limb semi-diameter (degrees).
-        var semiDiameter: Double { self == .sun ? 0.27 : 0.26 }
     }
+
+    /// Where a body appears from a point, in degrees.
+    struct Apparent: Sendable {
+        /// Azimuth of the centre from north, clockwise.
+        var azimuth: Double
+        /// Refracted altitude of the centre.
+        var altitude: Double
+        /// Refracted altitude of the upper limb. It is 0 at the listed rise and set.
+        var upperLimb: Double
+    }
+
+    /// How far level ground or open sea lies below the horizontal for the 1.7 m eye: 0.039°, the
+    /// skyline the ray march finds there. The listed rise and set put the horizon at 0°, so the
+    /// skyline is measured from this level-ground horizon (ALGORITHM.md → "First and last light").
+    static let levelDip = sqrt(2 * eyeHeight * (1 - refraction) / Geodesy.earthRadius) * 180 / .pi
 
     struct Light: Sendable {
         /// First hidden → visible change of the local day (sun: first light; moon: clears the terrain).
@@ -172,26 +184,33 @@ enum TerrainHorizon {
         var visibleAllDay: Bool { visibleAtStart && first == nil && last == nil }
     }
 
-    /// Apparent altitude and azimuth (degrees, azimuth from north) of the body.
-    static func apparentPosition(_ body: Body, at date: Date, latitude: Double, longitude: Double) -> (altitude: Double, azimuth: Double) {
+    /// Apparent position of the body. The fork refracts the centre and the upper limb with the
+    /// refraction that rise and set assume, 34′ on the apparent horizon.
+    static func apparentPosition(_ body: Body, at date: Date, latitude: Double, longitude: Double) -> Apparent {
+        let degrees = 180 / Double.pi
+        func fromNorth(_ azimuth: Double) -> Double { (azimuth * degrees + 180).truncatingRemainder(dividingBy: 360) }
         switch body {
         case .sun:
             let pos = SunCalc.getSunPosition(timeAndDate: date, latitude: latitude, longitude: longitude)
-            // SunCalc's sun altitude is geometric; add astronomical refraction (h clamped to ≥ 0).
-            let h = max(0, pos.altitude)
-            let refraction = 0.0002967 / tan(h + 0.00312536 / (h + 0.08901179))
-            return ((pos.altitude + refraction) * 180 / .pi, (pos.azimuth * 180 / .pi + 180).truncatingRemainder(dividingBy: 360))
+            return Apparent(azimuth: fromNorth(pos.azimuth), altitude: pos.apparentAltitude * degrees,
+                            upperLimb: pos.upperLimbAltitude * degrees)
         case .moon:
-            // The fork's moon altitude already includes refraction.
             let pos = SunCalc.getMoonPosition(timeAndDate: date, latitude: latitude, longitude: longitude)
-            return (pos.altitude * 180 / .pi, (pos.azimuth * 180 / .pi + 180).truncatingRemainder(dividingBy: 360))
+            return Apparent(azimuth: fromNorth(pos.azimuth), altitude: pos.altitude * degrees,
+                            upperLimb: pos.upperLimbAltitude * degrees)
         }
+    }
+
+    /// Signed height of the upper limb above the skyline, in degrees. Over level ground or open sea
+    /// it is 0 at the listed rise and set.
+    static func clearance(_ body: Body, at date: Date, profile: HorizonProfile) -> Double {
+        let p = apparentPosition(body, at: date, latitude: profile.latitude, longitude: profile.longitude)
+        return p.upperLimb - (profile.skyline(atAzimuth: p.azimuth) + levelDip)
     }
 
     /// Visible once the upper limb clears the skyline.
     static func isVisible(_ body: Body, at date: Date, profile: HorizonProfile) -> Bool {
-        let p = apparentPosition(body, at: date, latitude: profile.latitude, longitude: profile.longitude)
-        return p.altitude + body.semiDiameter > profile.skyline(atAzimuth: p.azimuth)
+        clearance(body, at: date, profile: profile) > 0
     }
 
     private static func refine(_ body: Body, profile: HorizonProfile, before: Date, after: Date, rising: Bool) -> Date {

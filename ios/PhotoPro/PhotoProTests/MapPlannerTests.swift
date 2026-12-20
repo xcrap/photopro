@@ -152,20 +152,23 @@ struct MapPlannerTests {
         let zone = try #require(TimeZone(identifier: "America/New_York"))
         let day = PlannerDay(containing: try Date("2026-12-20T17:00:00Z", strategy: .iso8601), in: zone)
         let (lat, lon) = (40.7128, -74.006)
-        let profile = HorizonProfile(latitude: lat, longitude: lon, elevation: 0,
-                                     angles: [0], distances: [1000], sea: [true])
+        let profile = HorizonProfile.level(latitude: lat, longitude: lon)
         let sunrise = try #require(PlannerRays.events(.sun, day: day, lat: lat, lon: lon).first { $0.kind == .sunrise })
         for minutes in [0.0, 4] {
             let time = sunrise.time.addingTimeInterval(minutes * 60)
             for body in [SkyPath.Body.sun, .moon] {
                 let ray = PlannerRays.position(body, at: time, lat: lat, lon: lon)
-                let apparent = try #require(ray.apparentAltitude)
-                let semiDiameter = body == .sun ? 0.27 : 0.26
-                #expect(abs(PlannerRays.clearance(body, at: time, profile: profile) - (apparent + semiDiameter)) < 1e-9)
+                // Over level ground the clearance is the upper limb's altitude, which also places the ray.
+                let limb = try #require(ray.altitude)
+                #expect(abs(PlannerRays.clearance(body, at: time, profile: profile) - limb) < 1e-6)
+                // The readout is the centre: a semi-diameter lower, less the extra refraction lower down.
+                let centre = try #require(ray.apparentAltitude)
+                #expect(limb - centre > 0.2 && limb - centre < 0.28)
             }
             // At sunrise the readout is refracted, about half a degree above the geometric altitude.
             let sun = PlannerRays.position(.sun, at: time, lat: lat, lon: lon)
-            #expect(try #require(sun.apparentAltitude) - (sun.altitude ?? 0) > 0.4)
+            let geometric = SunCalculator.getSunPosition(date: time, lat: lat, lon: lon).altitude
+            #expect(try #require(sun.apparentAltitude) - geometric > 0.4)
         }
     }
 

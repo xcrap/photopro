@@ -4,7 +4,7 @@ import Foundation
 /// above: the horizon is a circle around the spot and a point at altitude h sits at
 /// radius × cos h.
 enum SkyPath {
-    enum Body: Sendable { case sun, moon }
+    typealias Body = TerrainHorizon.Body
 
     struct Point: Sendable {
         /// Degrees from north, clockwise.
@@ -13,40 +13,31 @@ enum SkyPath {
         var altitude: Double
     }
 
-    /// Altitude at which SunCalc's rise/set happen, so the path meets the horizon exactly at the rise/set directions:
-    /// the Sun's geometric altitude −0.833°, the Moon's refracted centre −0.34° (upper limb on the apparent horizon).
-    static func horizon(_ body: Body) -> Double { body == .sun ? -0.833 : -0.34 }
-
+    /// The path follows the apparent altitude of the upper limb. That is 0 at the listed rise and
+    /// set for either body, so the path meets the horizon exactly at the rise and set rays.
     private static func raw(_ body: Body, _ date: Date, _ lat: Double, _ lon: Double) -> (azimuth: Double, altitude: Double) {
-        switch body {
-        case .sun:
-            let pos = SunCalculator.getSunPosition(date: date, lat: lat, lon: lon)
-            return (pos.azimuth, pos.altitude)
-        case .moon:
-            return PlannerRays.moonPosition(at: date, lat: lat, lon: lon)
-        }
+        let apparent = TerrainHorizon.apparentPosition(body, at: date, latitude: lat, longitude: lon)
+        return (apparent.azimuth, apparent.upperLimb)
     }
 
     /// Where the body is at `date`, on the same scale as `runs` (altitude 0 = on the horizon).
     static func position(_ body: Body, at date: Date, lat: Double, lon: Double) -> (point: Point, up: Bool) {
         let pos = raw(body, date, lat, lon)
-        let altitude = pos.altitude - horizon(body)
-        return (Point(azimuth: pos.azimuth, altitude: altitude), altitude > 0)
+        return (Point(azimuth: pos.azimuth, altitude: pos.altitude), pos.altitude > 0)
     }
 
     /// The body's path between `start` and `end`, as runs of points while it is up. Each run
     /// starts/ends exactly on the horizon (interpolated rise/set) unless `start`/`end` cut it.
     static func runs(_ body: Body, from start: Date, to end: Date, lat: Double, lon: Double, stepMinutes: Double = 5) -> [[Point]] {
-        let h0 = horizon(body)
         var runs: [[Point]] = []
         var current: [Point]?
         var previous: (time: Date, altitude: Double)?
         var time = start
         while time <= end {
             let pos = raw(body, time, lat, lon)
-            let up = pos.altitude > h0
-            if let prev = previous, up != (prev.altitude > h0) {
-                let f = (h0 - prev.altitude) / (pos.altitude - prev.altitude)
+            let up = pos.altitude > 0
+            if let prev = previous, up != (prev.altitude > 0) {
+                let f = -prev.altitude / (pos.altitude - prev.altitude)
                 let crossing = prev.time.addingTimeInterval(f * time.timeIntervalSince(prev.time))
                 let onHorizon = Point(azimuth: raw(body, crossing, lat, lon).azimuth, altitude: 0)
                 if up {
@@ -59,7 +50,7 @@ enum SkyPath {
             } else if previous == nil && up {
                 current = []
             }
-            if up { current?.append(Point(azimuth: pos.azimuth, altitude: max(0, pos.altitude - h0))) }
+            if up { current?.append(Point(azimuth: pos.azimuth, altitude: pos.altitude)) }
             previous = (time, pos.altitude)
             time = time.addingTimeInterval(stepMinutes * 60)
         }

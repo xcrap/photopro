@@ -78,23 +78,10 @@ struct MoonModelTests {
         for _ in 0..<20 {
             let times = MoonCalculator.getMoonRiseSet(date: date, lat: 38.7223, lon: -9.1393, timeZone: zone)
             for event in [times.rise, times.set].compactMap({ $0 }) {
-                let altitude = PlannerRays.moonPosition(at: event, lat: 38.7223, lon: -9.1393).altitude
-                #expect(abs(altitude - SkyPath.horizon(.moon)) < 0.03)
+                // The path follows the upper limb, which is on the horizon at rise and set whatever the Moon's distance.
+                #expect(abs(SkyPath.position(.moon, at: event, lat: 38.7223, lon: -9.1393).point.altitude) < 0.001)
             }
             date = date.addingTimeInterval(86_400)
         }
-    }
-
-    /// Over a flat sea horizon the Moon clears the skyline within a minute after moonrise (USNO: Lisbon,
-    /// 2026-12-24 17:49 UTC), not minutes before it.
-    @Test func flatHorizonClearsAtMoonrise() throws {
-        let zone = try #require(TimeZone(identifier: "Europe/Lisbon"))
-        let date = try utc("2026-12-24T12:00:00Z")
-        let flat = HorizonProfile(latitude: 38.7223, longitude: -9.1393, elevation: 0, angles: [0], distances: [1000], sea: [true])
-        let rise = try #require(MoonCalculator.getMoonRiseSet(date: date, lat: 38.7223, lon: -9.1393, timeZone: zone).rise)
-        #expect(abs(rise.timeIntervalSince(try utc("2026-12-24T17:49:00Z"))) <= 60)
-        let clears = try #require(TerrainHorizon.light(.moon, on: date, profile: flat, timeZone: zone).first)
-        #expect(clears >= rise)
-        #expect(clears.timeIntervalSince(rise) < 60)
     }
 }

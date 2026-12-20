@@ -31,15 +31,30 @@ class PositionUtils {
 		return Constants.RAD() * (280.16 + 360.9856235 * d) - lw
 	}
 
-    /// Atmospheric refraction in radians — JS suncalc 1.9 `astroRefraction`.
-    /// Formula 16.4 of Meeus: 1.02 / tan(h + 10.26 / (h + 5.10)) with h in degrees (arc minutes),
-    /// converted to radians. Only valid for positive altitudes, so negative ones are clamped to 0.
+    /// Standard refraction at the apparent horizon, 34′ (USNO, Meeus ch. 15), in radians. Sunrise,
+    /// sunset, moonrise and moonset assume it.
+    static let horizonRefraction: Double = 34.0 / 60 * Constants.RAD()
+
+    /// The refraction formula has its maximum at this true altitude, −1.897°, in radians.
+    static let refractionFloor: Double = sqrt(0.00312536) - 0.08901179
+
+    /// Numerator that makes the formula give `horizonRefraction` at a true altitude of −34′: 1.007′
+    /// in radians, where JS suncalc has 1.02′.
+    static let refractionScale: Double = horizonRefraction
+        * tan(-horizonRefraction + 0.00312536 / (0.08901179 - horizonRefraction))
+
+    /// Atmospheric refraction in radians for a true (airless) altitude `h` in radians: the apparent
+    /// altitude is `h + getAstroRefraction(h)`.
+    ///
+    /// Formula 16.4 of Meeus with the constants of JS suncalc 1.9 `astroRefraction`,
+    /// 1.02 / tan(h + 10.26 / (h + 5.10)) with h in degrees and the result in arc minutes, scaled by
+    /// 0.9873 so that a point on the apparent horizon (true altitude −34′) is refracted by exactly
+    /// 34′, as rise and set assume. JS suncalc clamps h at 0, which leaves only 29′ below the
+    /// horizon. Here h is clamped at −1.897°, where the formula peaks at 0.735°, so the apparent
+    /// altitude keeps rising with the true altitude.
     class func getAstroRefraction(h: Double) -> Double {
-        var hCalc: Double = h
-        if hCalc < 0 {
-            hCalc = 0
-        }
-        return 0.0002967 / tan(hCalc + 0.00312536 / (hCalc + 0.08901179))
+        let hCalc: Double = max(h, refractionFloor)
+        return refractionScale / tan(hCalc + 0.00312536 / (hCalc + 0.08901179))
     }
 }
 

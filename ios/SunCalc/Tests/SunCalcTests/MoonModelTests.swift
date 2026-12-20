@@ -46,6 +46,7 @@ struct MoonModelTests {
     ])
     func positionMatchesHorizons(latitude: Double, longitude: Double, time: String, elevation: Double, azimuth: Double) throws {
         let position = SunCalc.getMoonPosition(timeAndDate: try utc(time), latitude: latitude, longitude: longitude)
+        #expect(abs(position.geometricAltitude / degree - elevation) < 0.01)
         let refracted = elevation + PositionUtils.getAstroRefraction(h: elevation * degree) / degree
         #expect(abs(position.altitude / degree - refracted) < 0.01)
         let fromNorth = position.azimuth / degree + 180
@@ -119,11 +120,82 @@ struct MoonModelTests {
         }
     }
 
-    /// At rise and set the upper limb sits on the horizon: the refracted centre is about 0.34° below it.
-    @Test func riseHappensWithTheUpperLimbOnTheHorizon() throws {
+    /// At rise and set the upper limb sits on the apparent horizon: its geometric altitude is −34′ and
+    /// the position reports its apparent altitude as 0. USNO for 2026-12-24 at Lisbon: set 08:30, rise 17:49.
+    @Test func riseAndSetHappenWithTheUpperLimbOnTheHorizon() throws {
         let start = try utc("2026-12-24T00:00:00Z")
-        let rise = try #require(SunCalc.getMoonTimes(date: start, latitude: 38.7223, longitude: -9.1393).rise)
-        let altitude = SunCalc.getMoonPosition(timeAndDate: rise, latitude: 38.7223, longitude: -9.1393).altitude / degree
-        #expect(abs(altitude - -0.34) < 0.03)
+        let times = SunCalc.getMoonTimes(date: start, latitude: 38.7223, longitude: -9.1393)
+        let rise = try #require(times.rise)
+        let set = try #require(times.set)
+        #expect(abs(rise.timeIntervalSince(try utc("2026-12-24T17:49:00Z"))) <= 45)
+        #expect(abs(set.timeIntervalSince(try utc("2026-12-24T08:30:00Z"))) <= 45)
+        for event in [rise, set] {
+            let position = SunCalc.getMoonPosition(timeAndDate: event, latitude: 38.7223, longitude: -9.1393)
+            #expect(abs((position.geometricAltitude + position.semiDiameter) / degree - -34.0 / 60) < 0.0005)
+            #expect(abs(position.upperLimbAltitude / degree) < 0.0005)
+            // The centre is refracted less than the limb's 34′ would suggest: 37′ at −0.85°.
+            #expect(abs(position.altitude / degree - -0.23) < 0.02)
+        }
+    }
+
+    /// Moons that only graze the horizon, where a small error in altitude moves the time by minutes or
+    /// removes the event. USNO: Tromsø 2026-09-29 sets 12:20 and rises 12:54; Longyearbyen 2026-09-13
+    /// rises 12:00 and sets 12:34, and stays below the horizon on the 14th.
+    @Test(arguments: [
+        (69.6492, 18.9553, "2026-09-29T00:00:00Z", "2026-09-29T12:54:00Z", "2026-09-29T12:20:00Z"),
+        (78.2232, 15.6267, "2026-09-13T00:00:00Z", "2026-09-13T12:00:00Z", "2026-09-13T12:34:00Z")
+    ])
+    func grazingMoonsRiseAndSetWithTheUpperLimbOnTheHorizon(
+        latitude: Double, longitude: Double, day: String, usnoRise: String, usnoSet: String
+    ) throws {
+        let times = SunCalc.getMoonTimes(date: try utc(day), latitude: latitude, longitude: longitude)
+        let rise = try #require(times.rise)
+        let set = try #require(times.set)
+        #expect(abs(rise.timeIntervalSince(try utc(usnoRise))) <= 45)
+        #expect(abs(set.timeIntervalSince(try utc(usnoSet))) <= 45)
+        for event in [rise, set] {
+            let position = SunCalc.getMoonPosition(timeAndDate: event, latitude: latitude, longitude: longitude)
+            #expect(abs(position.upperLimbAltitude / degree) < 0.0005)
+        }
+        // Up between the two only when it rises first, as at Longyearbyen.
+        let between = Date(timeIntervalSince1970: (rise.timeIntervalSince1970 + set.timeIntervalSince1970) / 2)
+        let limb = SunCalc.getMoonPosition(timeAndDate: between, latitude: latitude, longitude: longitude).upperLimbAltitude
+        #expect((limb > 0) == (rise < set))
+        #expect(abs(limb / degree) < 0.1)
+    }
+
+    @Test func longyearbyenMoonStaysDownTheDayAfterItsGraze() throws {
+        let times = SunCalc.getMoonTimes(date: try utc("2026-09-14T00:00:00Z"), latitude: 78.2232, longitude: 15.6267)
+        #expect(times.rise == nil && times.set == nil && times.alwaysDown)
+    }
+
+    /// Refraction is pinned to the 34′ that rise and set assume on the apparent horizon, and stays a
+    /// standard curve: within 0.5′ of Bennett's formula (Meeus 16.3), which takes the apparent altitude.
+    @Test func refractionIsThirtyFourMinutesOnTheApparentHorizon() {
+        let horizon = PositionUtils.horizonRefraction
+        #expect(abs(horizon / degree - 34.0 / 60) < 1e-12)
+        #expect(abs(PositionUtils.getAstroRefraction(h: -horizon) - horizon) < 1e-12)
+
+        for trueAltitude in stride(from: -34.0 / 60, through: 90, by: 0.25) {
+            let refraction = PositionUtils.getAstroRefraction(h: trueAltitude * degree) / degree
+            let apparent = trueAltitude + refraction
+            let bennett = 1 / tan((apparent + 7.31 / (apparent + 4.4)) * degree) / 60
+            #expect(abs(refraction - bennett) < 0.5 / 60, "true altitude \(trueAltitude)")
+        }
+    }
+
+    /// The apparent altitude keeps rising with the true altitude, also below the horizon, where JS
+    /// suncalc holds the refraction at its value for 0° (29′).
+    @Test func apparentAltitudeRisesWithTheTrueAltitude() {
+        var previous = -Double.infinity
+        for trueAltitude in stride(from: -6.0, through: 6, by: 0.01) {
+            let apparent = trueAltitude + PositionUtils.getAstroRefraction(h: trueAltitude * degree) / degree
+            #expect(apparent > previous)
+            previous = apparent
+        }
+        let floor = PositionUtils.refractionFloor
+        #expect(abs(floor / degree - -1.897) < 0.001)
+        #expect(PositionUtils.getAstroRefraction(h: -5 * degree) == PositionUtils.getAstroRefraction(h: floor))
+        #expect(abs(PositionUtils.getAstroRefraction(h: floor) / degree - 0.736) < 0.001)
     }
 }
