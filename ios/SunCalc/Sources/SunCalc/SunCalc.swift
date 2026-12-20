@@ -33,7 +33,7 @@ public class SunCalc {
 	/// Sun at −4° setting (end of the evening golden hour, start of the evening blue hour).
 	public var blueHour: Date?
 
-	/// The Sun's times for the solar day whose upper transit is nearest `date` (see `init`).
+	/// The Sun's times for the solar day around `date` (see `init`). Pass 12:00 local time.
 	public class func getTimes(date: Date, latitude: Double, longitude: Double) -> SunCalc {
 		return SunCalc(date: date, latitude: latitude, longitude: longitude)
 	}
@@ -155,8 +155,9 @@ public class SunCalc {
         return MoonTimes(rise: rise, set: set, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
     }
 
-	/// Times for the solar day whose upper transit (solar noon) is nearest `date`: from the lower
-	/// transit before it to the lower transit after it.
+	/// Times for one solar day: from the lower transit before its solar noon to the lower transit
+	/// after it. The day is the one whose mean-Sun transit is nearest `date`, which within a quarter
+	/// of an hour of the midpoint between two solar noons can be the farther of the two.
 	///
 	/// Each time is found on the same position as `getSunPosition`: the transits by the hour angle,
 	/// the altitude crossings by bisection to half a second, the morning one between the first lower

@@ -99,7 +99,7 @@ final class SunCalcTests: XCTestCase {
         // The Sun and the Moon are both within 0.01° of JPL's, which is 0.0002 of the fraction at a quarter.
         let moonIllum: MoonIllumination = SunCalc.getMoonIllumination(timeAndDate: date)
         let degree = Constants.PI() / 180
-        XCTAssertEqual(moonIllum.fraction, 0.491151, accuracy: 0.0005)
+        XCTAssertEqual(moonIllum.fraction, 0.491151, accuracy: 0.0002)
         XCTAssertEqual(moonIllum.phase, 0.752816, accuracy: 0.0002)
         XCTAssertEqual(moonIllum.angle, 96.127 * degree, accuracy: 0.2 * degree)
 	}

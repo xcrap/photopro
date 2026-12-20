@@ -43,7 +43,10 @@ struct SunModelTests {
         (50.5, 30.5, "2013-03-05", ["04:01", "04:34", "10:09", "15:46", "16:19"])
     ]
 
-    private static let usnoArcticAutumn: [(Double, Double, String, [String])] = [
+    private static let usnoOwnDays: [(Double, Double, String, [String])] = [
+        (38.7223, -9.1393, "2026-06-21", ["05:12", "12:38", "20:05"]),
+        (37.741, -25.67, "2026-12-21", ["08:54", "13:41", "18:27"]),
+        (50.5, 30.5, "2013-03-05", ["04:34", "10:09", "15:46"]),
         (69.6492, 18.9553, "2026-09-29", ["04:51", "10:35", "16:16"]),
         (78.2232, 15.6267, "2026-09-13", ["03:22", "10:53", "18:20"]),
         (78.2232, 15.6267, "2026-09-14", ["03:29", "10:53", "18:12"])
@@ -102,9 +105,11 @@ struct SunModelTests {
         }
     }
 
-    /// Sunrise, solar noon and sunset on the days of the grazing moons of `MoonModelTests`.
-    @Test(arguments: usnoArcticAutumn)
-    func arcticAutumnTimesMatchUSNO(latitude: Double, longitude: Double, day: String, usno: [String]) throws {
+    /// Sunrise, solar noon and sunset of the solar day returned for noon UT, on days when all three
+    /// fall inside that UT day, so a time listed under the wrong day fails. The last three are the
+    /// days of the grazing moons of `MoonModelTests`.
+    @Test(arguments: usnoOwnDays)
+    func ownSolarDayMatchesUSNO(latitude: Double, longitude: Double, day: String, usno: [String]) throws {
         let times = SunCalc.getTimes(date: try utc(day + "T12:00:00Z"), latitude: latitude, longitude: longitude)
         for (listed, time) in zip([times.sunrise, times.solarNoon, times.sunset], usno) {
             let reference = try utc("\(day)T\(time):00Z")
@@ -171,30 +176,48 @@ struct SunModelTests {
         }
     }
 
-    /// Each altitude has both its times or neither, on every day of a year in the Arctic, and a time
-    /// that is listed is in order around solar noon.
-    @Test func everyAltitudeHasBothTimesOrNeither() throws {
+    /// On every day of a year in the Arctic, a listed time has the Sun at its altitude, and an
+    /// altitude without times is one the Sun does not cross twice in that solar day: the Sun stays
+    /// below it at solar noon, or is above it at one of the two lower transits.
+    @Test func listedTimesAreAtTheirAltitudeAndAbsentOnesAreNotCrossedTwice() throws {
+        let (latitude, longitude) = (69.6492, 18.9553)
         let start = try utc("2026-01-01T12:00:00Z")
-        let pairs: [(KeyPath<SunCalc, Date?>, KeyPath<SunCalc, Date?>)] = [
-            (\.sunrise, \.sunset), (\.sunriseEnd, \.sunsetStart), (\.dawn, \.dusk), (\.nauticalDawn, \.nauticalDusk),
-            (\.nightEnd, \.night), (\.goldenHourEnd, \.goldenHour), (\.blueHourEnd, \.blueHour)
+        let pairs: [(Double, KeyPath<SunCalc, Date?>, KeyPath<SunCalc, Date?>)] = [
+            (-0.833, \.sunrise, \.sunset), (-0.3, \.sunriseEnd, \.sunsetStart), (-6, \.dawn, \.dusk),
+            (-12, \.nauticalDawn, \.nauticalDusk), (-18, \.nightEnd, \.night), (6, \.goldenHourEnd, \.goldenHour),
+            (-4, \.blueHourEnd, \.blueHour)
         ]
+        func altitude(_ date: Date) -> Double {
+            SunCalc.getSunPosition(timeAndDate: date, latitude: latitude, longitude: longitude).altitude / degree
+        }
         var daysWithoutSunrise = 0
+        var singleCrossings = 0
         for day in 0..<365 {
-            let times = SunCalc.getTimes(date: start.addingTimeInterval(Double(day) * 86400), latitude: 69.6492, longitude: 18.9553)
-            let noon = try #require(times.solarNoon)
-            for (morning, evening) in pairs {
-                let rise = times[keyPath: morning]
-                let set = times[keyPath: evening]
-                #expect((rise == nil) == (set == nil))
-                if let rise, let set {
-                    #expect(rise < noon && noon < set)
+            let date = start.addingTimeInterval(Double(day) * 86400)
+            let times = SunCalc.getTimes(date: date, latitude: latitude, longitude: longitude)
+            let next = SunCalc.getTimes(date: date.addingTimeInterval(86400), latitude: latitude, longitude: longitude)
+            // The solar day runs from its own nadir to the next day's.
+            let before = altitude(try #require(times.nadir))
+            let noon = altitude(try #require(times.solarNoon))
+            let after = altitude(try #require(next.nadir))
+            for (h, morning, evening) in pairs {
+                if let rise = times[keyPath: morning], let set = times[keyPath: evening] {
+                    #expect(abs(altitude(rise) - h) < 0.002)
+                    #expect(abs(altitude(set) - h) < 0.002)
+                    #expect(before < h && noon > h && after < h)
+                } else {
+                    #expect(times[keyPath: morning] == nil && times[keyPath: evening] == nil)
+                    #expect(noon < h || before > h || after > h)
+                    if noon > h, (before > h) != (after > h) { singleCrossings += 1 }
                 }
             }
             if times.sunrise == nil { daysWithoutSunrise += 1 }
         }
         // Tromsø: about two months of midnight sun and seven weeks of polar night.
         #expect((95...125).contains(daysWithoutSunrise))
+        // The only crossings left out are the single ones on the day a spell begins or ends: two days a
+        // year for each of the six altitudes the Sun stays above for part of the summer (all but +6°).
+        #expect(singleCrossings == 12)
     }
 
     /// The Sun's distance feeds the Moon's phase angle: 0.9833 AU in early January, 1.0167 AU in early July.

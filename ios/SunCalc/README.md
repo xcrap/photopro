@@ -46,6 +46,11 @@ SunCalc.getTimes(date: localNoon, latitude: latitude, longitude: longitude)
 
 Each crossing is optional. For example, sunrise can be absent at high latitudes.
 
+In this fork every time is solved on the position that `getSunPosition` returns: solar noon and `nadir` are
+the upper transit and the lower transit before it, and each altitude's two times are found by bisection
+between the lower transits and solar noon. An altitude has both its times or neither: the pair is listed
+only when the Sun is below the altitude at both lower transits and above it at solar noon.
+
 | Property        | Description                                                              |
 | --------------- | ------------------------------------------------------------------------ |
 | `sunrise`       | sunrise (top edge of the sun appears on the horizon)                     |
@@ -73,10 +78,17 @@ SunCalc.getSunPosition(timeAndDate: date, latitude: latitude, longitude: longitu
 
 Returns an object with the following properties:
 
- * `altitude`: sun altitude above the horizon in radians,
+ * `altitude`: geometric (airless) altitude of the sun's centre above the horizon in radians,
  e.g. `0` at the horizon and `PI/2` at the zenith (straight over your head)
+ * `apparentAltitude`: the same with refraction
+ * `upperLimbAltitude`: apparent altitude of the sun's top edge, `0` at sunrise and sunset
  * `azimuth`: sun azimuth in radians (direction along the horizon, measured from south to west),
  e.g. `0` is south and `Double.pi * 3/4` is northwest
+
+In this fork the Sun follows Meeus, "Astronomical Algorithms" (2nd ed.), chapter 25 (low accuracy, 0.01°)
+at TT = UT + 69 s, with aberration, the nutation of chapter 22 and apparent sidereal time. Refraction is the
+suncalc formula scaled to 34′ on the apparent horizon, the value that sunrise, sunset, moonrise and moonset
+assume, and it continues below the horizon.
 
 
 ## Moon position
@@ -88,6 +100,9 @@ SunCalc.getMoonPosition(timeAndDate: date, latitude: latitude, longitude: longit
 Returns an object with the following properties:
 
  * `altitude`: topocentric apparent altitude of the centre of the moon above the horizon in radians, refraction included
+ * `geometricAltitude`: the same without refraction
+ * `semiDiameter`: the moon's angular semi-diameter in radians, as moonrise and moonset use it
+ * `upperLimbAltitude`: apparent altitude of the moon's top edge, `0` at moonrise and moonset
  * `azimuth`: moon azimuth in radians (from south, positive westward, like the sun's)
  * `distance`: geocentric distance to moon in kilometers
  * `parallacticAngle`: parallactic angle of the moon in radians

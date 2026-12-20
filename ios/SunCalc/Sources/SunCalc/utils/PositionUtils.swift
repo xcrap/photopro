@@ -38,7 +38,7 @@ class PositionUtils {
     /// 1.02 / tan(h + 10.26 / (h + 5.10)) with h in degrees and the result in arc minutes, scaled by
     /// 0.9873 so that a point on the apparent horizon (true altitude −34′) is refracted by exactly
     /// 34′, as rise and set assume. JS suncalc clamps h at 0, which leaves only 29′ below the
-    /// horizon. Here h is clamped at −1.897°, where the formula peaks at 0.735°, so the apparent
+    /// horizon. Here h is clamped at −1.897°, where the formula peaks at 0.736°, so the apparent
     /// altitude keeps rising with the true altitude.
     class func getAstroRefraction(h: Double) -> Double {
         let hCalc: Double = max(h, refractionFloor)
