@@ -23,7 +23,7 @@ Day-dependent calculations all use location-local days:
 - Daily weather grouping and candidate hours
 - Calendar month for folk names, blue moons and black moons
 
-A live selection follows the clock and refreshes on foreground. A pinned date keeps its year, month and day in the location time zone. Moonrise, moonset, terrain and sky path scans use the interval from the start of the selected local day up to the next start of day. A change to daylight saving can shorten or lengthen that interval.
+A live selection follows the clock and refreshes on foreground. Choosing today's local date, with the arrows or the date picker, returns to the live selection; only a map event preview pins today. A pinned date keeps its year, month and day in the location time zone. Moonrise, moonset, terrain and sky path scans use the interval from the start of the selected local day up to the next start of day. A change to daylight saving can shorten or lengthen that interval.
 
 Day differences compare local noons to handle days that begin at 01:00. A pinned date uses local noon for positions and the beginning of the day for event searches. The map slider measures elapsed minutes from the first valid instant of the local date. An event preview retains the exact instant until the user moves the slider.
 

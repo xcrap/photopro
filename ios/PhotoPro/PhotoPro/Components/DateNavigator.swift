@@ -47,7 +47,7 @@ struct DateNavigator: View {
             NavigationStack {
                 DatePicker("Select date", selection: Binding(
                     get: { plan.date(in: zone) },
-                    set: { plan.select($0, in: zone) }
+                    set: { plan.choose($0, in: zone) }
                 ), displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .environment(\.timeZone, zone)
