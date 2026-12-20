@@ -9,6 +9,13 @@ struct HomePage: View {
 
     private var zone: TimeZone { location.timeZone }
 
+    /// The location status, with a warning when the times may not be in the place's own zone.
+    private var zoneNotice: String {
+        if location.timeZoneIdentifier == nil { return "\(location.statusDescription), using device time" }
+        if location.isTimeZoneUnconfirmed { return "\(location.statusDescription), time zone not confirmed" }
+        return location.statusDescription
+    }
+
     var body: some View {
         let date = plan.date(in: zone)
         let reference = plan.eventsStart(in: zone)
@@ -19,12 +26,12 @@ struct HomePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 DateNavigator()
-                if (location.timeZoneIdentifier == nil && !location.isResolvingTimeZone) || location.gpsStatus == .denied || location.gpsStatus == .error {
+                if (location.timeZoneIdentifier == nil && !location.isResolvingTimeZone) || location.isTimeZoneUnconfirmed
+                    || location.gpsStatus == .denied || location.gpsStatus == .error {
                     NavigationLink {
                         SettingsPage()
                     } label: {
-                        Label(location.timeZoneIdentifier == nil ? "\(location.statusDescription), using device time" : location.statusDescription,
-                              systemImage: "location.slash")
+                        Label(zoneNotice, systemImage: "location.slash")
                             .font(.subheadline)
                             .foregroundStyle(Theme.scoreFair)
                             .frame(minHeight: 44)

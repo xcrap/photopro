@@ -152,7 +152,8 @@ final class PlanningFlowTests: XCTestCase {
         capture("Alignments")
         mapLink.tap()
 
-        // The map opens on the alignment's day, at its moonrise or moonset.
+        // The map opens on the day of the alignment's moon event, at its moonrise or moonset. Here
+        // that is the card's day: a pair only straddles midnight where the Sun sets near midnight.
         let time = app.sliders["mapTimeSlider"]
         XCTAssertTrue(time.waitForExistence(timeout: 10))
         XCTAssertTrue(app.segmentedControls.buttons["Moon"].isSelected)

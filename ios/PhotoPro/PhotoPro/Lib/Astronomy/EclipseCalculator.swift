@@ -159,6 +159,15 @@ enum EclipseCalculator {
         return inPath ? eclipse.type : .partial
     }
 
+    /// The local type is the central one only because the place is inside a path region. Those
+    /// regions are bounding boxes, far wider than the path itself, so the place may still see a
+    /// partial eclipse. The Azores override is exact.
+    static func isRoughPathMatch(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Bool {
+        guard eclipse.category == .solar, eclipse.type != .partial,
+              getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) == nil else { return false }
+        return localType(eclipse, lat: lat, lon: lon) == eclipse.type
+    }
+
     /// A penumbral lunar eclipse with a magnitude below this is not noticeable to the eye.
     static let visiblePenumbralMagnitude = 0.6
 

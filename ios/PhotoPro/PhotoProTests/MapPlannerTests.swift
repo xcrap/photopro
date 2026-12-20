@@ -61,6 +61,58 @@ struct MapPlannerTests {
         }
     }
 
+    @Test @MainActor func aTimeChosenOnTheLiveDayKeepsItsDayPastMidnight() throws {
+        let zone = try #require(TimeZone(identifier: "America/New_York"))
+        // 23:30 on March 9 in New York, a time chosen for 23:40, then 20 seconds after midnight.
+        let evening = try Date("2027-03-10T04:30:00Z", strategy: .iso8601)
+        let chosen = try Date("2027-03-10T04:40:00Z", strategy: .iso8601)
+        let afterMidnight = try Date("2027-03-10T05:00:20Z", strategy: .iso8601)
+        let shared = PlanningStore(now: evening)
+
+        var preview = MapPreview()
+        preview.show(chosen, in: zone)
+        // A clock tick inside the day changes nothing.
+        preview.keepDay(from: evening, to: evening.addingTimeInterval(30), in: zone, shared: shared)
+        #expect(preview.day == nil)
+
+        shared.refresh(at: afterMidnight)
+        // While following the clock, the planner moves to the new day with it.
+        var following = MapPreview()
+        following.keepDay(from: evening, to: afterMidnight, in: zone, shared: shared)
+        #expect(following.day == nil)
+
+        preview.keepDay(from: evening, to: afterMidnight, in: zone, shared: shared)
+        let plan = preview.plan(shared: shared)
+        let day = PlannerDay(containing: plan.date(in: zone), in: zone)
+        #expect(!plan.isLive)
+        #expect(shared.isLive)
+        #expect(AstroDateHelper.isSameDay(day.start, evening, in: zone))
+        #expect(preview.time(on: day, plan: plan) == chosen)
+
+        // Now follows the clock again, on the new day.
+        preview.resume(shared)
+        #expect(preview.day == nil)
+        #expect(preview.instant == nil)
+    }
+
+    @Test func theDaysOwnSunsetIsKeptWhenTwoFallInsideTheLocalDay() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        let (lat, lon) = Self.reykjavik
+        // 1 July 2027: the sunset of 30 June comes seconds after midnight, the day's own just before the next.
+        let july1 = try reykjavikDay("2027-07-01T12:00:00Z")
+        let own = SunCalculator.getSunTimes(date: july1.start, lat: lat, lon: lon, timeZone: zone)
+        let times = PlannerRays.sunRiseSet(day: july1, lat: lat, lon: lon)
+        let sunset = try #require(times.set)
+        #expect(sunset == own.sunset)
+        #expect(july1.end.timeIntervalSince(sunset) < 300)
+        #expect(try #require(times.rise) < sunset)
+
+        // 15 June 2027: the day's own sunset comes after midnight and the one before it fell on 14 June.
+        let none = PlannerRays.sunRiseSet(day: try reykjavikDay("2027-06-15T12:00:00Z"), lat: lat, lon: lon)
+        #expect(none.rise != nil)
+        #expect(none.set == nil)
+    }
+
     @Test @MainActor func eventOnAnotherDayUsesAPrivateDay() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
         let now = try Date("2027-01-02T18:00:00Z", strategy: .iso8601)

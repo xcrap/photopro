@@ -99,6 +99,14 @@ struct AlignmentTests {
         let yesterday = OpportunityQuery(day: AstroDateHelper.addDays(-1, to: noon, in: zone), coordinateKey: key, zone: zone)
         #expect(store.upcoming(for: yesterday, from: yesterday.start, live: false) == nil)
 
+        // A day far ahead waits for its own scan: this one covers little of the year after it.
+        let nextWeek = OpportunityQuery(
+            day: AstroDateHelper.addDays(OpportunityStore.standInDays, to: noon, in: zone), coordinateKey: key, zone: zone)
+        #expect(store.upcoming(for: nextWeek, from: nextWeek.start, live: false) != nil)
+        let later = OpportunityQuery(
+            day: AstroDateHelper.addDays(OpportunityStore.standInDays + 1, to: noon, in: zone), coordinateKey: key, zone: zone)
+        #expect(store.upcoming(for: later, from: later.start, live: false) == nil)
+
         await store.load(tomorrow, latitude: 37.741, longitude: -25.67)
         let own = try #require(store.upcoming(for: tomorrow, from: tomorrow.start, live: false))
         #expect(own.prefix(standIn.count).map(\.id) == standIn.map(\.id))

@@ -44,7 +44,7 @@ struct ContentView: View {
             location.refreshIfStale()
             while !Task.isCancelled {
                 plan.refresh()
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(PlanningStore.nextTick(after: Date(), in: location.timeZone)))
             }
         }
     }

@@ -22,6 +22,7 @@ struct MapPlannerPage: View {
     @State private var position: MapCameraPosition = .automatic
     @State private var visibleRegion: MKCoordinateRegion?
     @State private var metersPerPoint: Double?
+    @State private var camera: MapCamera?
     /// Resets when the drag ends or the system cancels it.
     @GestureState private var dragCoordinate: CLLocationCoordinate2D?
     @State private var showImagery = false
@@ -153,8 +154,9 @@ struct MapPlannerPage: View {
             visibleRegion = region
             search.region = region
         }
-        .onChange(of: sharedPlan.now) {
-            preview.day?.store.refresh(at: sharedPlan.now)
+        .onChange(of: sharedPlan.now) { old, new in
+            preview.day?.store.refresh(at: new)
+            preview.keepDay(from: old, to: new, in: zone, shared: sharedPlan)
         }
         .onChange(of: preview.day?.dayChanged == true) {
             preview.applyDayChange(to: sharedPlan, in: zone)
@@ -166,6 +168,10 @@ struct MapPlannerPage: View {
         }
         .onChange(of: locationStore.gpsStatus) {
             if locationStore.gpsStatus == .granted { recenter() }
+        }
+        .onChange(of: locationStore.gpsMoves) {
+            // A fix refreshed on return to the app changes no status, but it moves the pin.
+            recenter()
         }
         .task(id: locationStore.coordinateKey) {
             await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude)
@@ -259,6 +265,7 @@ struct MapPlannerPage: View {
             .environment(\.colorScheme, .dark)
             .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region
+                camera = context.camera
                 search.region = context.region
                 if let scale = Self.metersPerPoint(proxy, around: context.camera.centerCoordinate) {
                     metersPerPoint = scale
@@ -305,10 +312,16 @@ struct MapPlannerPage: View {
         .accessibilityHint("Drag to move the location")
     }
 
+    /// Without a span, keep the zoom, heading and tilt. The visible region of a tilted camera
+    /// reaches towards the horizon, so its span would zoom far out.
     private func recenter(span: MKCoordinateSpan? = nil) {
-        let span = span ?? visibleRegion?.span ?? Self.defaultSpan
         withAnimation(reduceMotion ? nil : .default) {
-            position = .region(MKCoordinateRegion(center: pin, span: span))
+            if span == nil, let camera {
+                position = .camera(MapCamera(centerCoordinate: pin, distance: camera.distance,
+                                             heading: camera.heading, pitch: camera.pitch))
+            } else {
+                position = .region(MKCoordinateRegion(center: pin, span: span ?? visibleRegion?.span ?? Self.defaultSpan))
+            }
         }
     }
 
@@ -476,6 +489,13 @@ struct MapPreview {
     /// The shown instant, kept by clock time on another day; otherwise the plan's own time.
     func time(on day: PlannerDay, plan: PlanningStore) -> Date {
         instant.map { day.matching($0.time, from: $0.zone) } ?? plan.date(in: day.timeZone)
+    }
+
+    /// Midnight passed while a chosen time was showing on the live day. That time belongs to the
+    /// day it was chosen on, so keep that day as a private one, as an event on another day has.
+    mutating func keepDay(from old: Date, to new: Date, in zone: TimeZone, shared: PlanningStore) {
+        guard day == nil, instant != nil, shared.isLive, !AstroDateHelper.isSameDay(old, new, in: zone) else { return }
+        day = MapPreviewDay(time: old, in: zone, now: new)
     }
 
     /// Today: follow the clock again.

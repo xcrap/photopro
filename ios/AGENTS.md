@@ -33,7 +33,8 @@ then the Open-Meteo forecast, falling back to the device's). Never use `Calendar
 | `getMoonIllumination()` | Exact timestamp | — |
 
 Polar day/night events are `nil` — never substitute another time. Moon distance and full/new moon
-instants come from `MoonEphemeris` (Meeus ch. 47), not SunCalc.
+instants come from `MoonEphemeris`, which reads the Meeus ch. 47 longitude and distance from the
+SunCalc fork (`SunCalc.getMoonEclipticPosition`), not from `getMoonPosition()`.
 
 ## Key Patterns
 - `enum` for namespace-like groupings (e.g., `SunCalculator`, `Formatting`)

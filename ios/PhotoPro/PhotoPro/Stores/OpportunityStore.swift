@@ -26,11 +26,14 @@ final class OpportunityStore {
     nonisolated static let days = 365
     /// Live mode keeps an alignment in progress until this long after its later event.
     nonisolated static let grace: TimeInterval = 15 * 60
+    /// A finished scan stands in for a later day that starts at most this many days after it.
+    nonisolated static let standInDays = 7
     private var scans: [(query: OpportunityQuery, events: [ProximityEvent])] = []
 
     /// Alignments from `start`. A pinned day lists those that begin on or after `start`, and live
     /// mode keeps one until 15 minutes after its later event. Until the scan for a new local day
-    /// finishes, the most recent scan for the same place and time zone that covers it stands in.
+    /// finishes, a recent scan for the same place and time zone stands in if it began at most a week
+    /// earlier. An older one would miss most of the year ahead and could wrongly look empty.
     func upcoming(for query: OpportunityQuery, from start: Date, live: Bool) -> [ProximityEvent]? {
         let scan = scans.first { $0.query == query } ?? scans.first { covers($0.query, query) }
         return scan?.events.filter { event in
@@ -41,7 +44,7 @@ final class OpportunityStore {
 
     private func covers(_ scanned: OpportunityQuery, _ query: OpportunityQuery) -> Bool {
         scanned.coordinateKey == query.coordinateKey && scanned.zone == query.zone && scanned.start <= query.start
-            && query.start < AstroDateHelper.addDays(Self.days, to: scanned.start, in: query.zone)
+            && query.start <= AstroDateHelper.addDays(Self.standInDays, to: scanned.start, in: query.zone)
     }
 
     func load(_ query: OpportunityQuery, latitude: Double, longitude: Double) async {

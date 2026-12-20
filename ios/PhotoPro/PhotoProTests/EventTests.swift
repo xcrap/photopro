@@ -44,13 +44,36 @@ struct EventTests {
         #expect(sun.altitude < -18)
     }
 
+    @Test func everyBundledShowerLongitudeIsInsideTheSearchWindow() {
+        // Outside the window the search falls back to an estimate that can be days out.
+        let longitudes = MeteorCalculator.bundledSolarLongitudes
+        #expect(!longitudes.isEmpty && longitudes.count == MeteorCalculator.bundledShowerCount * 3)
+        for year in 2024...2045 {
+            for longitude in longitudes {
+                let found = SolarLongitude.findDateForSolarLongitude(longitude, year: year)
+                var residual = SolarLongitude.getSolarLongitudeJ2000(found) - longitude
+                if residual > 180 { residual -= 360 }
+                if residual < -180 { residual += 360 }
+                #expect(abs(residual) < 0.01, "λ \(longitude)° in \(year) is off by \(residual)°")
+            }
+        }
+    }
+
+    @Test func orionidsStartOnTheirOwnLongitudeIn2027() throws {
+        // λ 189° is 5.06 days after the uniform-motion estimate, outside the old ±5-day window.
+        let found = SolarLongitude.findDateForSolarLongitude(189, year: 2027)
+        #expect(abs(found.timeIntervalSince(try date("2027-10-02T19:33:00Z"))) < 1800)
+    }
+
     @Test func solarLongitudeOfDateIsUnchangedForTheMoon() throws {
+        // Meeus, Example 25.a: the Sun's true longitude at 1992 October 13.0 TD is 199.90988°.
+        #expect(abs(SolarLongitude.getSolarLongitude(try date("1992-10-13T00:00:00Z")) - 199.90988) < 0.002)
         let instant = try date("2027-01-01T00:00:00Z")
         let difference = SolarLongitude.getSolarLongitude(instant) - SolarLongitude.getSolarLongitudeJ2000(instant)
         #expect(abs(difference - 0.377) < 0.001)
     }
 
-    @Test func listsKeepAShowerForTwelveHoursAfterItsPeakButTheCountdownDoesNot() throws {
+    @Test func listsKeepAShowerForTwelveHoursAfterItsPeakButTheNextShowerSkipsIt() throws {
         let showers = MeteorCalculator.getMeteorShowers(year: 2026, userLatitude: newYorkLatitude, referenceDate: try date("2026-12-01T00:00:00Z"))
         let geminids = try #require(showers.first { $0.name == "Geminids" })
 
@@ -103,6 +126,9 @@ struct EventTests {
         // Seville is in the "Annular at sunset" region, Madrid is not.
         #expect(EclipseCalculator.localType(annular, lat: 37.389, lon: -5.984) == .annular)
         #expect(EclipseCalculator.localType(annular, lat: 40.417, lon: -3.704) == .partial)
+        // A path region is a box around the path, so only the match inside one is marked as rough.
+        #expect(EclipseCalculator.isRoughPathMatch(annular, lat: 37.389, lon: -5.984))
+        #expect(!EclipseCalculator.isRoughPathMatch(annular, lat: 40.417, lon: -3.704))
 
         let total = try eclipse("2027-08-02T10:07:00Z", .solar)
         #expect(EclipseCalculator.localType(total, lat: 36.14, lon: -5.35) == .total) // Gibraltar

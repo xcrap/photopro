@@ -106,8 +106,9 @@ final class WeatherStore {
         dailyScores = WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: zone)
     }
 
-    /// Wake on the next local hour or cache expiry. A failed fetch retries within 30 minutes,
-    /// and a failed refresh of a fresh forecast clears its warning within 30 minutes.
+    /// Wake on the next local hour or cache expiry. A failed fetch retries within 30 minutes.
+    /// A failed manual refresh does not wake the loop: its warning clears at the check already
+    /// scheduled, at most an hour later.
     func nextCheck(after now: Date, timeZone: TimeZone) -> TimeInterval {
         let calendar = AstroDateHelper.calendar(for: timeZone)
         let untilHour = calendar.dateInterval(of: .hour, for: now)?.end.timeIntervalSince(now) ?? 3600

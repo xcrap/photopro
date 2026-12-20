@@ -16,14 +16,21 @@ final class SettingsStore {
 
     private let storageKey = "photopro-settings"
     private let defaults: UserDefaults
+    /// Written by the builds that always showed 24-hour times until the user chose otherwise.
+    private static let earlierBuildKeys = ["photopro-location", "photopro-weather-cache-v2"]
 
     /// - Parameter locale: gives the time format of a new install (its 12- or 24-hour clock).
     init(defaults: UserDefaults = .standard, locale: Locale = .current) {
         self.defaults = defaults
         // Load from storage or use defaults. A missing or unreadable preference keeps its default.
         let state = defaults.data(forKey: storageKey).flatMap { try? JSONDecoder().decode(StoredState.self, from: $0) }
-        self.timeFormat = state?.timeFormat ?? Self.defaultTimeFormat(for: locale)
+        // Earlier builds stored no settings until one changed. Their data without settings means an
+        // update, which keeps the 24-hour clock it had; only a new install follows the locale.
+        let isUpdate = state == nil && Self.earlierBuildKeys.contains { defaults.object(forKey: $0) != nil }
+        self.timeFormat = state?.timeFormat ?? (isUpdate ? .twentyFourHour : Self.defaultTimeFormat(for: locale))
         self.eclipseYearsRange = Self.clampedYearsRange(state?.eclipseYearsRange ?? 2)
+        // Store the choice now, so the next launch does not take this install for an earlier build.
+        if state == nil { saveToStorage() }
     }
 
     func setEclipseYearsRange(_ value: Int) {

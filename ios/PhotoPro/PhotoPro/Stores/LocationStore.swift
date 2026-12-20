@@ -2,6 +2,7 @@ import Foundation
 import CoreLocation
 import MapKit
 import Observation
+import UIKit
 
 private let defaultLatitude = 40.7128
 private let defaultLongitude = -74.006
@@ -16,6 +17,8 @@ private let backupKey = "photopro-location-backup"
 private let provisionalZoneDistance: CLLocationDistance = 20_000
 /// A GPS fix older than this is refreshed when the app returns to the foreground.
 private let staleFixAge: TimeInterval = 10 * 60
+/// A refreshed fix this close to the shown spot is the same place.
+private let sameSpotDistance: CLLocationDistance = 150
 
 @MainActor
 @Observable
@@ -33,6 +36,8 @@ final class LocationStore {
     var name: String? = defaultName
     var gpsEnabled: Bool = true
     var gpsStatus: GpsStatus = .idle
+    /// Counts the GPS fixes that moved the location, so the map can follow them.
+    private(set) var gpsMoves = 0
     var savedLocations: [SavedLocation] = []
 
     /// IANA time zone of the current location; `nil` until known.
@@ -72,6 +77,11 @@ final class LocationStore {
     /// stands in meanwhile, so the annual scan waits and Home does not warn about device time.
     var isResolvingTimeZone: Bool {
         timeZoneIdentifier == nil && geocodePending
+    }
+
+    /// The zone was kept from a nearby spot and nothing has confirmed it for this one.
+    var isTimeZoneUnconfirmed: Bool {
+        timeZoneIdentifier != nil && timeZoneSource == .unknown && !geocodePending
     }
 
     /// The location is a GPS fix taken with Precise Location off, so it can be kilometres out.
@@ -371,7 +381,7 @@ final class LocationStore {
         case .authorizedWhenInUse, .authorizedAlways:
             guard gpsStatus == .granted || gpsStatus == .error,
                   lastFix.map({ now.timeIntervalSince($0) >= staleFixAge }) ?? true else { return }
-            // Locations are rounded to about 100 m, so a coarser fix is enough and arrives sooner.
+            // A coarser fix is enough and arrives sooner: one near the shown spot changes nothing.
             locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
             locationManager.requestLocation()
         default:
@@ -391,23 +401,42 @@ final class LocationStore {
         case .denied, .restricted:
             gpsStatus = .denied
         case .notDetermined:
-            // A one-time grant has expired, so the location is no longer a current GPS fix.
-            // `refreshIfStale` asks again when the app returns to the foreground.
-            if gpsStatus == .granted { gpsStatus = .idle }
+            // A one-time grant has expired, so the location is no longer a current GPS fix. Ask
+            // again while the app is in use; otherwise `refreshIfStale` asks on the next return.
+            if gpsStatus == .granted {
+                gpsStatus = .idle
+                if UIApplication.shared.applicationState == .active { requestLocation() }
+            }
         default:
             break
         }
     }
 
-    fileprivate func handleLocationUpdate(latitude lat: Double, longitude lon: Double, takenAt timestamp: Date, approximate: Bool) {
+    func handleLocationUpdate(
+        latitude lat: Double, longitude lon: Double, accuracy: CLLocationAccuracy, takenAt timestamp: Date, approximate: Bool
+    ) {
         guard gpsEnabled else { return }
+        let refreshing = gpsStatus == .granted
         gpsStatus = .granted
         lastFix = timestamp
         approximateFix = approximate
 
+        // A refresh that lands beside the shown spot is the same place. Moving to it would look up
+        // the name again and reload the weather, the terrain and the annual scan for nothing.
+        let distance = CLLocation(latitude: latitude, longitude: longitude)
+            .distance(from: CLLocation(latitude: lat, longitude: lon))
+        if refreshing, Self.isSameSpot(distance: distance, accuracy: accuracy) { return }
+        if distance > 0 { gpsMoves += 1 }
+
         // Same 3-decimal key: keep the name and time zone (no reverse geocoding on jitter).
         let sameKey = LocationKey.make(latitude: lat, longitude: lon) == coordinateKey
         setLocation(lat: lat, lon: lon, name: sameKey ? name : nil, resolveName: !sameKey)
+    }
+
+    /// Whether a refreshed GPS fix `distance` metres from the shown spot leaves the location alone:
+    /// within the fix's own accuracy, and never less than 150 m. An invalid accuracy is negative.
+    nonisolated static func isSameSpot(distance: CLLocationDistance, accuracy: CLLocationAccuracy) -> Bool {
+        distance <= max(accuracy, sameSpotDistance)
     }
 
     fileprivate func handleLocationError() {
@@ -536,10 +565,13 @@ private final class LocationDelegate: NSObject, CLLocationManagerDelegate {
         guard let location = locations.last else { return }
         let lat = location.coordinate.latitude
         let lon = location.coordinate.longitude
+        let accuracy = location.horizontalAccuracy
         let timestamp = location.timestamp
         let approximate = manager.accuracyAuthorization == .reducedAccuracy
         Task { @MainActor [weak self] in
-            self?.store?.handleLocationUpdate(latitude: lat, longitude: lon, takenAt: timestamp, approximate: approximate)
+            self?.store?.handleLocationUpdate(
+                latitude: lat, longitude: lon, accuracy: accuracy, takenAt: timestamp, approximate: approximate
+            )
         }
     }
 

@@ -16,8 +16,25 @@ struct SettingsStoreTests {
     @Test func newInstallFollowsTheLocaleClock() throws {
         try withDefaults { defaults in
             #expect(SettingsStore(defaults: defaults, locale: Locale(identifier: "en_US")).timeFormat == .twelveHour)
+            // The choice is stored at once, so it survives the app's own data and a change of locale.
+            defaults.set(Data("{}".utf8), forKey: "photopro-location")
+            let second = SettingsStore(defaults: defaults, locale: Locale(identifier: "pt_PT"))
+            #expect(second.timeFormat == .twelveHour)
+            #expect(second.eclipseYearsRange == 2)
+        }
+        try withDefaults { defaults in
             #expect(SettingsStore(defaults: defaults, locale: Locale(identifier: "pt_PT")).timeFormat == .twentyFourHour)
-            #expect(SettingsStore(defaults: defaults, locale: Locale(identifier: "en_US")).eclipseYearsRange == 2)
+        }
+    }
+
+    @Test func anUpdateFromABuildWithoutStoredSettingsKeepsThe24HourClock() throws {
+        for key in ["photopro-location", "photopro-weather-cache-v2"] {
+            try withDefaults { defaults in
+                defaults.set(Data("{}".utf8), forKey: key)
+                #expect(SettingsStore(defaults: defaults, locale: Locale(identifier: "en_US")).timeFormat == .twentyFourHour)
+                // And it stays so once the app has stored its settings.
+                #expect(SettingsStore(defaults: defaults, locale: Locale(identifier: "en_US")).timeFormat == .twentyFourHour)
+            }
         }
     }
 

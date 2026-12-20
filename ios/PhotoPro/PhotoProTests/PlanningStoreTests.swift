@@ -38,6 +38,20 @@ struct PlanningStoreTests {
         #expect(plan.isLive)
     }
 
+    @Test func theClockTickLandsJustAfterLocalMidnight() throws {
+        let zone = try #require(TimeZone(identifier: "America/New_York"))
+        // 23:59:50 on March 9 in New York: the next update comes just after midnight, not 30 s later.
+        let late = try Date("2027-03-10T04:59:50Z", strategy: .iso8601)
+        let tick = PlanningStore.nextTick(after: late, in: zone)
+        #expect(tick > 10 && tick < 10.2)
+        #expect(!AstroDateHelper.isSameDay(late, late.addingTimeInterval(tick), in: zone))
+
+        // Otherwise every 30 seconds, also at midnight itself and at midnight in another zone.
+        #expect(PlanningStore.nextTick(after: late.addingTimeInterval(10), in: zone) == 30)
+        #expect(PlanningStore.nextTick(after: try Date("2027-03-09T17:00:00Z", strategy: .iso8601), in: zone) == 30)
+        #expect(PlanningStore.nextTick(after: late, in: try #require(TimeZone(identifier: "Atlantic/Azores"))) == 30)
+    }
+
     @Test func selectStillPinsTodayForMapPreviews() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
         let now = try Date("2026-12-20T15:00:00Z", strategy: .iso8601)

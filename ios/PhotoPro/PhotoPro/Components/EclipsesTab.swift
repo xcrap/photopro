@@ -12,6 +12,8 @@ struct EclipsesTab: View {
         let eclipse: EclipseEvent
         let visibility: Double
         let localType: EclipseType
+        /// The place is inside a path region, which is only a rough outline of the central path.
+        let roughPath: Bool
         var id: String { eclipse.id }
     }
 
@@ -25,7 +27,8 @@ struct EclipsesTab: View {
             let visibility = EclipseCalculator.getVisibilityForLocation(event, lat: location.latitude, lon: location.longitude)
             if visibleOnly && visibility <= 0 { return nil }
             let localType = EclipseCalculator.localType(event, lat: location.latitude, lon: location.longitude)
-            return Result(eclipse: event, visibility: visibility, localType: localType)
+            let roughPath = EclipseCalculator.isRoughPathMatch(event, lat: location.latitude, lon: location.longitude)
+            return Result(eclipse: event, visibility: visibility, localType: localType, roughPath: roughPath)
         }
     }
 
@@ -90,6 +93,11 @@ struct EclipsesTab: View {
                 Text(visibilityLabel(result))
             }
             .tint(Theme.eclipseAccent)
+            if result.roughPath {
+                Text("This area is a rough outline of the central path, which is narrow. Check a path map for your exact spot.")
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.mutedForeground)
+            }
             if EclipseCalculator.isTooFaintToSee(eclipse) {
                 Label("Too slight to notice with the eye", systemImage: "eye.slash")
                     .foregroundStyle(Theme.sunAccent)

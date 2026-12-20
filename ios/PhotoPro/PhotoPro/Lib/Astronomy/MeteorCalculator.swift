@@ -29,6 +29,11 @@ enum MeteorCalculator {
     /// Number of showers loaded from the bundle.
     static var bundledShowerCount: Int { meteorShowers.count }
 
+    /// Every peak, start and end solar longitude in the bundled data.
+    static var bundledSolarLongitudes: [Double] {
+        meteorShowers.flatMap { [$0.peakSolarLongitude, $0.activeStartSolarLongitude, $0.activeEndSolarLongitude] }
+    }
+
     // MARK: - Public API
 
     /// Meteor showers with dates computed for `year` (activity can extend into `year + 1`).

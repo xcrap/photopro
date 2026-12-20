@@ -73,8 +73,8 @@ struct OpportunityCard: View {
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
             layout {
-                timeBox(event.type.moonLabel, event.moonTime, Theme.moonAccent)
-                timeBox(event.type.sunLabel, event.sunTime, Theme.sunAccent)
+                timeBox(event.type.moonLabel, event.moonTime, Theme.moonAccent, cardDay: event.date)
+                timeBox(event.type.sunLabel, event.sunTime, Theme.sunAccent, cardDay: event.date)
             }
             VStack(alignment: .leading, spacing: Theme.spacingXS) {
                 Label("Moon \(Formatting.compassDirection(azimuth)) at \(Formatting.formatDegrees(azimuth)), \(Int(event.moonIllumination.rounded()))% lit", systemImage: "safari")
@@ -109,11 +109,18 @@ struct OpportunityCard: View {
         .surfaceCard(accent: Theme.proximityAccent)
     }
 
-    private func timeBox(_ title: String, _ date: Date, _ color: Color) -> some View {
+    /// A pair can straddle local midnight. The card is dated by its earlier event, so the later
+    /// one names its own day, which is also the day the map opens on for a moon event.
+    private func timeBox(_ title: String, _ date: Date, _ color: Color, cardDay: Date) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingXS) {
             Text(title).font(.subheadline).foregroundStyle(color)
             Text(Formatting.formatTime(date, format: settings.timeFormat, timeZone: location.timeZone))
                 .font(.title3.weight(.semibold).monospacedDigit())
+            if !AstroDateHelper.isSameDay(date, cardDay, in: location.timeZone) {
+                Text(Formatting.string(from: date, pattern: "EEE, MMM d", timeZone: location.timeZone))
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.mutedForeground)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

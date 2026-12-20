@@ -56,8 +56,9 @@ enum SolarLongitude {
             return diff
         }
 
-        var low = estimatedDate.addingTimeInterval(-5 * 86400)
-        var high = estimatedDate.addingTimeInterval(5 * 86400)
+        // The uniform-motion estimate runs up to about 5 days early in autumn, before the precession shift.
+        var low = estimatedDate.addingTimeInterval(-10 * 86400)
+        var high = estimatedDate.addingTimeInterval(10 * 86400)
 
         while high.timeIntervalSince(low) > 1 {
             let mid = Date(timeIntervalSince1970: (low.timeIntervalSince1970 + high.timeIntervalSince1970) / 2)

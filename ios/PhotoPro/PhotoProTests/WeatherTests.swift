@@ -31,11 +31,14 @@ struct WeatherTests {
     }
 
     @Test func aDaytimeMeteorPeakUsesTheNearestDarkForecastHour() throws {
-        let noon = try Date("2026-12-22T13:00:00Z", strategy: .iso8601)
-        let dusk = noon.addingTimeInterval(6 * 3600)
+        // The Geminids of 2026 peak around 12:40 in the Azores, with the Sun well up.
+        let noon = try Date("2026-12-14T13:00:00Z", strategy: .iso8601)
+        let dusk = noon.addingTimeInterval(7 * 3600)
         let event = try #require(MeteorCalculator.getNextMeteorShower(
             fromDate: noon.addingTimeInterval(-86_400), userLatitude: latitude, timeZone: zone
         ))
+        #expect(event.name == "Geminids")
+        #expect(SunCalculator.getSunPosition(date: event.peakDate, lat: latitude, lon: longitude).altitude > 10)
         let data = try forecast(hours: [noon, dusk], wind: [0, 3])
         let hour = WeatherScoring.nightNearPeak(forecast: data, shower: event, now: noon, zone: zone)
         #expect(hour?.time == dusk)

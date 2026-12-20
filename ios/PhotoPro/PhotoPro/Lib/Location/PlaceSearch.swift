@@ -73,7 +73,8 @@ final class PlaceSearchModel: NSObject {
     /// Drop the previous text's suggestions, so they never sit beside an error.
     fileprivate func fail(_ error: Error) {
         suggestions = []
-        if (error as? MKError)?.code == .placemarkNotFound {
+        // MapKit reports a text with no matches as an error, not as an empty list.
+        if let code = (error as? MKError)?.code, code == .placemarkNotFound || code == .directionsNotFound {
             foundNothing = true
         } else {
             errorMessage = Self.message(for: error)

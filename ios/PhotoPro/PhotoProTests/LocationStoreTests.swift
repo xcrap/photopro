@@ -177,6 +177,58 @@ struct LocationStoreTests {
         }
     }
 
+    @Test func aProvisionalZoneThatNothingConfirmsIsFlagged() async throws {
+        try await withDefaults { defaults in
+            // The geocoder finds no zone, as over open water or offline.
+            let location = makeStore(defaults)
+            location.setLocation(lat: 40.7628, lon: -74.006, name: "Manual")
+            #expect(location.timeZoneIdentifier == "America/New_York")
+            // No warning while the lookup is still running.
+            #expect(!location.isTimeZoneUnconfirmed)
+            await waitUntil { location.isTimeZoneUnconfirmed }
+            #expect(location.isTimeZoneUnconfirmed)
+            #expect(location.timeZoneIdentifier == "America/New_York")
+
+            location.applyForecastTimeZone("America/New_York", latitude: 40.7628, longitude: -74.006)
+            #expect(!location.isTimeZoneUnconfirmed)
+        }
+    }
+
+    @Test func aQuietRefreshBesideTheShownSpotLeavesTheLocationAlone() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let taken = Date()
+            // The first fix after launch always moves the location, even by a few metres.
+            location.gpsStatus = .requesting
+            location.handleLocationUpdate(latitude: 40.71246, longitude: -74.006, accuracy: 10, takenAt: taken, approximate: false)
+            #expect(location.gpsStatus == .granted)
+            #expect(location.latitude == 40.71246)
+            #expect(location.gpsMoves == 1)
+
+            // A refresh 9 m away, in another cell of the 3-decimal grid, is the same place.
+            let key = location.coordinateKey
+            location.handleLocationUpdate(latitude: 40.71254, longitude: -74.006, accuracy: 10, takenAt: taken, approximate: false)
+            #expect(location.latitude == 40.71246)
+            #expect(location.coordinateKey == key)
+            #expect(location.gpsMoves == 1)
+
+            // A refresh 2 km away moves the location, and the map follows it.
+            location.handleLocationUpdate(latitude: 40.73, longitude: -74.006, accuracy: 10, takenAt: taken, approximate: false)
+            #expect(location.latitude == 40.73)
+            #expect(location.gpsMoves == 2)
+        }
+    }
+
+    @Test func aRefreshedFixBesideTheShownSpotIsTheSamePlace() {
+        // Two fixes 9 m apart can land in different cells of the 3-decimal grid.
+        #expect(LocationStore.isSameSpot(distance: 9, accuracy: 10))
+        #expect(LocationStore.isSameSpot(distance: 150, accuracy: -1))
+        #expect(!LocationStore.isSameSpot(distance: 151, accuracy: 65))
+        // With Precise Location off, a fix is only good to a few kilometres.
+        #expect(LocationStore.isSameSpot(distance: 2_000, accuracy: 3_000))
+        #expect(!LocationStore.isSameSpot(distance: 8_000, accuracy: 3_000))
+    }
+
     @Test func forecastReplacesAProvisionalZone() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)

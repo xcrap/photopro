@@ -19,6 +19,15 @@ final class PlanningStore {
         now = instant
     }
 
+    /// Seconds until the next clock update: 30, or less so that one lands just after local
+    /// midnight. A `now` left on yesterday would show yesterday as today and judge a picked
+    /// date against the wrong day.
+    nonisolated static func nextTick(after instant: Date, in zone: TimeZone) -> TimeInterval {
+        let midnight = AstroDateHelper.calendar(for: zone).dateInterval(of: .day, for: instant)?.end
+        let untilMidnight = midnight.map { $0.timeIntervalSince(instant) + 0.05 } ?? 30
+        return max(0.05, min(30, untilMidnight))
+    }
+
     func today() {
         pinnedDay = nil
     }

@@ -100,19 +100,19 @@ enum PlannerRays {
         return events
     }
 
-    /// `getTimes` returns a solar day, whose sunset can fall after local midnight. Take the
-    /// solar days at noon before, on and after the local day, and keep the first sunrise and the
-    /// first sunset inside it, as `getMoonTimes` does for the Moon.
+    /// `getTimes` returns a solar day, whose sunset can fall after local midnight. Keep the day's
+    /// own sunrise and sunset when they fall inside the local day, as the Sun tab shows them.
+    /// Otherwise take the one inside it from the solar day before or after.
     static func sunRiseSet(day: PlannerDay, lat: Double, lon: Double) -> (rise: Date?, set: Date?) {
         let noon = AstroDateHelper.localNoon(for: day.start, in: day.timeZone)
-        let solarDays = (-1...1).map { offset in
+        let solarDays = [0, -1, 1].map { offset in
             SunCalculator.getSunTimes(date: AstroDateHelper.addDays(offset, to: noon, in: day.timeZone),
                                       lat: lat, lon: lon, timeZone: day.timeZone)
         }
-        func first(_ times: [Date?]) -> Date? {
-            times.compactMap { $0 }.filter { $0 >= day.start && $0 < day.end }.min()
+        func pick(_ times: [Date?]) -> Date? {
+            times.compactMap { $0 }.first { $0 >= day.start && $0 < day.end }
         }
-        return (first(solarDays.map(\.sunrise)), first(solarDays.map(\.sunset)))
+        return (pick(solarDays.map(\.sunrise)), pick(solarDays.map(\.sunset)))
     }
 
     static func position(_ body: SkyPath.Body, at time: Date, lat: Double, lon: Double) -> PlannerEvent {
