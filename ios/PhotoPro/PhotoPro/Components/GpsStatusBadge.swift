@@ -7,9 +7,10 @@ struct GpsStatusBadge: View {
         let unavailable = location.gpsStatus == .denied || location.gpsStatus == .error
         VStack(alignment: .leading, spacing: Theme.spacingXS) {
             Text(location.displayName).font(.headline)
-            Label(location.statusDescription, systemImage: unavailable ? "location.slash" : "mappin")
+            Label(location.statusDescription,
+                  systemImage: unavailable ? "location.slash" : location.isApproximate ? "location.circle" : "mappin")
                 .font(.subheadline)
-                .foregroundStyle(unavailable ? Theme.scoreFair : Theme.primary)
+                .foregroundStyle(unavailable || location.isApproximate ? Theme.scoreFair : Theme.primary)
         }
         .accessibilityElement(children: .combine)
     }

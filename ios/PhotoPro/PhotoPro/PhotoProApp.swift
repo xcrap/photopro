@@ -2,13 +2,19 @@ import SwiftUI
 
 @main
 struct PhotoProApp: App {
+    /// Unit tests run inside the app (TEST_HOST). As their host it shows nothing, never asks for the
+    /// location and fetches nothing. UI tests launch the app as a normal process, so they see the app.
+    static let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     @State private var locationStore: LocationStore
     @State private var settingsStore = SettingsStore()
     @State private var weatherStore: WeatherStore
     @State private var horizonStore = HorizonStore()
 
     init() {
-        let location = LocationStore()
+        let location = Self.hostsUnitTests
+            ? LocationStore(usesGPS: false, reverseGeocode: { _, _ in nil })
+            : LocationStore()
         _locationStore = State(initialValue: location)
         // Only the current location's cached forecast is loaded at startup.
         _weatherStore = State(initialValue: WeatherStore(latitude: location.latitude, longitude: location.longitude, timeZone: location.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))))
@@ -16,13 +22,17 @@ struct PhotoProApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .modifier(WeatherSync())
-                .environment(locationStore)
-                .environment(settingsStore)
-                .environment(weatherStore)
-                .environment(horizonStore)
-                .preferredColorScheme(.dark)
+            if Self.hostsUnitTests {
+                Color.clear
+            } else {
+                ContentView()
+                    .modifier(WeatherSync())
+                    .environment(locationStore)
+                    .environment(settingsStore)
+                    .environment(weatherStore)
+                    .environment(horizonStore)
+                    .preferredColorScheme(.dark)
+            }
         }
     }
 }

@@ -9,10 +9,25 @@ private let defaultZone = "America/New_York"
 private let defaultName = "New York, NY"
 
 private let storageKey = "photopro-location"
+/// A copy of the last stored data that could not be read in full, kept before it is overwritten.
+private let backupKey = "photopro-location-backup"
+
+/// A move shorter than this keeps the previous zone until the new location's zone is known.
+private let provisionalZoneDistance: CLLocationDistance = 20_000
+/// A GPS fix older than this is refreshed when the app returns to the foreground.
+private let staleFixAge: TimeInterval = 10 * 60
 
 @MainActor
 @Observable
 final class LocationStore {
+    /// What reverse geocoding found for a coordinate. Either part can be missing (open sea).
+    struct ReverseGeocode: Sendable {
+        var timeZoneIdentifier: String?
+        var placeName: String?
+    }
+
+    typealias ReverseGeocoder = @MainActor (_ latitude: Double, _ longitude: Double) async -> ReverseGeocode?
+
     var latitude: Double = defaultLatitude
     var longitude: Double = defaultLongitude
     var name: String? = defaultName
@@ -23,8 +38,13 @@ final class LocationStore {
     /// IANA time zone of the current location; `nil` until known.
     private(set) var timeZoneIdentifier: String? = defaultZone
     /// Where `timeZoneIdentifier` came from. A zone found from the coordinates themselves (reverse
-    /// geocoding, a searched place, a saved location) wins over the forecast's.
+    /// geocoding, a searched place, a saved location) wins over the forecast's. `.unknown` with a
+    /// zone is a provisional zone kept from a nearby previous location until the new one is known.
     private(set) var timeZoneSource: TimeZoneSource = .coordinates
+    /// Reverse geocoding of the current coordinates has not finished yet.
+    private var geocodePending = false
+    /// The last GPS fix came with Precise Location off.
+    private var approximateFix = false
 
     enum TimeZoneSource: String, Codable, Sendable {
         case coordinates
@@ -32,30 +52,49 @@ final class LocationStore {
         case unknown
     }
 
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let usesGPS: Bool
+    @ObservationIgnored private let reverseGeocode: ReverseGeocoder
     @ObservationIgnored private let locationManager = CLLocationManager()
     @ObservationIgnored private var locationDelegate: LocationDelegate?
     @ObservationIgnored private var geocodeTask: Task<Void, Never>?
     /// Whether the reverse-geocoded place name should replace the current name.
     @ObservationIgnored private var nameFromGeocoding = false
+    /// When the last GPS fix was taken.
+    @ObservationIgnored private var lastFix: Date?
 
     /// The location's time zone, falling back to the device's (ALGORITHM.md → "Time Zones").
     var timeZone: TimeZone {
         timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }
 
+    /// No zone is known yet and reverse geocoding is still looking for one. The device's zone only
+    /// stands in meanwhile, so the annual scan waits and Home does not warn about device time.
+    var isResolvingTimeZone: Bool {
+        timeZoneIdentifier == nil && geocodePending
+    }
+
+    /// The location is a GPS fix taken with Precise Location off, so it can be kilometres out.
+    var isApproximate: Bool {
+        gpsEnabled && gpsStatus == .granted && approximateFix
+    }
+
     var displayName: String {
-        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !name.isEmpty, name != "Manual", name != "Dropped pin" {
-            return name
-        }
-        return String(format: "%.4f°, %.4f°", latitude, longitude)
+        realName ?? String(format: "%.4f°, %.4f°", latitude, longitude)
+    }
+
+    /// The name, unless it is empty or a placeholder ("Manual", "Dropped pin").
+    private var realName: String? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name != "Manual", name != "Dropped pin" else { return nil }
+        return name
     }
 
     var statusDescription: String {
         guard gpsEnabled else { return "Selected location" }
         switch gpsStatus {
         case .idle, .requesting: return "Finding GPS location"
-        case .granted: return "GPS location"
+        case .granted: return isApproximate ? "Approximate location" : "GPS location"
         case .denied: return "GPS access denied"
         case .error: return "GPS unavailable"
         }
@@ -66,24 +105,47 @@ final class LocationStore {
         LocationKey.make(latitude: latitude, longitude: longitude)
     }
 
-    init() {
+    /// - Parameters:
+    ///   - usesGPS: `false` never asks for location access or a fix (the app hosting unit tests).
+    ///   - reverseGeocode: finds the time zone and place name of coordinates (MapKit by default).
+    init(
+        defaults: UserDefaults = .standard, usesGPS: Bool = true,
+        reverseGeocode: @escaping ReverseGeocoder = LocationStore.mapKitReverseGeocode
+    ) {
+        self.defaults = defaults
+        self.usesGPS = usesGPS
+        self.reverseGeocode = reverseGeocode
         loadFromStorage()
-        let delegate = LocationDelegate(store: self)
-        locationDelegate = delegate
-        locationManager.delegate = delegate
-        locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        if usesGPS {
+            let delegate = LocationDelegate(store: self)
+            locationDelegate = delegate
+            locationManager.delegate = delegate
+            locationManager.desiredAccuracy = kCLLocationAccuracyBest
 
-        // The delegate delivers the initial authorization state. Start just
-        // one GPS request, even when access was granted on a previous launch.
-        if gpsEnabled {
-            gpsStatus = .requesting
-            if locationManager.authorizationStatus == .notDetermined {
-                locationManager.requestWhenInUseAuthorization()
+            // The delegate delivers the initial authorization state. Start just
+            // one GPS request, even when access was granted on a previous launch.
+            if gpsEnabled {
+                gpsStatus = .requesting
+                if locationManager.authorizationStatus == .notDetermined {
+                    locationManager.requestWhenInUseAuthorization()
+                }
             }
         }
         if timeZoneSource != .coordinates {
             scheduleReverseGeocode(resolveName: false)
         }
+    }
+
+    /// MapKit reverse geocoding. A locality reads better than a postcode or street number.
+    static let mapKitReverseGeocode: ReverseGeocoder = { latitude, longitude in
+        guard let request = MKReverseGeocodingRequest(location: CLLocation(latitude: latitude, longitude: longitude)),
+              let item = (try? await request.mapItems)?.first else { return nil }
+        return ReverseGeocode(
+            timeZoneIdentifier: item.timeZone?.identifier,
+            placeName: item.addressRepresentations?.cityWithContext
+                ?? item.addressRepresentations?.cityName
+                ?? item.name
+        )
     }
 
     // MARK: - Location Management
@@ -93,12 +155,16 @@ final class LocationStore {
     /// Time zone order (ALGORITHM.md → "Time Zones"): a zone from the coordinates themselves (passed in
     /// for searched/saved places, else reverse geocoding), then the forecast's, then the device's.
     /// Reverse geocoding runs only when the 3-decimal location key changes, never on GPS jitter.
+    /// A move of under 20 km keeps the previous zone as a provisional one until then.
     /// - Parameters:
     ///   - timeZoneIdentifier: a zone known for these coordinates (searched place, saved location).
     ///   - resolveName: replace `name` with the reverse-geocoded place name when it arrives.
     func setLocation(lat: Double, lon: Double, name: String? = nil, timeZoneIdentifier: String? = nil, resolveName: Bool = false) {
         let newKey = LocationKey.make(latitude: lat, longitude: lon)
         let coordinatesChanged = newKey != coordinateKey
+        let previousName = realName
+        let distance = CLLocation(latitude: latitude, longitude: longitude)
+            .distance(from: CLLocation(latitude: lat, longitude: lon))
 
         latitude = lat
         longitude = lon
@@ -121,9 +187,20 @@ final class LocationStore {
                 geocodeTask?.cancel()
                 if resolveName { scheduleReverseGeocode(resolveName: true) }
             } else {
-                self.timeZoneIdentifier = nil
+                // After a short move, keep the zone found for the previous coordinates instead of
+                // the device's while the new one is looked up. A provisional zone is not kept again.
+                if timeZoneSource == .unknown || distance >= provisionalZoneDistance {
+                    self.timeZoneIdentifier = nil
+                }
                 timeZoneSource = .unknown
                 scheduleReverseGeocode(resolveName: resolveName)
+            }
+        } else if resolveName {
+            // The same spot, such as a nudged pin: keep its name, or look one up.
+            if let previousName {
+                self.name = previousName
+            } else {
+                scheduleReverseGeocode(resolveName: true)
             }
         }
         saveToStorage()
@@ -134,23 +211,21 @@ final class LocationStore {
     private func scheduleReverseGeocode(resolveName: Bool) {
         geocodeTask?.cancel()
         nameFromGeocoding = resolveName
+        geocodePending = true
         let lat = latitude
         let lon = longitude
         let key = coordinateKey
+        let reverseGeocode = reverseGeocode
         geocodeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled,
-                  let request = MKReverseGeocodingRequest(location: CLLocation(latitude: lat, longitude: lon)) else { return }
-            let item = (try? await request.mapItems)?.first
-            guard let self, !Task.isCancelled, self.coordinateKey == key, let item else { return }
-            if let zone = item.timeZone?.identifier {
+            guard !Task.isCancelled else { return }
+            let result = await reverseGeocode(lat, lon)
+            guard let self, !Task.isCancelled, self.coordinateKey == key else { return }
+            self.geocodePending = false
+            if let zone = result?.timeZoneIdentifier {
                 self.applyTimeZone(zone, source: .coordinates, key: key)
             }
-            // A locality reads better than a postcode or street number.
-            let placeName = item.addressRepresentations?.cityWithContext
-                ?? item.addressRepresentations?.cityName
-                ?? item.name
-            if self.nameFromGeocoding, let placeName {
+            if self.nameFromGeocoding, let placeName = result?.placeName {
                 self.name = placeName
                 self.saveToStorage()
             }
@@ -164,7 +239,8 @@ final class LocationStore {
         applyTimeZone(identifier, source: .forecast, key: LocationKey.make(latitude: latitude, longitude: longitude))
     }
 
-    /// Store a zone for the current location and on any saved location with the same coordinates.
+    /// Store a zone for the current location. A zone found from the coordinates is also stored on any
+    /// saved location with the same coordinates; the forecast's never is, since a saved zone is trusted.
     private func applyTimeZone(_ identifier: String, source: TimeZoneSource, key: String) {
         guard TimeZone(identifier: identifier) != nil, key == coordinateKey else { return }
         var changed = false
@@ -174,7 +250,8 @@ final class LocationStore {
             changed = true
         }
         for index in savedLocations.indices
-        where LocationKey.make(latitude: savedLocations[index].latitude, longitude: savedLocations[index].longitude) == key
+        where source == .coordinates
+            && LocationKey.make(latitude: savedLocations[index].latitude, longitude: savedLocations[index].longitude) == key
             && savedLocations[index].timeZoneIdentifier != identifier {
             savedLocations[index].timeZoneIdentifier = identifier
             changed = true
@@ -267,18 +344,38 @@ final class LocationStore {
     // MARK: - GPS
 
     func requestLocation() {
-        guard gpsEnabled else { return }
+        guard gpsEnabled, usesGPS else { return }
         gpsStatus = .requesting
 
         switch locationManager.authorizationStatus {
         case .notDetermined:
             locationManager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
+            locationManager.desiredAccuracy = kCLLocationAccuracyBest
             locationManager.requestLocation()
         case .denied, .restricted:
             gpsStatus = .denied
         @unknown default:
             gpsStatus = .error
+        }
+    }
+
+    /// On return to the foreground, replace a GPS fix older than ten minutes. The request is quiet:
+    /// the status and the GPS controls keep showing the last fix until the new one arrives, and a
+    /// failure keeps it. An expired one-time grant asks for access again.
+    func refreshIfStale(now: Date = Date()) {
+        guard gpsEnabled, usesGPS else { return }
+        switch locationManager.authorizationStatus {
+        case .notDetermined:
+            if gpsStatus != .requesting { requestLocation() }
+        case .authorizedWhenInUse, .authorizedAlways:
+            guard gpsStatus == .granted || gpsStatus == .error,
+                  lastFix.map({ now.timeIntervalSince($0) >= staleFixAge }) ?? true else { return }
+            // Locations are rounded to about 100 m, so a coarser fix is enough and arrives sooner.
+            locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            locationManager.requestLocation()
+        default:
+            break
         }
     }
 
@@ -289,17 +386,24 @@ final class LocationStore {
         switch status {
         case .authorizedWhenInUse, .authorizedAlways:
             gpsStatus = .requesting
+            locationManager.desiredAccuracy = kCLLocationAccuracyBest
             locationManager.requestLocation()
         case .denied, .restricted:
             gpsStatus = .denied
+        case .notDetermined:
+            // A one-time grant has expired, so the location is no longer a current GPS fix.
+            // `refreshIfStale` asks again when the app returns to the foreground.
+            if gpsStatus == .granted { gpsStatus = .idle }
         default:
             break
         }
     }
 
-    fileprivate func handleLocationUpdate(latitude lat: Double, longitude lon: Double) {
+    fileprivate func handleLocationUpdate(latitude lat: Double, longitude lon: Double, takenAt timestamp: Date, approximate: Bool) {
         guard gpsEnabled else { return }
         gpsStatus = .granted
+        lastFix = timestamp
+        approximateFix = approximate
 
         // Same 3-decimal key: keep the name and time zone (no reverse geocoding on jitter).
         let sameKey = LocationKey.make(latitude: lat, longitude: lon) == coordinateKey
@@ -313,7 +417,7 @@ final class LocationStore {
 
     // MARK: - Persistence
 
-    private struct StoredState: Codable {
+    fileprivate struct StoredState: Codable {
         var latitude: Double
         var longitude: Double
         var name: String?
@@ -321,6 +425,12 @@ final class LocationStore {
         var savedLocations: [SavedLocation]
         var timeZoneIdentifier: String?
         var timeZoneSource: TimeZoneSource?
+        /// Something in the stored data could not be read, so the next save would lose it.
+        var isLossy = false
+
+        fileprivate enum CodingKeys: String, CodingKey {
+            case latitude, longitude, name, gpsEnabled, savedLocations, timeZoneIdentifier, timeZoneSource
+        }
     }
 
     private func saveToStorage() {
@@ -334,15 +444,18 @@ final class LocationStore {
             timeZoneSource: timeZoneSource
         )
         if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: storageKey)
+            defaults.set(data, forKey: storageKey)
         }
     }
 
     private func loadFromStorage() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let state = try? JSONDecoder().decode(StoredState.self, from: data) else {
-            return
+        guard let data = defaults.data(forKey: storageKey) else { return }
+        let state = try? JSONDecoder().decode(StoredState.self, from: data)
+        if state == nil || state?.isLossy == true {
+            // The next save replaces what could not be read: keep a copy of the original first.
+            defaults.set(data, forKey: backupKey)
         }
+        guard let state else { return }
         latitude = state.latitude
         longitude = state.longitude
         name = state.name
@@ -353,6 +466,57 @@ final class LocationStore {
         }
         timeZoneIdentifier = state.timeZoneIdentifier
         timeZoneSource = state.timeZoneIdentifier == nil ? .unknown : (state.timeZoneSource ?? .forecast)
+    }
+}
+
+/// Lenient, so that data from an older or newer build never loses every saved place: a missing or
+/// unreadable value keeps its default, an unknown time zone source is dropped (the zone is then
+/// checked again), and each saved location is read on its own. Extra fields are ignored.
+extension LocationStore.StoredState {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var lossy = false
+        let latitude = container.lenient(Double.self, forKey: .latitude, lossy: &lossy)
+        let longitude = container.lenient(Double.self, forKey: .longitude, lossy: &lossy)
+        if let latitude, let longitude {
+            self.latitude = latitude
+            self.longitude = longitude
+            name = container.lenient(String.self, forKey: .name, lossy: &lossy)
+            timeZoneIdentifier = container.lenient(String.self, forKey: .timeZoneIdentifier, lossy: &lossy)
+            timeZoneSource = container.lenient(LocationStore.TimeZoneSource.self, forKey: .timeZoneSource, lossy: &lossy)
+        } else {
+            // Without its coordinates, the current location (not the saved ones) is the default.
+            self.latitude = defaultLatitude
+            self.longitude = defaultLongitude
+            name = defaultName
+            lossy = true
+        }
+        gpsEnabled = container.lenient(Bool.self, forKey: .gpsEnabled, lossy: &lossy) ?? true
+        let saved = container.lenient([Lenient<SavedLocation>].self, forKey: .savedLocations, lossy: &lossy) ?? []
+        savedLocations = saved.compactMap(\.value)
+        if savedLocations.count < saved.count { lossy = true }
+        isLossy = lossy
+    }
+}
+
+/// An array element decoded on its own: `nil` if it cannot be read, leaving the other elements.
+private struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? decoder.singleValueContainer().decode(Value.self)
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// The value, `nil` if it is missing, or `nil` with `lossy` set if it is present but unreadable.
+    func lenient<T: Decodable>(_ type: T.Type, forKey key: Key, lossy: inout Bool) -> T? {
+        do {
+            return try decodeIfPresent(type, forKey: key)
+        } catch {
+            lossy = true
+            return nil
+        }
     }
 }
 
@@ -369,11 +533,13 @@ private final class LocationDelegate: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let coordinate = locations.last?.coordinate else { return }
-        let lat = coordinate.latitude
-        let lon = coordinate.longitude
+        guard let location = locations.last else { return }
+        let lat = location.coordinate.latitude
+        let lon = location.coordinate.longitude
+        let timestamp = location.timestamp
+        let approximate = manager.accuracyAuthorization == .reducedAccuracy
         Task { @MainActor [weak self] in
-            self?.store?.handleLocationUpdate(latitude: lat, longitude: lon)
+            self?.store?.handleLocationUpdate(latitude: lat, longitude: lon, takenAt: timestamp, approximate: approximate)
         }
     }
 

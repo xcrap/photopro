@@ -9,6 +9,8 @@ struct ContentView: View {
 
     var body: some View {
         let query = OpportunityQuery(location: location, plan: plan)
+        // A year scanned in the device's zone would be wrong and cached: wait for the location's.
+        let scan: OpportunityQuery? = location.isResolvingTimeZone ? nil : query
         TabView {
             Tab("Home", systemImage: "house.fill") {
                 NavigationStack { HomePage() }
@@ -33,11 +35,13 @@ struct ContentView: View {
         } action: { compact = $0 }
         .environment(plan)
         .environment(opportunities)
-        .task(id: query) {
-            await opportunities.load(query, latitude: location.latitude, longitude: location.longitude)
+        .task(id: scan) {
+            guard let scan else { return }
+            await opportunities.load(scan, latitude: location.latitude, longitude: location.longitude)
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            location.refreshIfStale()
             while !Task.isCancelled {
                 plan.refresh()
                 try? await Task.sleep(for: .seconds(30))

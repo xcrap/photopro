@@ -9,8 +9,11 @@ All "local" times and calendar days use the **location's** time zone, not the de
 
 | Rule | Value |
 |------|-------|
-| Location time zone | First available, persisted with saved locations: (1) the zone found from the coordinates by reverse geocoding or a searched place's time zone; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
+| Location time zone | First available: (1) the zone found from the coordinates by reverse geocoding, a searched place's time zone or a saved location's; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
+| Saved locations | Persist only a zone of kind (1); the forecast's zone is never copied onto a saved location |
+| Provisional | After a move of less than 20 km, the zone found for the previous coordinates stays until (1) or (2) is known for the new ones. A provisional zone is not saved with a place and is not kept through a second move |
 | Fallback | Device time zone (only until one of the above is known) |
+| While resolving | When no zone is known and reverse geocoding is still running, the annual alignment scan waits and Home does not warn about device time |
 | Display | Every time and date shown in the UI is formatted in the location time zone |
 
 Day-dependent calculations all use location-local days:

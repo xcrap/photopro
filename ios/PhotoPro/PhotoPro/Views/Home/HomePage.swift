@@ -19,7 +19,7 @@ struct HomePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 DateNavigator()
-                if location.timeZoneIdentifier == nil || location.gpsStatus == .denied || location.gpsStatus == .error {
+                if (location.timeZoneIdentifier == nil && !location.isResolvingTimeZone) || location.gpsStatus == .denied || location.gpsStatus == .error {
                     NavigationLink {
                         SettingsPage()
                     } label: {
