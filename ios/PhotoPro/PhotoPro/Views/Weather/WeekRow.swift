@@ -85,7 +85,7 @@ struct WeekRow: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, minHeight: compact ? 37 : 49, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: compact ? 44 : 49, alignment: .leading)
         .contentShape(Rectangle())
     }
 

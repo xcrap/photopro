@@ -54,9 +54,9 @@ struct MoonSpecialTab: View {
     private func colorFor(_ type: SpecialEventType) -> Color {
         switch type {
         case .supermoon: return Theme.sunAccent
-        case .blueMoon: return .blue
+        case .blueMoon: return Theme.blueMoonAccent
         case .microMoon: return Theme.mutedForeground
-        case .blackMoon: return .purple
+        case .blackMoon: return Theme.blackMoonAccent
         }
     }
 }

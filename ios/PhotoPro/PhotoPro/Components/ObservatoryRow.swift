@@ -51,7 +51,7 @@ struct ObservatoryRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, compact ? Theme.spacingXS : Theme.spacingSM)
-        .frame(minHeight: compact ? 40 : 48)
+        .frame(minHeight: compact ? 44 : 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

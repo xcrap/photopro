@@ -27,6 +27,8 @@ struct SectionPicker: View {
                 }
                 menu(start: 2)
             }
+            // The segments keep a 44 pt touch target while the bar stays slim.
+            .padding(.vertical, -9)
             .padding(3)
             .background(.white.opacity(0.105), in: Capsule())
         }
@@ -66,6 +68,7 @@ struct SectionPicker: View {
         .padding(.horizontal, Theme.spacingXS)
         .frame(maxWidth: .infinity, minHeight: typeSize >= .xxLarge ? 44 : 26)
         .background(active ? Color.white.opacity(0.27) : .clear, in: Capsule())
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }

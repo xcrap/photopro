@@ -25,6 +25,8 @@ enum Theme {
     static let eclipseAccent = Color(red: 0.957, green: 0.447, blue: 0.718) // #f472b6
     static let proximityAccent = Color(red: 0.176, green: 0.831, blue: 0.749) // #2dd4bf
     static let cometAccent = Color(red: 0.133, green: 0.827, blue: 0.933)  // #22d3ee
+    static let blueMoonAccent = Color(red: 0.376, green: 0.647, blue: 0.980) // #60a5fa
+    static let blackMoonAccent = Color(red: 0.655, green: 0.545, blue: 0.980) // #a78bfa
 
     // MARK: - Status
     static let destructive = Color(red: 0.937, green: 0.267, blue: 0.267)  // #ef4444

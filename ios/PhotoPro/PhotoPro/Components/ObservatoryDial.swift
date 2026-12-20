@@ -14,6 +14,9 @@ struct ObservatoryDial: View {
     @Environment(\.compactPhone) private var compact
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // From .xxLarge the readout leaves the arc, so inside it these grow by at most about 7%.
+    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .largeTitle) private var valueScale: CGFloat = 1
 
     private var height: CGFloat {
         if isScore { return compact ? 131 : 158 }
@@ -49,16 +52,26 @@ struct ObservatoryDial: View {
     private var readout: some View {
         let large = typeSize >= .xxLarge
         return VStack(spacing: Theme.spacingXS) {
-            Label(title, systemImage: symbol)
-                .font(large ? .body.weight(.medium) : .system(size: 14, weight: .medium))
-                .foregroundStyle(accent)
-                .lineLimit(large ? nil : 1)
-                .minimumScaleFactor(0.78)
-                .frame(maxWidth: large ? .infinity : height * 1.05)
+            Group {
+                if large {
+                    Label(title, systemImage: symbol)
+                } else {
+                    // A long name such as "Southern Delta Aquariids" drops the symbol to stay legible.
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: symbol)
+                        Text(title)
+                    }
+                }
+            }
+            .font(large ? .body.weight(.medium) : .system(size: textSize, weight: .medium))
+            .foregroundStyle(accent)
+            .lineLimit(large ? nil : 1)
+            .minimumScaleFactor(0.78)
+            .frame(maxWidth: large ? .infinity : height * 1.05)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(large ? .system(.largeTitle, design: .rounded, weight: .medium)
-                          : .system(size: isScore && compact ? 34 : 45, weight: .medium, design: .rounded))
+                          : .system(size: (isScore && compact ? 34 : 45) * valueScale, weight: .medium, design: .rounded))
                     .tracking(-1.1)
                     .foregroundStyle(Theme.foreground)
                 if !suffix.isEmpty {
@@ -71,7 +84,7 @@ struct ObservatoryDial: View {
             .lineLimit(1)
             .minimumScaleFactor(0.55)
             Text(detail)
-                .font(large ? .subheadline : .system(size: 14))
+                .font(large ? .subheadline : .system(size: textSize))
                 .foregroundStyle(Theme.primary)
                 .lineLimit(large ? nil : 1)
                 .minimumScaleFactor(0.8)

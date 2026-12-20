@@ -176,7 +176,7 @@ private struct UpcomingEventsList: View {
         }
         if let comet = CometCalculator.getComets(userLatitude: location.latitude, now: reference).first {
             items.append(NextEvent(date: comet.peakDate, title: comet.name,
-                                   type: "Comet peak, magnitude \(comet.peakMagnitude.formatted())", icon: "wind", eventType: .comet(comet)))
+                                   type: "Comet peak, magnitude \(String(format: "%.1f", comet.peakMagnitude))", icon: "wind", eventType: .comet(comet)))
         }
         return items.sorted { $0.date < $1.date }
     }
