@@ -15,25 +15,30 @@ enum EclipseCalculator {
         }
     }
 
-    private static func loadJSON<T: Decodable>(_ resource: String, as type: T.Type) -> T? {
-        guard let url = Bundle.main.url(forResource: resource, withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
-    }
-
-    /// Loaded once, lazily and thread-safely (static `let`s).
+    /// Loaded once, lazily and thread-safely (static `let`s). Failures are reported by `BundledData`.
     private static let overrides: SaoMiguelOverrides? =
-        loadJSON("azores-sao-miguel-eclipse-overrides", as: SaoMiguelOverrides.self)
+        BundledData.load("azores-sao-miguel-eclipse-overrides", as: SaoMiguelOverrides.self)
 
-    private static let solarEclipses: [EclipseEvent] =
-        (loadJSON("solar-eclipses", as: [LossyDecodable<EclipseEvent>].self) ?? []).compactMap(\.value)
+    private static let solarEclipses: [EclipseEvent] = BundledData.loadArray("solar-eclipses", of: EclipseEvent.self)
 
-    private static let lunarEclipses: [EclipseEvent] =
-        (loadJSON("lunar-eclipses", as: [LossyDecodable<EclipseEvent>].self) ?? []).compactMap(\.value)
+    private static let lunarEclipses: [EclipseEvent] = BundledData.loadArray("lunar-eclipses", of: EclipseEvent.self)
 
     static func loadSolarEclipses() -> [EclipseEvent] { solarEclipses }
 
     static func loadLunarEclipses() -> [EclipseEvent] { lunarEclipses }
+
+    /// The last eclipse in the bundled data for `category`; later dates are not covered.
+    static func lastCoveredDate(for category: EclipseCategory) -> Date? {
+        (category == .solar ? solarEclipses : lunarEclipses).map(\.date).max()
+    }
+
+    /// The last bundled eclipse of `category` when `yearsRange` years from `now` reach past it, else nil.
+    static func dataEnd(for category: EclipseCategory, yearsRange: Int, now: Date) -> Date? {
+        guard let last = lastCoveredDate(for: category),
+              let endDate = AstroDateHelper.utcCalendar.date(byAdding: .year, value: yearsRange, to: now),
+              endDate > last else { return nil }
+        return last
+    }
 
     // MARK: - Bounds Checking
 
@@ -115,8 +120,9 @@ enum EclipseCalculator {
     // MARK: - Public API
 
     /// Visibility percentage (0-100) for a location (ALGORITHM.md → "Eclipse Visibility").
-    /// - Solar: Azores override, else the best matching region box.
-    /// - Lunar: Azores override, else moon-altitude sampling (region boxes are not used).
+    /// - Solar: Azores override, else the best matching region box (the share of the Sun covered).
+    /// - Lunar: Azores override, else moon-altitude sampling (region boxes are not used): the share
+    ///   of the eclipse during which the Moon is above the horizon.
     static func getVisibilityForLocation(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Double {
         if let override = getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) {
             return override
@@ -124,21 +130,57 @@ enum EclipseCalculator {
 
         switch eclipse.category {
         case .solar:
-            return eclipse.visibility
-                .filter { isWithinBounds(lat: lat, lon: lon, bounds: $0.bounds) }
-                .map(\.percentage)
-                .max() ?? 0
+            return bestRegion(eclipse, lat: lat, lon: lon)?.percentage ?? 0
         case .lunar:
             return getLocalLunarVisibility(eclipse, lat: lat, lon: lon)
         }
     }
 
-    /// Get upcoming eclipses within a year range.
+    /// The matching solar region with the highest percentage.
+    private static func bestRegion(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> EclipseVisibility? {
+        eclipse.visibility
+            .filter { isWithinBounds(lat: lat, lon: lon, bounds: $0.bounds) }
+            .max { $0.percentage < $1.percentage }
+    }
+
+    /// The eclipse type seen at a location. A total, annular or hybrid solar eclipse keeps its type
+    /// only inside the central path: the best matching region is a path region ("Totality: …",
+    /// "Annular path: …", "… annular at sunset") or, for a total eclipse, covers 100%. Elsewhere it
+    /// is partial. A lunar eclipse looks the same wherever the Moon is up.
+    static func localType(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> EclipseType {
+        guard eclipse.category == .solar, eclipse.type != .partial else { return eclipse.type }
+        if let override = getSaoMiguelPreciseOverride(eclipse, lat: lat, lon: lon) {
+            return eclipse.type == .total && override >= 100 ? .total : .partial
+        }
+        guard let region = bestRegion(eclipse, lat: lat, lon: lon) else { return .partial }
+        let name = region.region.lowercased()
+        let inPath = name.contains("totality") || name.contains("annular")
+            || (eclipse.type == .total && region.percentage >= 100)
+        return inPath ? eclipse.type : .partial
+    }
+
+    /// A penumbral lunar eclipse with a magnitude below this is not noticeable to the eye.
+    static let visiblePenumbralMagnitude = 0.6
+
+    static func isTooFaintToSee(_ eclipse: EclipseEvent) -> Bool {
+        eclipse.category == .lunar && eclipse.type == .penumbral && eclipse.magnitude < visiblePenumbralMagnitude
+    }
+
+    /// When an eclipse stops being listed: `date + duration / 2`. A solar eclipse's duration is the
+    /// centre-line maximum for a total or annular eclipse, and its local maximum can come hours
+    /// after the global one, so a solar eclipse stays at least 3 hours after greatest eclipse.
+    static func listedUntil(_ eclipse: EclipseEvent) -> Date {
+        var halfSpan = parseDurationToMinutes(eclipse.duration) * 60 / 2
+        if eclipse.category == .solar { halfSpan = max(halfSpan, 3 * 3600) }
+        return eclipse.date.addingTimeInterval(halfSpan)
+    }
+
+    /// Eclipses not yet over at `now` whose greatest eclipse is within `yearsRange` years.
     static func getUpcomingEclipses(lunarData: [EclipseEvent], solarData: [EclipseEvent], yearsRange: Int, now: Date = Date()) -> [EclipseEvent] {
         guard let endDate = AstroDateHelper.utcCalendar.date(byAdding: .year, value: yearsRange, to: now) else { return [] }
 
         return (lunarData + solarData)
-            .filter { $0.date >= now && $0.date <= endDate }
+            .filter { listedUntil($0) >= now && $0.date <= endDate }
             .sorted { $0.date < $1.date }
     }
 }

@@ -8,7 +8,7 @@ struct NightMeteorsTab: View {
         let zone = location.timeZone
         let showers = MeteorCalculator.getUpcomingMeteorShowers(
             fromDate: plan.eventsStart(in: zone), months: 12,
-            userLatitude: location.latitude, timeZone: zone
+            userLatitude: location.latitude, timeZone: zone, includingRecentPeaks: true
         )
 
         if let next = showers.first {
@@ -64,14 +64,7 @@ private struct MeteorOverview: View {
     var body: some View {
         let zone = location.timeZone
         let reference = plan.eventsStart(in: zone)
-        let days = AstroDateHelper.dayDifference(from: reference, to: shower.peakDate, in: zone)
-        let time = Formatting.formatTime(shower.peakDate, format: settings.timeFormat, timeZone: zone)
-        let detail = switch days {
-        case 0: "Peak at \(time)"
-        case 1: "Peak in 1 day"
-        case 2...: "Peak in \(days) days"
-        default: "Peaked at \(time)"
-        }
+        let detail = peakDetail(from: reference, in: zone)
         let rating = MeteorCalculator.getZhrRating(shower.zhr)
 
         VStack(alignment: .leading, spacing: 0) {
@@ -90,8 +83,25 @@ private struct MeteorOverview: View {
             ObservatoryRow("Moonlight", value: "\(Int(shower.moonIllumination.rounded()))%", symbol: "moon", accent: Theme.moonAccent)
                 .accessibilityLabel("Moon illumination at peak, \(Int(shower.moonIllumination.rounded())) percent")
             ObservatoryDivider()
-            ObservatoryRow("Max radiant altitude", value: Formatting.formatDegrees(shower.maxRadiantAltitude), symbol: "location.north", accent: Theme.moonAccent)
-                .accessibilityHint(shower.visibilityRating)
+            ObservatoryRow("Max radiant altitude", value: Formatting.formatDegrees(shower.maxRadiantAltitude), symbol: "location.north",
+                           accent: Theme.moonAccent, note: shower.visibilityRating)
+        }
+    }
+
+    /// Under 24 hours ahead in live mode, a countdown with the local peak time. Otherwise whole
+    /// calendar days in the location time zone.
+    private func peakDetail(from reference: Date, in zone: TimeZone) -> String {
+        let time = Formatting.formatTime(shower.peakDate, format: settings.timeFormat, timeZone: zone)
+        let interval = shower.peakDate.timeIntervalSince(reference)
+        if interval < 0 { return "Peaked at \(time)" }
+        if plan.isLive && interval < 24 * 3600 {
+            return "Peak in \(Formatting.formatCountdown(seconds: max(1, Int(interval)))), at \(time)"
+        }
+        let days = AstroDateHelper.dayDifference(from: reference, to: shower.peakDate, in: zone)
+        switch days {
+        case 0: return "Peak at \(time)"
+        case 1: return plan.isLive ? "Peak tomorrow at \(time)" : "Peak in 1 day"
+        default: return "Peak in \(days) days"
         }
     }
 

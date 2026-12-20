@@ -151,6 +151,23 @@ The night profile **always** includes the moon sub-score. If a caller doesn't pa
 
 **Final** = `0.4 × clearSky + 0.3 × wind + 0.15 × humidity + 0.15 × moon`
 
+### Clear-sky profile
+
+For targets that any cloud hides and that the Moon's brightness does not affect: solar eclipses and lunar eclipses (at the eclipse instant) and full moons (at 22:00 local on the full moon's date).
+
+| Component | Weight | Formula / thresholds |
+|-----------|--------|----------------------|
+| Clear sky | 50% | `100 − totalCloudCover` |
+| All layers clear | 20% | `100 − max(lowCloud, midCloud, highCloud)` |
+| Wind | 20% | Ideal ≤ 8 km/h, max ≥ 12 km/h |
+| Humidity | 10% | Ideal ≤ 65%, max ≥ 95% |
+
+**Final** = `0.5 × clearSky + 0.2 × allLayersClear + 0.2 × wind + 0.1 × humidity`
+
+There is no moon sub-score. A cloudless, calm hour at ≤ 65% humidity scores 100. With 55% high cloud and nothing else it scores 62, where the sunset profile gives 100.
+
+Summary, first match: clear sky or all layers clear below 55 → "Clouds may hide the view"; wind below 55 → "Wind may shake a long lens"; humidity below 50 → "Humidity may add haze"; clear sky below 80 → "Look for gaps in the clouds"; otherwise "Clear sky with light wind".
+
 ### Score labels
 
 | Label | Threshold |
@@ -236,7 +253,7 @@ Display same side deviations as angular separation. Display opposite side deviat
 
 ## Visibility Rating (Altitude-Based)
 
-Used for meteor showers, comets, and eclipses.
+The rating is used for meteor-shower radiants. Comets use only the max-altitude formula, as a ≥ 10° cut-off (see Comets). Eclipses do not use it (see Eclipse Visibility).
 
 **Max altitude** = `90 - abs(userLatitude - objectDeclination)`
 
@@ -251,9 +268,11 @@ Used for meteor showers, comets, and eclipses.
 
 ### Dates
 
-- Peak and activity dates come from the solar longitudes in `meteor-showers.json`.
-- Compute each shower for years **Y − 1, Y and Y + 1**, where Y is the reference date's year. Showers that cross New Year (Quadrantids) are then found in early January.
+- Peak and activity dates come from the solar longitudes (J2000.0, see Solar Longitude) in `meteor-showers.json`.
+- Compute each shower for years **Y − 1, Y and Y + 1**, where Y is the reference date's year in the location time zone. Showers that cross New Year (Quadrantids) are then found in early January.
 - `isActive` is relative to the reference date, not the wall clock.
+- The Night tab and Home's sky calendar keep a shower until **12 hours after its peak**, the end of the forecast window below. The countdown only targets peaks that are still ahead.
+- Peak label, in the location time zone: in live mode a peak less than 24 hours ahead shows a countdown and the local time ("Peak in 4h 0m, at 02:00"). Otherwise use calendar days: "Peak at …" the same day, "Peak tomorrow at …" (live) or "Peak in 1 day" (pinned date), and "Peak in N days". After the peak: "Peaked at …".
 
 ### ZHR star ratings
 
@@ -265,7 +284,7 @@ Used for meteor showers, comets, and eclipses.
 
 ### Visibility
 
-The visibility label describes the maximum altitude of the radiant. For a meteor forecast, use the nearest remaining hour within 12 hours of the peak during the active period when the local Sun is at or below −6°. Show the actual forecast date and time. Omit the score if there is no such hour.
+The visibility label describes the maximum altitude of the radiant and is shown under it. For a meteor forecast, use the nearest remaining hour within 12 hours of the peak during the active period when the local Sun is at or below −6°. Show the actual forecast date and time. Omit the score if there is no such hour.
 
 ## Comets
 
@@ -285,12 +304,26 @@ The visibility label describes the maximum altitude of the radiant. For a meteor
 2. Minimum latitude check (if defined).
 3. Declination range check: average declination must yield max altitude ≥ 10°.
 
+### Weather and data coverage
+
+- A comet's `peakDate` is a nominal instant that can be daytime locally. Score the **night profile** at the forecast hour nearest the peak within 12 hours of it, not before the current hour, with the local Sun at or below −6°. Show that hour's date and time. Omit the score if there is no such hour.
+- A comet is listed while it is active or upcoming. The bundled list covers through the end of the last comet's peak window (`peakEnd`); the empty state names that date.
+
 ## Eclipse Visibility
 
-- **Solar eclipses:** bounding-box check against the predefined visibility regions for each eclipse. The best matching region's percentage wins.
-- **Lunar eclipses:** sample the moon's altitude every 5 minutes across the eclipse duration, centred on the peak. Visibility score = percentage of samples with the moon above the horizon. Region boxes aren't used for lunar eclipses.
+- **Solar eclipses:** bounding-box check against the predefined visibility regions for each eclipse. The best matching region's percentage wins. It is the share of the Sun covered at the location ("Sun covered here"). No matching region: not visible here.
+- **Local type (solar):** a total, annular or hybrid eclipse keeps its type only inside the central path: the best matching region is a path region (its name contains "Totality" or "Annular", e.g. "Totality: …", "Annular path: …", "Annular at sunset: …") or, for a total eclipse, covers 100%. Elsewhere the eclipse is shown as partial here. With an Azores override, only a total eclipse at 100% stays total.
+- **Lunar eclipses:** sample the moon's altitude every 5 minutes across the eclipse duration, centred on the peak. Visibility score = percentage of samples with the moon above the horizon, shown as "Moon above the horizon for N% of the eclipse". Region boxes aren't used for lunar eclipses.
+- **Shallow penumbral eclipses:** a penumbral eclipse with magnitude below 0.6 is flagged as too slight to notice with the eye.
 - **São Miguel / Azores override:** if the location is inside the override bounds and the eclipse has an entry, the override replaces the computed value. Keys are the eclipse instant in ISO 8601 with milliseconds (`2026-08-12T17:46:00.000Z`).
-- The peak time is the eclipse `date` instant, displayed in the location time zone.
+- **Times:** the eclipse `date` instant, displayed in the location time zone.
+  - Lunar: the peak, the same instant everywhere ("Peak at …").
+  - Solar: the **global** greatest eclipse ("Greatest eclipse (global) at …"), with a note that the maximum at the location can differ by an hour or more. Local circumstances would need Besselian elements, which the data does not have.
+  - The weather score and the map preview use the same instant.
+- **Global facts:** duration and magnitude describe the whole eclipse. For a total, annular or hybrid solar eclipse the duration is the maximum on the centre line; for a partial solar eclipse it is the span worldwide.
+- **Listing:** an eclipse stays listed until `date + duration / 2`. A solar eclipse stays at least 3 hours after greatest eclipse, because a central eclipse's duration is its centre-line maximum and local maxima can come hours after the global one.
+- **Data coverage:** the bundled data ends with the last eclipse in each file (currently 2030). When the chosen range reaches past it, the list says the data covers through that date, and the empty state says so instead of suggesting a longer range.
+- **Weather:** the clear-sky profile at the eclipse instant.
 
 ## Zodiac Signs
 
@@ -298,10 +331,16 @@ Determined by ecliptic longitude relative to J2000 epoch, mapped to 30° segment
 
 ## Solar Longitude
 
-Calculated from Julian centuries since J2000.0 using:
+Calculated from Julian centuries T since J2000.0 using:
 - Mean longitude (L₀)
 - Mean anomaly (M)
 - Equation of center (C)
+
+λ = L₀ + C is referred to the **mean equinox of date**. Moon Ephemeris uses this value.
+
+The solar longitudes in `meteor-showers.json` are IMO values, referred to the **equinox of J2000.0**. The shower date search compares the target with `λ_J2000 = λ − 1.3969713° × T` (general precession, about 0.377° or 9 hours of the Sun's motion in 2027). It starts from March 20 + λ/360 × 365.25 days in UTC, bisects within ±5 days of that estimate until the interval is under 1 s, and falls back to the estimate when the target is not in the window.
+
+Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UTC (IMO 13 h), Geminids 2024 (262.2°) 2024-12-14 01:23 UTC (IMO 01 h), Quadrantids 2025 (283.15°) 2025-01-03 15:03 UTC (IMO 15 h).
 
 ## Weather Data Source
 

@@ -26,7 +26,7 @@ struct MoonFullMoonsTab: View {
                         }
                     }
                     if let evening = AstroDateHelper.calendar(for: zone).date(bySettingHour: 22, minute: 0, second: 0, of: moon.date),
-                       let score = weather.getScoreForTime(evening, profile: .night) {
+                       let score = weather.getScoreForTime(evening, profile: .clearSky) {
                         Text("Weather at \(Formatting.formatTime(evening, format: settings.timeFormat, timeZone: zone))")
                             .font(.subheadline)
                         WeatherBadge(conditions: score, showRating: true)

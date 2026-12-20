@@ -12,6 +12,14 @@ struct WeatherBadge: View {
     private var score: Int { conditions.score }
     private var color: Color { Theme.scoreColor(for: score) }
 
+    private var icon: String {
+        switch conditions.profile {
+        case .sunset: return "sunset.fill"
+        case .night: return "moon.stars.fill"
+        case .clearSky: return "eye.fill"
+        }
+    }
+
     var body: some View {
         let layout = showRating && typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
@@ -22,7 +30,7 @@ struct WeatherBadge: View {
             layout {
                 if !compact {
                     HStack(spacing: Theme.spacingXS) {
-                        Image(systemName: conditions.profile == .night ? "moon.stars.fill" : "sunset.fill")
+                        Image(systemName: icon)
                         if showRating { Text(conditions.rating) }
                     }
                 }
@@ -40,7 +48,7 @@ struct WeatherBadge: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(conditions.profile.rawValue.capitalized) weather score, \(score) out of 100, \(conditions.rating)")
+        .accessibilityLabel("\(conditions.profile.label) weather score, \(score) out of 100, \(conditions.rating)")
         .accessibilityValue(conditions.summary)
         .accessibilityHint("Shows the score breakdown")
         .sheet(isPresented: $showingBreakdown) {
@@ -64,9 +72,7 @@ private struct WeatherScoreBreakdown: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(conditions.summary)
                         .font(Theme.bodyFont)
-                    Text(conditions.profile == .sunset
-                         ? "Sunset scores favor light wind, colorful high clouds and a clear horizon below them."
-                         : "Night scores favor clear skies, light wind, low humidity and a darker moon.")
+                    Text(explanation)
                         .font(.subheadline)
                         .foregroundStyle(Theme.mutedForeground)
                     ForEach(conditions.breakdown, id: \.label) { component in
@@ -87,7 +93,7 @@ private struct WeatherScoreBreakdown: View {
                 .padding(Theme.spacingXL)
             }
             .background(Theme.background)
-            .navigationTitle("\(conditions.profile.rawValue.capitalized) score")
+            .navigationTitle("\(conditions.profile.label) score")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -98,6 +104,14 @@ private struct WeatherScoreBreakdown: View {
         .preferredColorScheme(.dark)
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var explanation: String {
+        switch conditions.profile {
+        case .sunset: return "Sunset scores favor light wind, colorful high clouds and a clear horizon below them."
+        case .night: return "Night scores favor clear skies, light wind, low humidity and a darker moon."
+        case .clearSky: return "Clear-sky scores favor no cloud in any layer, light wind and low humidity. The Moon's brightness does not count."
+        }
     }
 }
 

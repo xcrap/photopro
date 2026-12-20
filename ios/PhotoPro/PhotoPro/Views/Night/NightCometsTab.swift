@@ -4,13 +4,20 @@ struct NightCometsTab: View {
     @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var location
     @Environment(WeatherStore.self) private var weather
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         let zone = location.timeZone
         let comets = CometCalculator.getComets(userLatitude: location.latitude, now: plan.eventsStart(in: zone))
         LazyVStack(alignment: .leading, spacing: Theme.spacingXL) {
             if comets.isEmpty {
-                ContentUnavailableView("No comets listed for this location and date", systemImage: "wind")
+                ContentUnavailableView {
+                    Label("No comets listed for this location and date", systemImage: "wind")
+                } description: {
+                    if let last = CometCalculator.lastCoveredDate {
+                        Text("Bundled comet data covers through \(Formatting.formatDate(last, timeZone: zone)).")
+                    }
+                }
             }
             ForEach(comets) { comet in
                 VStack(alignment: .leading, spacing: 0) {
@@ -48,9 +55,13 @@ struct NightCometsTab: View {
                         .foregroundStyle(Theme.primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, Theme.spacingLG)
-                    if let score = weather.getScoreForTime(comet.peakDate, profile: .night) {
-                        WeatherBadge(conditions: score, showRating: true)
+                    if let forecast = weather.forecast,
+                       let hour = WeatherScoring.nightNearPeak(forecast: forecast, comet: comet, now: plan.now, zone: zone) {
+                        Text("Night forecast for \(Formatting.formatDateTime(hour.time, format: settings.timeFormat, timeZone: zone))")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.mutedForeground)
                             .padding(.top, Theme.spacingSM)
+                        WeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour), showRating: true)
                     }
                 }
             }

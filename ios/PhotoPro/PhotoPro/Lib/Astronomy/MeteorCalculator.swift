@@ -23,15 +23,11 @@ enum MeteorCalculator {
         }
     }
 
-    /// Loaded once, lazily and thread-safely (static `let`).
-    private static let meteorShowers: [MeteorShowerJSON] = {
-        guard let url = Bundle.main.url(forResource: "meteor-showers", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([LossyDecodable<MeteorShowerJSON>].self, from: data) else {
-            return []
-        }
-        return decoded.compactMap(\.value)
-    }()
+    /// Loaded once, lazily and thread-safely (static `let`). Failures are reported by `BundledData`.
+    private static let meteorShowers: [MeteorShowerJSON] = BundledData.loadArray("meteor-showers", of: MeteorShowerJSON.self)
+
+    /// Number of showers loaded from the bundle.
+    static var bundledShowerCount: Int { meteorShowers.count }
 
     // MARK: - Public API
 
@@ -75,21 +71,33 @@ enum MeteorCalculator {
         .sorted { $0.peakDate < $1.peakDate }
     }
 
+    /// How long a list keeps a shower after its peak: the night forecast looks up to 12 hours past it.
+    static let listedAfterPeak: TimeInterval = 12 * 3600
+
     /// Showers peaking in `[fromDate, fromDate + months × 30 days]`, computed for years Y−1, Y, Y+1
     /// (Y = the reference date's year in the location time zone) so New-Year showers are found.
-    static func getUpcomingMeteorShowers(fromDate: Date, months: Int, userLatitude: Double, timeZone: TimeZone = .current) -> [MeteorShowerEvent] {
+    /// Lists pass `includingRecentPeaks` to keep a shower until `listedAfterPeak` after its peak.
+    static func getUpcomingMeteorShowers(
+        fromDate: Date, months: Int, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
+    ) -> [MeteorShowerEvent] {
         let year = AstroDateHelper.calendar(for: timeZone).component(.year, from: fromDate)
+        let startDate = includingRecentPeaks ? fromDate.addingTimeInterval(-listedAfterPeak) : fromDate
         let endDate = fromDate.addingTimeInterval(Double(months) * 30 * 86400)
 
         return ((year - 1)...(year + 1))
             .flatMap { getMeteorShowers(year: $0, userLatitude: userLatitude, referenceDate: fromDate) }
-            .filter { $0.peakDate >= fromDate && $0.peakDate <= endDate }
+            .filter { $0.peakDate >= startDate && $0.peakDate <= endDate }
             .sorted { $0.peakDate < $1.peakDate }
     }
 
-    /// Get the next upcoming meteor shower.
-    static func getNextMeteorShower(fromDate: Date, userLatitude: Double, timeZone: TimeZone = .current) -> MeteorShowerEvent? {
-        getUpcomingMeteorShowers(fromDate: fromDate, months: 12, userLatitude: userLatitude, timeZone: timeZone).first
+    /// The next meteor shower. Without `includingRecentPeaks` its peak is not before `fromDate`.
+    static func getNextMeteorShower(
+        fromDate: Date, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
+    ) -> MeteorShowerEvent? {
+        getUpcomingMeteorShowers(
+            fromDate: fromDate, months: 12, userLatitude: userLatitude, timeZone: timeZone,
+            includingRecentPeaks: includingRecentPeaks
+        ).first
     }
 
     /// Get ZHR rating (1-3 stars).

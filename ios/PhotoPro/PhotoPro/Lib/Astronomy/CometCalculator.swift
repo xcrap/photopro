@@ -27,15 +27,21 @@ enum CometCalculator {
         }
     }
 
-    /// Loaded once, lazily and thread-safely (static `let`). Bad entries are skipped.
-    private static let comets: [CometJSON] = {
-        guard let url = Bundle.main.url(forResource: "comets", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([LossyDecodable<CometJSON>].self, from: data) else {
-            return []
-        }
-        return decoded.compactMap(\.value)
-    }()
+    /// Loaded once, lazily and thread-safely (static `let`). Bad entries, including unparseable
+    /// dates, are skipped and reported by `BundledData`.
+    private static let comets: [CometJSON] = BundledData.loadArray("comets", of: CometJSON.self).filter { comet in
+        let valid = [comet.peakStart, comet.peakEnd, comet.peakDate].allSatisfy { ISODate.parse($0) != nil }
+        if !valid { BundledData.report("Dropped comet \(comet.id): invalid date") }
+        return valid
+    }
+
+    /// Number of comets loaded from the bundle.
+    static var bundledCometCount: Int { comets.count }
+
+    /// The end of the last comet's peak window in the bundled data; later dates are not covered.
+    static var lastCoveredDate: Date? {
+        comets.compactMap { ISODate.parse($0.peakEnd) }.max()
+    }
 
     // MARK: - Public API
 

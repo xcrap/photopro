@@ -58,6 +58,16 @@ struct HourlyWeather: Sendable {
 enum WeatherProfile: String, Sendable {
     case sunset
     case night
+    /// Eclipses and full moons: any cloud hurts and the Moon's brightness does not count.
+    case clearSky = "clear-sky"
+
+    var label: String {
+        switch self {
+        case .sunset: return "Sunset"
+        case .night: return "Night"
+        case .clearSky: return "Clear sky"
+        }
+    }
 }
 
 struct ScoredConditions: Sendable {

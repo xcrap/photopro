@@ -170,7 +170,7 @@ private struct UpcomingEventsList: View {
             items.append(NextEvent(date: full.date, title: full.folkName, type: full.isSupermoon ? "Supermoon" : "Full moon",
                                    icon: "moon.circle.fill", eventType: .fullMoon(full)))
         }
-        if let meteor = MeteorCalculator.getNextMeteorShower(fromDate: reference, userLatitude: location.latitude, timeZone: location.timeZone) {
+        if let meteor = MeteorCalculator.getNextMeteorShower(fromDate: reference, userLatitude: location.latitude, timeZone: location.timeZone, includingRecentPeaks: true) {
             items.append(NextEvent(date: meteor.peakDate, title: meteor.name, type: "Meteor shower, ZHR \(meteor.zhr)",
                                    icon: "sparkles", eventType: .meteorShower(meteor)))
         }

@@ -6,7 +6,11 @@ enum SolarLongitude {
         date.timeIntervalSince1970 / 86400.0 + 2440587.5
     }
 
-    /// Calculate solar longitude for a given date. Returns degrees (0-360).
+    /// General precession in longitude, degrees per Julian century.
+    static let precessionPerCentury = 1.3969713
+
+    /// Calculate solar longitude for a given date, referred to the mean equinox of date.
+    /// Returns degrees (0-360).
     static func getSolarLongitude(_ date: Date) -> Double {
         let JD = getJulianDate(date)
         let T = (JD - 2451545.0) / 36525.0
@@ -27,7 +31,17 @@ enum SolarLongitude {
         return longitude
     }
 
-    /// Find the date when the Sun reaches a target solar longitude in a given year.
+    /// Solar longitude referred to the equinox of J2000.0, the frame of IMO meteor-shower data:
+    /// `λ_J2000 = λ_date − 1.3969713° × T`.
+    static func getSolarLongitudeJ2000(_ date: Date) -> Double {
+        let T = (getJulianDate(date) - 2451545.0) / 36525.0
+        var longitude = (getSolarLongitude(date) - precessionPerCentury * T).truncatingRemainder(dividingBy: 360)
+        if longitude < 0 { longitude += 360 }
+        return longitude
+    }
+
+    /// Find the date when the Sun reaches a target solar longitude **referred to J2000.0**
+    /// (IMO convention) in a given year. Bisects to within a second.
     static func findDateForSolarLongitude(_ targetLongitude: Double, year: Int) -> Date {
         let daysFromEquinox = (targetLongitude / 360.0) * 365.25
         // Gregorian/UTC on purpose: the device calendar may be Buddhist or Japanese.
@@ -35,29 +49,27 @@ enum SolarLongitude {
             ?? Date(timeIntervalSince1970: (Double(year - 1970) * 365.25 + 78) * 86400)
         let estimatedDate = marchEquinox.addingTimeInterval(daysFromEquinox * 86400)
 
+        func offset(at date: Date) -> Double {
+            var diff = getSolarLongitudeJ2000(date) - targetLongitude
+            if diff > 180 { diff -= 360 }
+            if diff < -180 { diff += 360 }
+            return diff
+        }
+
         var low = estimatedDate.addingTimeInterval(-5 * 86400)
         var high = estimatedDate.addingTimeInterval(5 * 86400)
 
-        for _ in 0..<20 {
-            let midInterval = (low.timeIntervalSince1970 + high.timeIntervalSince1970) / 2
-            let mid = Date(timeIntervalSince1970: midInterval)
-            let longitude = getSolarLongitude(mid)
-
-            var diff = longitude - targetLongitude
-            if diff > 180 { diff -= 360 }
-            if diff < -180 { diff += 360 }
-
-            if abs(diff) < 0.01 {
-                return mid
-            }
-
-            if diff < 0 {
+        while high.timeIntervalSince(low) > 1 {
+            let mid = Date(timeIntervalSince1970: (low.timeIntervalSince1970 + high.timeIntervalSince1970) / 2)
+            if offset(at: mid) < 0 {
                 low = mid
             } else {
                 high = mid
             }
         }
 
-        return estimatedDate
+        let mid = Date(timeIntervalSince1970: (low.timeIntervalSince1970 + high.timeIntervalSince1970) / 2)
+        // The Sun moves about 0.04° per hour: a larger residual means the target was outside the window.
+        return abs(offset(at: mid)) < 0.01 ? mid : estimatedDate
     }
 }

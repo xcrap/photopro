@@ -54,6 +54,18 @@ enum WeatherScoring {
         return (score, windScore, clearSkyScore, humidityScore, moonScore)
     }
 
+    /// Clear-sky profile for eclipses and full moons (ALGORITHM.md → "Clear-sky profile"): cloud in
+    /// any layer hurts and the Moon's brightness does not count.
+    static func scoreClearSkyConditions(_ weather: HourlyWeather) -> (score: Int, clearSkyScore: Int, layersScore: Int, windScore: Int, humidityScore: Int) {
+        let clearSkyScore = 100 - weather.cloudCover
+        let layersScore = 100 - Swift.max(weather.cloudCoverLow, weather.cloudCoverMid, weather.cloudCoverHigh)
+        let windScore = scoreWind(weather.windSpeed, ideal: 8, max: 12)
+        let humidityScore = scoreHumidity(weather.humidity)
+
+        let score = Int((Double(clearSkyScore) * 0.5 + Double(layersScore) * 0.2 + Double(windScore) * 0.2 + Double(humidityScore) * 0.1).rounded())
+        return (score, clearSkyScore, layersScore, windScore, humidityScore)
+    }
+
     // MARK: - Labels & Icons
 
     static func getScoreLabel(_ score: Int) -> String {
@@ -87,9 +99,39 @@ enum WeatherScoring {
         return "Mostly clear with light wind"
     }
 
+    static func summarizeClearSky(clearSkyScore: Int, layersScore: Int, windScore: Int, humidityScore: Int) -> String {
+        if clearSkyScore < 55 || layersScore < 55 { return "Clouds may hide the view" }
+        if windScore < 55 { return "Wind may shake a long lens" }
+        if humidityScore < 50 { return "Humidity may add haze" }
+        if clearSkyScore < 80 { return "Look for gaps in the clouds" }
+        return "Clear sky with light wind"
+    }
+
     // MARK: - Full Scoring
 
     static func scoreWeatherConditions(profile: WeatherProfile, weather: HourlyWeather, moonIllumination: Double? = nil) -> ScoredConditions {
+        if profile == .clearSky {
+            let (score, clearSkyScore, layersScore, windScore, humidityScore) = scoreClearSkyConditions(weather)
+            return ScoredConditions(
+                profile: .clearSky,
+                score: score,
+                windScore: windScore,
+                cloudScore: clearSkyScore,
+                humidityScore: humidityScore,
+                moonScore: 0,
+                rating: getScoreLabel(score),
+                summary: summarizeClearSky(clearSkyScore: clearSkyScore, layersScore: layersScore, windScore: windScore, humidityScore: humidityScore),
+                breakdown: [
+                    ScoreComponent(label: "Clear sky", value: clearSkyScore),
+                    ScoreComponent(label: "All layers clear", value: layersScore),
+                    ScoreComponent(label: "Wind", value: windScore),
+                    ScoreComponent(label: "Humidity", value: humidityScore),
+                ],
+                windSpeed: weather.windSpeed,
+                cloudCover: weather.cloudCover,
+                humidity: weather.humidity
+            )
+        }
         if profile == .sunset {
             let (score, windScore, highCloudScore, blockingCloudScore) = scoreSunsetConditions(weather)
             return ScoredConditions(
@@ -163,14 +205,33 @@ enum WeatherScoring {
     /// hour with the Sun below civil twilight while the shower is active.
     static func nightNearPeak(forecast: WeatherForecast, shower: MeteorShowerEvent, now: Date, zone: TimeZone) -> HourlyWeather? {
         let peak = shower.peakDate
+        return darkHour(
+            near: peak, from: max(shower.startDate, peak.addingTimeInterval(-12 * 3600)),
+            to: min(shower.endDate, peak.addingTimeInterval(12 * 3600)), forecast: forecast, now: now, zone: zone
+        )
+    }
+
+    /// A comet's nominal peak instant can be daytime locally too: the dark hour nearest it within 12 hours.
+    static func nightNearPeak(forecast: WeatherForecast, comet: CometEvent, now: Date, zone: TimeZone) -> HourlyWeather? {
+        let peak = comet.peakDate
+        return darkHour(
+            near: peak, from: peak.addingTimeInterval(-12 * 3600),
+            to: peak.addingTimeInterval(12 * 3600), forecast: forecast, now: now, zone: zone
+        )
+    }
+
+    /// The forecast hour in `[start, end]` nearest `peak`, not before the current hour, with the Sun
+    /// at or below −6°.
+    private static func darkHour(
+        near peak: Date, from start: Date, to end: Date, forecast: WeatherForecast, now: Date, zone: TimeZone
+    ) -> HourlyWeather? {
         let cutoff = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
-        let start = max(cutoff, shower.startDate, peak.addingTimeInterval(-12 * 3600))
-        let end = min(shower.endDate, peak.addingTimeInterval(12 * 3600))
-        guard start <= end else { return nil }
+        let earliest = max(cutoff, start)
+        guard earliest <= end else { return nil }
         var best: HourlyWeather?
         for index in 0..<forecast.hourly.count {
             let time = Date(timeIntervalSince1970: forecast.hourly.time[index])
-            guard time >= start, time <= end else { continue }
+            guard time >= earliest, time <= end else { continue }
             if let best, abs(time.timeIntervalSince(peak)) >= abs(best.time.timeIntervalSince(peak)) { continue }
             if SunCalculator.getSunPosition(date: time, lat: forecast.latitude, lon: forecast.longitude).altitude <= -6 {
                 best = forecast.point(at: index)

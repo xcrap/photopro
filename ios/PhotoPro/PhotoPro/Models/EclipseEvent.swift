@@ -68,10 +68,16 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
 }
 
 /// Decodes an array element-by-element, dropping entries that fail instead of failing the whole file.
+/// A dropped entry is reported (logged, and an assertion failure in DEBUG builds).
 struct LossyDecodable<T: Decodable>: Decodable {
     let value: T?
 
     init(from decoder: Decoder) throws {
-        value = try? T(from: decoder)
+        do {
+            value = try T(from: decoder)
+        } catch {
+            BundledData.report("Dropped \(T.self) at \(decoder.codingPath.map(\.stringValue)): \(error)")
+            value = nil
+        }
     }
 }
