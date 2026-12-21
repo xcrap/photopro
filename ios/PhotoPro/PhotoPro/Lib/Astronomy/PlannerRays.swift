@@ -20,6 +20,8 @@ struct PlannerDay: Equatable, Sendable {
         }
     }
 
+    func contains(_ time: Date) -> Bool { time >= start && time < end }
+
     var lastMinute: Double { max(0, ceil(end.timeIntervalSince(start) / 60) - 1) }
 
     func minute(at time: Date) -> Double {
@@ -33,7 +35,7 @@ struct PlannerDay: Equatable, Sendable {
     /// Retain the exact instant for the selected event. On another day or at another
     /// location, keep its local clock time where possible instead of its UTC offset.
     func matching(_ time: Date, from originalZone: TimeZone) -> Date {
-        if timeZone == originalZone, time >= start, time < end { return time }
+        if timeZone == originalZone, contains(time) { return time }
         let source = AstroDateHelper.calendar(for: originalZone)
         let clock = source.dateComponents([.hour, .minute, .second], from: time)
         let calendar = AstroDateHelper.calendar(for: timeZone)
@@ -62,7 +64,8 @@ struct PlannerEvent: Identifiable, Sendable {
     var apparentAltitude: Double?
     var onHorizon = false
 
-    var id: String { kind.rawValue }
+    /// Two moonrises or moonsets can fall in one day at high latitudes.
+    var id: String { "\(kind.rawValue)-\(time.timeIntervalSince1970)" }
     var isDashed: Bool { kind == .sunBelow || kind == .moonBelow }
 }
 
@@ -90,11 +93,11 @@ enum PlannerRays {
                 events.append(PlannerEvent(kind: .sunset, label: "Sunset", time: set, azimuth: sunAzimuth(at: set, lat: lat, lon: lon)))
             }
         case .moon:
-            let moon = MoonCalculator.getMoonRiseSet(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
-            if let rise = moon.rise {
+            let moon = MoonCalculator.getMoonCrossings(date: day.start, lat: lat, lon: lon, timeZone: day.timeZone)
+            for rise in moon.rises {
                 events.append(PlannerEvent(kind: .moonrise, label: "Moonrise", time: rise, azimuth: moonPosition(at: rise, lat: lat, lon: lon).azimuth))
             }
-            if let set = moon.set {
+            for set in moon.sets {
                 events.append(PlannerEvent(kind: .moonset, label: "Moonset", time: set, azimuth: moonPosition(at: set, lat: lat, lon: lon).azimuth))
             }
         }

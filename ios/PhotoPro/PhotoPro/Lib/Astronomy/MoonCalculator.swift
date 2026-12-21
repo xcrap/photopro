@@ -38,7 +38,13 @@ enum MoonCalculator {
         )
     }
 
-    /// Moonrise/moonset during the local day (location time zone) containing `date`.
+    /// Every moonrise and moonset during the local day (location time zone) containing `date`.
+    static func getMoonCrossings(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rises: [Date], sets: [Date]) {
+        let times = moonTimes(date: date, lat: lat, lon: lon, timeZone: timeZone)
+        return (times?.rises ?? [], times?.sets ?? [])
+    }
+
+    /// The first moonrise and the first moonset of that local day.
     static func getMoonRiseSet(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rise: Date?, set: Date?) {
         let times = moonTimes(date: date, lat: lat, lon: lon, timeZone: timeZone)
         return (times?.rise, times?.set)
@@ -75,8 +81,8 @@ enum MoonCalculator {
             altitude: altitudeDeg,
             azimuth: azimuthDeg,
             tiltAngle: tiltAngle,
-            moonrise: riseSet?.rise,
-            moonset: riseSet?.set,
+            moonrises: riseSet?.rises ?? [],
+            moonsets: riseSet?.sets ?? [],
             alwaysUp: riseSet?.alwaysUp ?? false,
             alwaysDown: riseSet?.alwaysDown ?? false
         )

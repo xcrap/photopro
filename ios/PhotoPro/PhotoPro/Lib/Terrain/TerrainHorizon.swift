@@ -58,17 +58,20 @@ enum TerrainHorizon {
 
     /// Load one level at a time so the tile request limit applies to the whole skyline.
     @concurrent
-    static func compute(latitude: Double, longitude: Double, store: TerrainTileStore = .shared) async -> HorizonProfile {
+    static func compute(latitude: Double, longitude: Double, store: TerrainTileStore = .shared,
+                        wait: TileWait = TileWait()) async -> HorizonProfile {
         guard abs(latitude) <= ElevationMosaic.maxLatitude, abs(longitude) <= 180 else {
             return .unavailable(latitude: latitude, longitude: longitude)
         }
         var mosaics: [ElevationMosaic] = []
+        var wait = wait
         for level in levels {
             guard !Task.isCancelled else {
                 return .unavailable(latitude: latitude, longitude: longitude)
             }
             mosaics.append(await ElevationMosaic.load(
-                latitude: latitude, longitude: longitude, zoom: level.zoom, radius: level.radius, store: store
+                latitude: latitude, longitude: longitude, zoom: level.zoom, radius: level.radius, store: store,
+                wait: &wait
             ))
         }
         return skyline(latitude: latitude, longitude: longitude, mosaics: mosaics)
@@ -89,8 +92,7 @@ enum TerrainHorizon {
         guard ground.isFinite else { return .unavailable(latitude: latitude, longitude: longitude) }
         let missingTiles = mosaics.reduce(0) { $0 + $1.cols * $1.rows - $1.loadedTiles }
         var partial = !fine.isFinite || missingTiles > 0
-        let elevation = max(0, ground)
-        let eye = elevation + eyeHeight
+        let eye = ground + eyeHeight
         let degreesPerRadian = 180 / Double.pi
 
         // Every ray samples the same distances, so their arcs, curvature drops and zoom levels are shared.
@@ -138,7 +140,7 @@ enum TerrainHorizon {
                 if angle > best {
                     best = angle
                     bestDistance = step.distance
-                    bestSea = measured && h < 1
+                    bestSea = measured && h < 1 && !DryBasins.contains(latitude: lat, longitude: lon)
                 }
             }
 
@@ -147,7 +149,7 @@ enum TerrainHorizon {
             sea[ray] = bestSea
         }
 
-        return HorizonProfile(latitude: latitude, longitude: longitude, elevation: elevation,
+        return HorizonProfile(latitude: latitude, longitude: longitude, elevation: ground,
                               angles: angles, distances: distances, sea: sea,
                               isPartial: partial, missingTiles: missingTiles)
     }

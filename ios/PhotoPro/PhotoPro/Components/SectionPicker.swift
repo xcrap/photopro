@@ -57,6 +57,7 @@ struct SectionPicker: View {
             segment(selection >= start ? titles[selection] : "More", active: selection >= start, isMenu: true)
         }
         .accessibilityHint("Choose a section")
+        .accessibilityAddTraits(start > 0 && selection >= start ? .isSelected : [])
     }
 
     private func segment(_ title: String, active: Bool, isMenu: Bool) -> some View {

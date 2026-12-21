@@ -2,42 +2,6 @@ import XCTest
 
 @MainActor
 final class PlanningFlowTests: XCTestCase {
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    /// A fresh simulator asks for location access at launch. Declining keeps the stored location
-    /// (New York on a fresh install), so the flow does not depend on the simulator's position.
-    private func launch() -> XCUIApplication {
-        continueAfterFailure = false
-        addUIInterruptionMonitor(withDescription: "Location access") { alert in
-            for label in ["Don’t Allow", "Don't Allow"] where alert.buttons[label].exists {
-                alert.buttons[label].tap()
-                return true
-            }
-            return false
-        }
-        let app = XCUIApplication()
-        app.launch()
-        // Resolve the first-run alert before measuring or tapping a row. The
-        // location notice inserted on denial moves all the events down one row.
-        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if alert.waitForExistence(timeout: 2) {
-            for label in ["Don’t Allow", "Don't Allow"] where alert.buttons[label].exists {
-                alert.buttons[label].tap()
-                break
-            }
-        }
-        return app
-    }
-
-    private func goBack(_ app: XCUIApplication) {
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
-    }
-
     /// The clock at the start of the map slider's spoken value, "16:32 EST" or "4:32 PM EST".
     private func clock(_ slider: XCUIElement) -> String {
         let value = slider.value as? String ?? ""
@@ -55,7 +19,7 @@ final class PlanningFlowTests: XCTestCase {
     }
 
     func testDatePickerAndLocationControls() {
-        let app = launch()
+        let app = launchApp()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let initialDay = date.label
@@ -83,7 +47,7 @@ final class PlanningFlowTests: XCTestCase {
     }
 
     func testObservatoryNavigation() {
-        let app = launch()
+        let app = launchApp()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let initialDay = date.label
@@ -101,18 +65,14 @@ final class PlanningFlowTests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 5))
         XCTAssertEqual(date.label, initialDay)
 
-        // The forecast needs the network: expect either its tiles or its unavailable state.
         let sunset = app.buttons["homeForecast.sunset"]
-        let outcome = first(of: [sunset, app.staticTexts["Shooting conditions"]], timeout: 15)
-        XCTAssertNotNil(outcome, "Neither a forecast nor the forecast error appeared")
-        let hasForecast = outcome == sunset
-        if hasForecast {
-            checkVisibleRows(app, identifier: "lightEventMap", upTo: 4)
-            sunset.tap()
-            XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
-            capture("Conditions")
-            goBack(app)
-        }
+        XCTAssertTrue(sunset.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["homeForecast.night"].exists)
+        checkVisibleRows(app, identifier: "lightEventMap", upTo: 4)
+        sunset.tap()
+        XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
+        capture("Conditions")
+        goBack(app)
         for tab in ["Sun", "Moon", "Night", "Week"] {
             app.buttons[tab].firstMatch.tap()
             XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
@@ -127,21 +87,17 @@ final class PlanningFlowTests: XCTestCase {
                 XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
             }
         }
-        if hasForecast {
-            checkVisibleRows(app, identifier: "weekRow", upTo: 7)
-            let segment = app.segmentedControls.buttons["Night"]
-            XCTAssertTrue(segment.waitForExistence(timeout: 5))
-            segment.tap()
-            XCTAssertTrue(segment.isSelected)
-            checkVisibleRows(app, identifier: "weekRow", upTo: 7)
-            capture("WeekNight")
-        } else {
-            XCTAssertTrue(app.staticTexts["Forecast unavailable"].exists)
-        }
+        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
+        let segment = app.segmentedControls.buttons["Night"]
+        XCTAssertTrue(segment.waitForExistence(timeout: 5))
+        segment.tap()
+        XCTAssertTrue(segment.isSelected)
+        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
+        capture("WeekNight")
     }
 
     func testEclipsePeakOpensInMapAndCometsLoad() {
-        let app = launch()
+        let app = launchApp()
         app.buttons["Sun"].firstMatch.tap()
         let eclipses = app.segmentedControls.buttons["Eclipses"]
         XCTAssertTrue(eclipses.waitForExistence(timeout: 5))
@@ -163,7 +119,7 @@ final class PlanningFlowTests: XCTestCase {
             capture("MapEclipse")
             goBack(app)
         } else {
-            // The chosen location or calendar year may have no visible eclipses.
+            // The coming years may have no eclipse visible from New York.
             XCTAssertTrue(app.buttons["Check all locations"].exists)
         }
         app.buttons["Night"].firstMatch.tap()
@@ -177,7 +133,7 @@ final class PlanningFlowTests: XCTestCase {
     }
 
     func testSharedDayAndEventPreview() {
-        let app = launch()
+        let app = launchApp()
         let date = app.buttons["planningDate"].firstMatch
         XCTAssertTrue(date.waitForExistence(timeout: 12))
         let original = date.label
@@ -203,10 +159,7 @@ final class PlanningFlowTests: XCTestCase {
         let eventDay = String(cardDate.label.dropFirst(5))
         capture("Opportunity")
         // The first result sits under the tab bar on smaller displays.
-        for _ in 0..<3 where !mapLink.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40)))
-        }
+        scroll(to: mapLink, in: app)
         XCTAssertTrue(mapLink.isHittable)
         capture("Alignments")
         mapLink.tap()

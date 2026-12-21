@@ -102,6 +102,7 @@ private struct WeatherScoreBreakdown: View {
                         .accessibilityLabel(component.label)
                         .accessibilityValue("\(component.value) out of 100")
                     }
+                    ForecastCredit()
                 }
                 .padding(Theme.spacingXL)
             }
@@ -121,9 +122,9 @@ private struct WeatherScoreBreakdown: View {
 
     private var explanation: String {
         switch conditions.profile {
-        case .sunset: return "Sunset scores favor light wind, colorful high clouds and a clear horizon below them."
-        case .night: return "Night scores favor clear skies, light wind, low humidity and a darker moon."
-        case .clearSky: return "Clear-sky scores favor no cloud in any layer, light wind and low humidity. The Moon's brightness does not count."
+        case .sunset: return "Sunset scores favor light wind, colorful high clouds and a clear horizon below them. Lower clouds limit the whole score, and rain or snow reduces it."
+        case .night: return "Night scores favor clear skies, light wind, low humidity and little light from a Moon above the horizon. Clouds limit the whole score, and rain or snow reduces it."
+        case .clearSky: return "Clear-sky scores favor no cloud in any layer, light wind and low humidity. The Moon's brightness does not count. Clouds limit the whole score, and rain or snow reduces it."
         }
     }
 }

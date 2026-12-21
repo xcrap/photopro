@@ -26,6 +26,20 @@ enum FullMoonFinder {
         return findFullMoons(from: startDate, to: endDate, timeZone: timeZone)
     }
 
+    /// The evening whose weather a full moon's card scores: the 22:00 nearest the instant or, once
+    /// that hour is over, the next one while the card is still listed.
+    static func weatherEvening(for instant: Date, now: Date, timeZone: TimeZone) -> Date? {
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        // The card goes at noon after the night of its date, so 22:00 on that date is the last one.
+        let evenings = [-1, 0].compactMap {
+            calendar.date(bySettingHour: 22, minute: 0, second: 0,
+                          of: AstroDateHelper.addDays($0, to: AstroDateHelper.localNoon(for: instant, in: timeZone), in: timeZone))
+        }
+        return evenings
+            .sorted { abs($0.timeIntervalSince(instant)) < abs($1.timeIntervalSince(instant)) }
+            .first { $0.addingTimeInterval(3600) > now }
+    }
+
     /// Full moons in `[start, end)`.
     static func findFullMoons(from start: Date, to end: Date, timeZone: TimeZone) -> [FullMoonEvent] {
         let calendar = AstroDateHelper.calendar(for: timeZone)

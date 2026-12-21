@@ -1,8 +1,9 @@
 import Foundation
 
 struct CometEvent: Identifiable {
-    var id: String { "\(name)-\(peakDate.timeIntervalSince1970)" }
+    var id: String { designation }
     var name: String
+    /// The JSON `id`. A comet with separate northern and southern windows has one entry for each.
     var designation: String
     var peakDate: Date
     var peakMagnitude: Double

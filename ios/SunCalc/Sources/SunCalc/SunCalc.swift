@@ -115,22 +115,23 @@ public class SunCalc {
     /// Rise and set are when the Moon's upper limb touches the apparent horizon: the topocentric
     /// geometric altitude of its centre is −(semi-diameter + 34′), the USNO convention. The window is
     /// sampled every 5 minutes and each sign change is bisected on that altitude to under a second.
+    /// Above about 60° of latitude one day can hold two rises or two sets, and all are returned.
     public class func getMoonTimes(
         date: Date, latitude: Double, longitude: Double, until end: Date? = nil
     ) -> MoonTimes {
         let limit = end ?? date.addingTimeInterval(DAY_SECONDS)
         let span = limit.timeIntervalSince(date)
-        guard span > 0 else { return MoonTimes(rise: nil, set: nil, alwaysUp: false, alwaysDown: false) }
+        guard span > 0 else { return MoonTimes(rises: [], sets: [], alwaysUp: false, alwaysDown: false) }
         let track = MoonTrack(start: date, seconds: span, latitude: latitude, longitude: longitude)
 
-        var rise: Date?
-        var set: Date?
+        var rises: [Date] = []
+        var sets: [Date] = []
         var start = 0.0
         var h0 = track.upperLimb(seconds: 0)
         let startsAbove = h0 > 0
 
         // The last interval is shortened to end exactly at the day boundary.
-        while start < span && (rise == nil || set == nil) {
+        while start < span {
             let stop = min(start + 300, span)
             let h1 = track.upperLimb(seconds: stop)
             let up = h1 > 0
@@ -143,16 +144,15 @@ public class SunCalc {
                 }
                 let time = date.addingTimeInterval((lo + hi) / 2)
                 if time < limit {
-                    if up, rise == nil { rise = time }
-                    if !up, set == nil { set = time }
+                    if up { rises.append(time) } else { sets.append(time) }
                 }
             }
             start = stop
             h0 = h1
         }
 
-        let noCrossing = rise == nil && set == nil
-        return MoonTimes(rise: rise, set: set, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
+        let noCrossing = rises.isEmpty && sets.isEmpty
+        return MoonTimes(rises: rises, sets: sets, alwaysUp: noCrossing && startsAbove, alwaysDown: noCrossing && !startsAbove)
     }
 
 	/// Times for one solar day: from the lower transit before its solar noon to the lower transit
@@ -161,9 +161,9 @@ public class SunCalc {
 	///
 	/// Each time is found on the same position as `getSunPosition`: the transits by the hour angle,
 	/// the altitude crossings by bisection to half a second, the morning one between the first lower
-	/// transit and noon and the evening one between noon and the second lower transit. A pair is
-	/// given only when the Sun is below the altitude at both lower transits and above it at noon, so
-	/// each altitude has both its times or neither.
+	/// transit and noon and the evening one between noon and the second lower transit. An altitude
+	/// can have one of its two times without the other: on the solar day when the midnight sun, or a
+	/// spell of nights brighter than a twilight, begins or ends, the Sun crosses it only once.
 	init(date: Date, latitude: Double, longitude: Double) {
 		let lw: Double = Constants.RAD() * -longitude
 		let phi: Double = Constants.RAD() * latitude
@@ -185,9 +185,12 @@ public class SunCalc {
 
 		func crossings(_ degrees: Double) -> (rise: Date?, set: Date?) {
 			let h = degrees * Constants.RAD()
-			guard lowBefore < h, high > h, lowAfter < h else { return (nil, nil) }
-			return (DateUtils.fromJulian(j: J2000 + track.crossing(altitude: h, from: before, to: noon)),
-					DateUtils.fromJulian(j: J2000 + track.crossing(altitude: h, from: noon, to: after)))
+			guard high > h else { return (nil, nil) }
+			func time(from a: Double, to b: Double) -> Date? {
+				DateUtils.fromJulian(j: J2000 + track.crossing(altitude: h, from: a, to: b))
+			}
+			return (lowBefore < h ? time(from: before, to: noon) : nil,
+					lowAfter < h ? time(from: noon, to: after) : nil)
 		}
 
 		// suncalc's times (angle, morning name, evening name):

@@ -192,11 +192,14 @@ struct ForecastFooter: View {
 
     var body: some View {
         HStack(spacing: Theme.spacingSM) {
-            if let date = weather.lastUpdated, weather.error == nil, !weather.isStale {
-                let timestamp = Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
-                Text("Updated \(timestamp)")
-                    .font(.caption)
-                    .foregroundStyle(Theme.mutedForeground)
+            VStack(alignment: .leading, spacing: 0) {
+                if let date = weather.lastUpdated, weather.error == nil, !weather.isStale {
+                    let timestamp = Formatting.formatDateTime(date, format: settings.timeFormat, timeZone: zone)
+                    Text("Updated \(timestamp)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.mutedForeground)
+                }
+                ForecastCredit()
             }
             Spacer(minLength: 0)
             Button {
@@ -216,6 +219,20 @@ struct ForecastFooter: View {
             .accessibilityLabel(weather.isLoading ? "Refreshing forecast" : "Refresh forecast")
         }
         .padding(.top, Theme.spacingLG)
+    }
+}
+
+/// Open-Meteo's licence asks for a link wherever its data is shown and a note of what was changed.
+struct ForecastCredit: View {
+    var body: some View {
+        Link(destination: URL(string: "https://open-meteo.com/")!) {
+            Text("Weather data by \(Text("Open-Meteo.com").underline()). Scores calculated by PhotoPro.")
+                .font(.caption2)
+                .foregroundStyle(Theme.mutedForeground)
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
     }
 }
 

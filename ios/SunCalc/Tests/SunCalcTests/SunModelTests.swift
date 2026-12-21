@@ -176,10 +176,10 @@ struct SunModelTests {
         }
     }
 
-    /// On every day of a year in the Arctic, a listed time has the Sun at its altitude, and an
-    /// altitude without times is one the Sun does not cross twice in that solar day: the Sun stays
-    /// below it at solar noon, or is above it at one of the two lower transits.
-    @Test func listedTimesAreAtTheirAltitudeAndAbsentOnesAreNotCrossedTwice() throws {
+    /// On every day of a year in the Arctic, a listed time has the Sun at its altitude, and a time is
+    /// absent only when the Sun does not cross it on that side of noon: the Sun stays below the
+    /// altitude at solar noon, or is already above it at the lower transit on that side.
+    @Test func listedTimesAreAtTheirAltitudeAndAbsentOnesAreNotCrossed() throws {
         let (latitude, longitude) = (69.6492, 18.9553)
         let start = try utc("2026-01-01T12:00:00Z")
         let pairs: [(Double, KeyPath<SunCalc, Date?>, KeyPath<SunCalc, Date?>)] = [
@@ -201,23 +201,30 @@ struct SunModelTests {
             let noon = altitude(try #require(times.solarNoon))
             let after = altitude(try #require(next.nadir))
             for (h, morning, evening) in pairs {
-                if let rise = times[keyPath: morning], let set = times[keyPath: evening] {
-                    #expect(abs(altitude(rise) - h) < 0.002)
-                    #expect(abs(altitude(set) - h) < 0.002)
-                    #expect(before < h && noon > h && after < h)
-                } else {
-                    #expect(times[keyPath: morning] == nil && times[keyPath: evening] == nil)
-                    #expect(noon < h || before > h || after > h)
-                    if noon > h, (before > h) != (after > h) { singleCrossings += 1 }
-                }
+                let rise = times[keyPath: morning], set = times[keyPath: evening]
+                #expect((rise != nil) == (before < h && noon > h))
+                #expect((set != nil) == (noon > h && after < h))
+                for time in [rise, set].compactMap({ $0 }) { #expect(abs(altitude(time) - h) < 0.002) }
+                if (rise == nil) != (set == nil) { singleCrossings += 1 }
             }
             if times.sunrise == nil { daysWithoutSunrise += 1 }
         }
         // Tromsø: about two months of midnight sun and seven weeks of polar night.
         #expect((95...125).contains(daysWithoutSunrise))
-        // The only crossings left out are the single ones on the day a spell begins or ends: two days a
-        // year for each of the six altitudes the Sun stays above for part of the summer (all but +6°).
+        // An altitude is crossed once on the solar day a spell begins or ends: two days a year for
+        // each of the six altitudes the Sun stays above for part of the summer (all but +6°).
         #expect(singleCrossings == 12)
+    }
+
+    /// Tromsø 2026: the midnight sun begins with a sunrise that no sunset follows, on the solar day
+    /// of May 18, and ends with a sunset that no sunrise came before, on that of July 25.
+    @Test func midnightSunBeginsAndEndsWithASingleCrossing() throws {
+        let first = SunCalc.getTimes(date: try utc("2026-05-18T10:00:00Z"), latitude: 69.6492, longitude: 18.9553)
+        #expect(abs(try #require(first.sunrise).timeIntervalSince(try utc("2026-05-17T22:51:20Z"))) < 60)
+        #expect(first.sunset == nil)
+        let last = SunCalc.getTimes(date: try utc("2026-07-25T10:00:00Z"), latitude: 69.6492, longitude: 18.9553)
+        #expect(last.sunrise == nil)
+        #expect(abs(try #require(last.sunset).timeIntervalSince(try utc("2026-07-25T22:37:30Z"))) < 60)
     }
 
     /// The Sun's distance feeds the Moon's phase angle: 0.9833 AU in early January, 1.0167 AU in early July.

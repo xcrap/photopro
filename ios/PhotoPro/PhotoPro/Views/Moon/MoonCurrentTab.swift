@@ -11,7 +11,7 @@ struct MoonCurrentTab: View {
         let zone = location.timeZone
         let date = plan.date(in: zone)
         let moon = MoonCalculator.getMoonData(date: date, lat: location.latitude, lon: location.longitude, timeZone: zone)
-        let full = FullMoonFinder.findFullMoons(startDate: plan.eventsStart(in: zone), months: 2, timeZone: zone).first
+        let full = FullMoonFinder.findFullMoons(startDate: plan.moonsStart(in: zone), months: 2, timeZone: zone).first
         let phase = String(moon.phaseName.prefix(1)) + moon.phaseName.dropFirst().lowercased()
 
         VStack(alignment: .leading, spacing: 0) {
@@ -22,19 +22,20 @@ struct MoonCurrentTab: View {
             )
 
             ObservatoryHeading("Moon times")
-            eventRow("Moonrise", symbol: "moonrise", time: moon.moonrise, missing: moon.riseSetNotice)
+            eventRows("Moonrise", symbol: "moonrise", times: moon.moonrises, missing: moon.riseSetNotice)
             ObservatoryDivider()
-            eventRow("Moonset", symbol: "moonset", time: moon.moonset, missing: moon.riseSetNotice)
+            eventRows("Moonset", symbol: "moonset", times: moon.moonsets, missing: moon.riseSetNotice)
             if let full {
+                let passed = plan.isLive ? MoonInstant.passed(full.date, now: plan.now, format: settings.timeFormat, timeZone: zone) : nil
                 ObservatoryDivider()
-                eventRow("Next full moon", symbol: "moon.circle", time: full.date,
-                         value: Formatting.formatDateShort(full.date, timeZone: zone))
+                eventRow(passed == nil ? "Next full moon" : "Full moon", symbol: "moon.circle", time: full.date,
+                         value: passed ?? Formatting.formatDateShort(full.date, timeZone: zone))
             }
 
             ObservatoryHeading(plan.isLive ? "Current position" : "Position at \(time(date))")
             NavigationLink(value: ShotMap(time: date, body: .moon)) {
                 VStack(spacing: 0) {
-                    ObservatoryRow("Azimuth", value: "\(Formatting.formatDegrees(moon.azimuth)) \(Formatting.formatAzimuthDirection(moon.azimuth))",
+                    ObservatoryRow("Azimuth", value: Formatting.formatAzimuth(moon.azimuth, decimals: 1),
                                    symbol: "scope", accent: Theme.moonAccent, compact: true)
                     ObservatoryRow("Altitude", value: Formatting.formatDegrees(moon.altitude),
                                    symbol: "mountain.2", accent: Theme.moonAccent, compact: true)
@@ -77,6 +78,19 @@ struct MoonCurrentTab: View {
 
     private func time(_ date: Date?) -> String {
         Formatting.formatTime(date, format: settings.timeFormat, timeZone: location.timeZone)
+    }
+
+    /// Two moonrises or moonsets can fall in one day at high latitudes; each gets a row.
+    @ViewBuilder
+    private func eventRows(_ title: String, symbol: String, times: [Date], missing: String?) -> some View {
+        if times.isEmpty {
+            eventRow(title, symbol: symbol, time: nil, missing: missing)
+        } else {
+            ForEach(times, id: \.self) { date in
+                if date != times.first { ObservatoryDivider() }
+                eventRow(title, symbol: symbol, time: date)
+            }
+        }
     }
 
     @ViewBuilder

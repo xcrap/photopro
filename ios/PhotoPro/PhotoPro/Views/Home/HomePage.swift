@@ -21,7 +21,7 @@ struct HomePage: View {
         let reference = plan.eventsStart(in: zone)
         let query = OpportunityQuery(location: location, plan: plan)
         let next = opportunities.upcoming(for: query, from: reference, live: plan.isLive)?.first
-        let full = FullMoonFinder.findFullMoons(startDate: reference, months: 2, timeZone: zone).first
+        let full = FullMoonFinder.findFullMoons(startDate: plan.moonsStart(in: zone), months: 2, timeZone: zone).first
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -102,11 +102,7 @@ private struct NextEventDial: View {
 
     private func detail(_ event: CountdownEvent, zone: TimeZone) -> String {
         guard plan.isLive else { return "First event of the day" }
-        let day = Formatting.formatRelativeDay(event.time, from: reference, timeZone: zone)
-        let remaining = Formatting.formatCountdown(seconds: event.secondsUntil)
-        if event.secondsUntil < 60 { return "In less than a minute" }
-        if day != "Today" { return "\(day) in \(remaining)" }
-        return "In \(remaining)"
+        return Formatting.formatTimeUntil(event.time, from: reference, timeZone: zone)
     }
 }
 
@@ -140,20 +136,27 @@ private struct MoonSummary: View {
     let full: FullMoonEvent?
     @Environment(LocationStore.self) private var location
     @Environment(SettingsStore.self) private var settings
+    @Environment(PlanningStore.self) private var plan
     @State private var expanded = false
 
     var body: some View {
         let zone = location.timeZone
         let moon = MoonCalculator.getMoonData(date: date, lat: location.latitude, lon: location.longitude, timeZone: zone)
         let phase = String(moon.phaseName.prefix(1)) + moon.phaseName.dropFirst().lowercased()
-        let format: (Date?) -> String = { Formatting.formatTime($0, format: settings.timeFormat, timeZone: zone) }
+        // Two moonrises or moonsets can fall in one day at high latitudes.
+        let format: ([Date]) -> String = { times in
+            guard !times.isEmpty else { return Formatting.formatTime(nil, format: settings.timeFormat, timeZone: zone) }
+            return times.map { Formatting.formatTime($0, format: settings.timeFormat, timeZone: zone) }.joined(separator: ", ")
+        }
         Divider().padding(.top, Theme.spacingMD)
         DisclosureGroup(isExpanded: $expanded) {
             VStack(spacing: 0) {
-                ObservatoryRow("Moonrise", value: format(moon.moonrise), symbol: "moonrise", accent: Theme.moonAccent)
-                ObservatoryRow("Moonset", value: format(moon.moonset), symbol: "moonset", accent: Theme.moonAccent)
+                ObservatoryRow("Moonrise", value: format(moon.moonrises), symbol: "moonrise", accent: Theme.moonAccent)
+                ObservatoryRow("Moonset", value: format(moon.moonsets), symbol: "moonset", accent: Theme.moonAccent)
                 if let full {
-                    ObservatoryRow("Next full moon", value: Formatting.formatDateShort(full.date, timeZone: zone),
+                    let passed = plan.isLive ? MoonInstant.passed(full.date, now: date, format: settings.timeFormat, timeZone: zone) : nil
+                    ObservatoryRow(passed == nil ? "Next full moon" : "Full moon",
+                                   value: passed ?? Formatting.formatDateShort(full.date, timeZone: zone),
                                    symbol: "moon.circle", accent: Theme.moonAccent, note: full.folkName)
                 }
             }
@@ -168,6 +171,7 @@ private struct UpcomingEventsList: View {
     let reference: Date
     let full: FullMoonEvent?
     @Environment(LocationStore.self) private var location
+    @Environment(PlanningStore.self) private var plan
 
     private var events: [NextEvent] {
         var items: [NextEvent] = []
@@ -193,7 +197,7 @@ private struct UpcomingEventsList: View {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.spacingMD) {
                     Image(systemName: event.icon).foregroundStyle(Theme.primary).frame(width: 24)
                     VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                        Text(Formatting.formatWeekdayDate(event.date, timeZone: location.timeZone))
+                        Text(event.dayLabel(from: reference, live: plan.isLive, timeZone: location.timeZone))
                             .font(.caption.weight(.medium)).foregroundStyle(Theme.primary)
                         Text(event.title).font(.body.weight(.semibold))
                         Text(event.type).font(.subheadline).foregroundStyle(Theme.mutedForeground)

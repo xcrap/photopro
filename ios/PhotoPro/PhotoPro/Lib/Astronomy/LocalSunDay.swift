@@ -26,7 +26,7 @@ struct LocalSunDay: Sendable {
         LocalSunDay(day: PlannerDay(containing: day.end, in: day.timeZone), lat: latitude, lon: longitude)
     }
 
-    func contains(_ time: Date) -> Bool { time >= day.start && time < day.end }
+    func contains(_ time: Date) -> Bool { day.contains(time) }
 
     func occurrences(_ key: KeyPath<SunTimes, Date?>) -> [Date] {
         Set(samples.compactMap { $0[keyPath: key] }.filter(contains)).sorted()
@@ -50,6 +50,30 @@ struct LocalSunDay: Sendable {
 
     var polarState: PolarState {
         crossings.contains { contains($0.time) } ? .none : solar.polarState
+    }
+
+    /// Why the Sun crosses neither altitude, from its altitude at solar noon: "The Sun stays above
+    /// −18° all night". Nil when noon is between the two.
+    func outside(_ lower: Double, _ upper: Double) -> String? {
+        guard let noon = solar.noonAltitude else { return nil }
+        if noon > upper { return "The Sun stays above \(Self.label(upper)) all night" }
+        if noon < lower { return "The Sun stays below \(Self.label(lower)) all day" }
+        return nil
+    }
+
+    /// Why an event has no time on this local day, for its row; nil when it has one. `altitude` is the
+    /// Sun's at the event, or nil for sunrise and sunset.
+    func absence(_ key: KeyPath<SunTimes, Date?>, altitude: Double? = nil, name: String) -> String? {
+        guard occurrences(key).isEmpty else { return nil }
+        let missing = "No \(name) this day"
+        guard let altitude else { return polarState.message ?? missing }
+        // The solar day's own event can fall just past local midnight: then the Sun does cross the altitude.
+        guard solar[keyPath: key] == nil else { return missing }
+        return outside(altitude, altitude) ?? missing
+    }
+
+    static func label(_ altitude: Double) -> String {
+        "\(altitude < 0 ? "−" : "")\(Int(abs(altitude)))°"
     }
 
     func nextChange(after instant: Date) -> (previous: Date?, next: Crossing)? {

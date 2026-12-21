@@ -51,7 +51,7 @@ enum Countdown {
 
     private typealias Candidate = (type: CountdownEventType, time: Date?, label: String?)
 
-    private static func dayCandidates(sunTimes: SunTimes, moonrise: Date?, moonset: Date?) -> [Candidate] {
+    private static func sunCandidates(_ sunTimes: SunTimes) -> [Candidate] {
         [
             (.blueHourAM, sunTimes.blueHourMorningStart, nil),
             (.sunrise, sunTimes.sunrise, nil),
@@ -59,8 +59,6 @@ enum Countdown {
             (.goldenHourPM, sunTimes.goldenHourStart, nil),
             (.sunset, sunTimes.sunset, nil),
             (.blueHourPM, sunTimes.blueHourEveningStart, nil),
-            (.moonrise, moonrise, nil),
-            (.moonset, moonset, nil),
         ]
     }
 
@@ -69,7 +67,8 @@ enum Countdown {
             .getUpcomingMeteorShowers(fromDate: now, months: 2, userLatitude: latitude, timeZone: timeZone)
             .first { shower in
                 let daysUntil = shower.peakDate.timeIntervalSince(now) / 86400
-                return shower.zhr >= meteorMinZhr && daysUntil > 0 && daysUntil <= meteorMaxDays
+                return shower.zhr >= meteorMinZhr && shower.maxRadiantAltitude != nil // nil: no dark sky at the peak
+                    && daysUntil > 0 && daysUntil <= meteorMaxDays
             }
         guard let shower else { return nil }
         return (.meteorShower, shower.peakDate, shower.name)
@@ -101,11 +100,12 @@ enum Countdown {
         // At high latitudes yesterday's sunset or evening twilight can fall after local midnight.
         let yesterday = SunCalculator.getSunTimes(date: today.start.addingTimeInterval(-1),
                                                   lat: latitude, lon: longitude, timeZone: timeZone)
-        candidates.append(contentsOf: dayCandidates(sunTimes: yesterday, moonrise: nil, moonset: nil))
+        candidates += sunCandidates(yesterday)
         for day in [today.start, today.end] {
             let sun = SunCalculator.getSunTimes(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
-            let moon = MoonCalculator.getMoonRiseSet(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
-            candidates.append(contentsOf: dayCandidates(sunTimes: sun, moonrise: moon.rise, moonset: moon.set))
+            let moon = MoonCalculator.getMoonCrossings(date: day, lat: latitude, lon: longitude, timeZone: timeZone)
+            candidates += sunCandidates(sun)
+            candidates += moon.rises.map { (.moonrise, $0, nil) } + moon.sets.map { (.moonset, $0, nil) }
         }
         if let meteor = meteorCandidate(now: now, latitude: latitude, timeZone: timeZone) {
             candidates.append(meteor)

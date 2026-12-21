@@ -25,7 +25,8 @@ struct MeteorShowerEvent: Identifiable {
     var parentBody: String
     var description: String
     var moonIllumination: Double
-    var maxRadiantAltitude: Double
+    /// The radiant's highest altitude while it is dark, or nil when it does not get dark at the peak.
+    var maxRadiantAltitude: Double?
     var visibilityRating: String
     var isActive: Bool
 }

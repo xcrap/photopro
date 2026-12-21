@@ -56,7 +56,55 @@ struct SkyAuditTests {
     }
 
     @MainActor
-    @Test func exactMapMarkersStayVisibleAndFollowTheSignOutsideSolverTolerance() throws {
+    /// Tromsø, the first and last days of the midnight sun and of the polar night: daylight, the polar
+    /// state and the listed times all agree with the Sun's own altitude, sampled every minute.
+    @Test(arguments: ["2026-05-17", "2026-05-18", "2026-05-19", "2026-07-25", "2026-07-26", "2026-07-27",
+                      "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-01-14", "2026-01-15", "2026-01-16"])
+    func daylightAgreesWhereASpellBeginsAndEnds(date: String) throws {
+        let (lat, lon) = (69.6492, 18.9553)
+        let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
+        let day = PlannerDay(containing: try Date(date + "T10:00:00Z", strategy: .iso8601), in: zone)
+        let sun = LocalSunDay(day: day, lat: lat, lon: lon)
+        var minutes = 0
+        var time = day.start.addingTimeInterval(30)
+        while time < day.end {
+            if TerrainHorizon.apparentPosition(.sun, at: time, latitude: lat, longitude: lon).upperLimb > 0 { minutes += 1 }
+            time += 60
+        }
+        let listed = sun.occurrences(\.sunrise) + sun.occurrences(\.sunset)
+        #expect((sun.polarState == .none) == !listed.isEmpty)
+        switch sun.polarState {
+        case .none:
+            let daylight = try #require(sun.daylight)
+            #expect(abs(daylight / 60 - Double(minutes)) < 3)
+        case .alwaysUp: #expect(minutes == 1440)
+        case .alwaysDown: #expect(minutes == 0)
+        }
+    }
+
+    /// 18 May 2026 at Tromsø: a sunset at 00:29, a sunrise at 00:51, and then the midnight sun.
+    @Test func theFirstDayOfTheMidnightSunIsLightAfterItsSunrise() throws {
+        let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
+        let day = PlannerDay(containing: try Date("2026-05-18T10:00:00Z", strategy: .iso8601), in: zone)
+        let sun = LocalSunDay(day: day, lat: 69.6492, lon: 18.9553)
+        let sunset = try #require(sun.occurrences(\.sunset).first), sunrise = try #require(sun.occurrences(\.sunrise).first)
+        #expect(sunset < sunrise)
+        #expect(sunrise.timeIntervalSince(day.start) < 3600)
+        let daylight = try #require(sun.daylight)
+        #expect(abs(daylight / 60 - 1418) < 2) // 23 h 38 min
+        // Why the rest is missing. The +6° crossings happen and have no reason.
+        #expect(sun.absence(\.sunset, name: "sunset") == nil)
+        #expect(sun.absence(\.dusk, altitude: -6, name: "dusk") == "The Sun stays above −6° all night")
+        #expect(sun.absence(\.goldenHourStart, altitude: 6, name: "golden hour") == nil)
+
+        // The Sun sets at 00:37 on the 26th: on the 25th it does not set, on either screen.
+        let last = PlannerDay(containing: try Date("2026-07-25T10:00:00Z", strategy: .iso8601), in: zone)
+        let solar = SunCalculator.getSunTimes(date: last.start, lat: 69.6492, lon: 18.9553, timeZone: zone)
+        #expect(solar.sunset != nil && solar.polarState == .alwaysUp)
+        #expect(LocalSunDay(day: last, lat: 69.6492, lon: 18.9553).absence(\.sunset, name: "sunset") == "Sun stays up all day")
+    }
+
+    @Test @MainActor func exactMapMarkersStayVisibleAndFollowTheSignOutsideSolverTolerance() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
         let date = try Date("2027-06-21T12:00:00Z", strategy: .iso8601)
         let (lat, lon) = azores

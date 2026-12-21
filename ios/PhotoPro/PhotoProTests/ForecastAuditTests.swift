@@ -23,15 +23,11 @@ struct ForecastAuditTests {
         ("Europe/Oslo", 69.6492, 18.9553, "2027-04-29T03:00:00Z"),
         ("Atlantic/Reykjavik", 64.1466, -21.9426, "2027-05-19T05:00:00Z")
     ])
-    func aMissingDawnCannotMakeFiveAMDaylightAShootingNight(
+    func fiveAMDaylightIsNeverAShootingNight(
         zoneID: String, lat: Double, lon: Double, instant: String
     ) throws {
         let hour = try Date(instant, strategy: .iso8601)
         let data = forecast([hour], latitude: lat, longitude: lon, zone: zoneID, clearAt: hour)
-        let bounds = WeatherScoring.candidateWindows(
-            day: hour.addingTimeInterval(-12 * 3600), latitude: lat, longitude: lon, timeZone: data.timeZone
-        )
-        #expect(bounds.night?.contains(hour) == true)
         #expect(SunCalculator.getSunPosition(date: hour, lat: lat, lon: lon).altitude > 0)
         #expect(WeatherScoring.buildDailyPhotoScores(data, now: hour).isEmpty)
         #expect(WeatherScoring.getScoreForTime(forecast: data, time: hour, profile: .night) == nil)

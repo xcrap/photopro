@@ -11,16 +11,13 @@ enum SunCalculator {
             longitude: lon
         )
 
+        let noonAltitude = times.solarNoon.map { getSunPosition(date: $0, lat: lat, lon: lon).altitude }
+        // The solar day's only crossing can fall after local midnight, as on the last day of the midnight sun.
+        let day = PlannerDay(containing: date, in: timeZone)
         var polarState = PolarState.none
-        if times.sunrise == nil || times.sunset == nil, let noon = times.solarNoon {
-            let noonAltitude = getSunPosition(date: noon, lat: lat, lon: lon).altitude
-            if times.sunset == nil && noonAltitude > 0 {
-                polarState = .alwaysUp
-            } else if times.sunrise == nil && noonAltitude < 0 {
-                polarState = .alwaysDown
-            }
+        if let noonAltitude, ![times.sunrise, times.sunset].compactMap({ $0 }).contains(where: day.contains) {
+            polarState = noonAltitude > SunCalc.sunriseAltitude ? .alwaysUp : .alwaysDown
         }
-        let noonAltitude = { times.solarNoon.map { getSunPosition(date: $0, lat: lat, lon: lon).altitude } }
 
         return SunTimes(
             sunrise: times.sunrise,
@@ -42,24 +39,25 @@ enum SunCalculator {
             nauticalDusk: times.nauticalDusk,
             nightStart: times.night,
             nightEnd: times.nightEnd,
+            noonAltitude: noonAltitude,
             polarState: polarState,
-            goldenHourSpan: span(lowerRise: times.blueHourEnd, upperRise: times.goldenHourEnd, lower: -4, upper: 6,
-                                 noonAltitude: noonAltitude),
-            blueHourSpan: span(lowerRise: times.dawn, upperRise: times.blueHourEnd, lower: -6, upper: -4,
-                               noonAltitude: noonAltitude)
+            goldenHourSpan: span(lower: (-4, times.blueHourEnd ?? times.blueHour),
+                                 upper: (6, times.goldenHourEnd ?? times.goldenHour), noonAltitude: noonAltitude),
+            blueHourSpan: span(lower: (-6, times.dawn ?? times.dusk),
+                               upper: (-4, times.blueHourEnd ?? times.blueHour), noonAltitude: noonAltitude)
         )
     }
 
-    /// How a window between two altitudes runs (ALGORITHM.md → "Photographer hours"). SunCalc gives
-    /// each altitude's rising and setting as a pair, so the rising crossings tell which ones happen.
-    private static func span(lowerRise: Date?, upperRise: Date?, lower: Double, upper: Double,
-                             noonAltitude: () -> Double?) -> LightSpan {
-        switch (lowerRise != nil, upperRise != nil) {
+    /// How a window between two altitudes runs (ALGORITHM.md → "Photographer hours"), from either
+    /// crossing of each: on the day a spell begins or ends the Sun crosses an altitude only once.
+    private static func span(lower: (altitude: Double, crossing: Date?), upper: (altitude: Double, crossing: Date?),
+                             noonAltitude: Double?) -> LightSpan {
+        switch (lower.crossing != nil, upper.crossing != nil) {
         case (true, true): return .morningAndEvening
         case (true, false): return .allDay
         case (false, true): return .throughTheNight
         case (false, false):
-            guard let altitude = noonAltitude(), altitude > lower, altitude < upper else { return .none }
+            guard let noonAltitude, noonAltitude > lower.altitude, noonAltitude < upper.altitude else { return .none }
             return .allDayAndNight
         }
     }

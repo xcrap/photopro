@@ -6,11 +6,6 @@ enum EclipseType: String, Codable, Sendable {
     case annular
     case penumbral
     case hybrid
-
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = EclipseType(rawValue: raw.lowercased()) ?? .partial
-    }
 }
 
 enum EclipseCategory: String, Codable, Sendable {
@@ -26,6 +21,10 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
     var type: EclipseType
     var category: EclipseCategory
     var duration: String
+    /// Lunar only, from NASA's catalogue: minutes from the first to the last partial phase, totality
+    /// included, and minutes of totality. Nil for a phase this eclipse does not have.
+    var partialMinutes: Double?
+    var totalMinutes: Double?
     var magnitude: Double
     var elements: BesselianElements?
     var description: String
@@ -34,7 +33,7 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case dateString = "date"
-        case type, category, duration, magnitude, elements, description, peakTime
+        case type, category, duration, partialMinutes, totalMinutes, magnitude, elements, description, peakTime
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +46,10 @@ struct EclipseEvent: Identifiable, Decodable, Sendable {
         type = try c.decode(EclipseType.self, forKey: .type)
         category = try c.decode(EclipseCategory.self, forKey: .category)
         duration = try c.decodeIfPresent(String.self, forKey: .duration) ?? ""
+        if category == .lunar {
+            if type != .penumbral { partialMinutes = try c.decode(Double.self, forKey: .partialMinutes) }
+            if type == .total { totalMinutes = try c.decode(Double.self, forKey: .totalMinutes) }
+        }
         magnitude = try c.decodeIfPresent(Double.self, forKey: .magnitude) ?? 0
         elements = category == .solar ? try c.decode(BesselianElements.self, forKey: .elements) : nil
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""

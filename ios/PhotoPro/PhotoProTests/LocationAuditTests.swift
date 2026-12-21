@@ -78,6 +78,27 @@ struct LocationAuditTests {
         }
     }
 
+    @Test func aGpsFixDoesNotDiscardThePlaceTheUserTapped() async throws {
+        try await withLocation { location in
+            let model = PlaceSearchModel()
+            location.gpsStatus = .requesting
+            let tapped = model.beginSelection(in: location, apply: location.useSearchedPlace)
+            location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(location.latitude == 46.6242)
+            tapped(.success(delayedPlace))
+            #expect(location.displayName == "Lisbon")
+            #expect(!location.gpsEnabled)
+
+            // Asking for GPS after the tap is the later choice.
+            let earlier = model.beginSelection(in: location, apply: location.useSearchedPlace)
+            location.setGpsEnabled(true)
+            location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            earlier(.success(delayedPlace))
+            #expect(location.gpsEnabled)
+            #expect(location.latitude == 46.6242)
+        }
+    }
+
     @Test func onlyTheActiveSelectionCanApplyItsResult() async throws {
         try await withLocation { location in
             let model = PlaceSearchModel()

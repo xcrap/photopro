@@ -54,6 +54,23 @@ struct AlignmentTests {
         #expect((earlier + later).map(\.id) == both.map(\.id))
     }
 
+    /// Fairbanks, 28 July 2026: the Moon rises at 00:38 and again at 23:41, half an hour after a
+    /// sunset it stands opposite to. The second moonrise counts like the first.
+    @Test func theSecondMoonriseOfADayCounts() throws {
+        let zone = try #require(TimeZone(identifier: "America/Anchorage"))
+        let day = try Date("2026-07-28T20:00:00Z", strategy: .iso8601)
+        let moonrise = try Date("2026-07-29T07:41:36Z", strategy: .iso8601)
+        let events = ProximityFinder.findProximityEvents(startDate: day, days: 1, lat: fairbanks.lat, lon: fairbanks.lon, timeZone: zone)
+        let event = try #require(events.first { $0.type == .moonriseSunset })
+        #expect(abs(event.moonTime.timeIntervalSince(moonrise)) < 60)
+        #expect(event.moonIllumination > 95 && event.azimuthDiff < 5)
+
+        let now = try Date("2026-07-29T07:16:00Z", strategy: .iso8601)
+        let next = try #require(Countdown.getNextEvent(now: now, latitude: fairbanks.lat, longitude: fairbanks.lon, timeZone: zone))
+        #expect(next.type == .moonrise)
+        #expect(abs(next.time.timeIntervalSince(moonrise)) < 60)
+    }
+
     @MainActor
     @Test func liveModeKeepsAnAlignmentUntilFifteenMinutesAfterItEnds() async throws {
         let zone = try #require(TimeZone(identifier: "America/Anchorage"))
@@ -186,5 +203,35 @@ struct LightWindowTests {
                                                  lat: 40.7128, lon: -74.006, timeZone: newYork)
         #expect(ordinary.goldenHourSpan == .morningAndEvening)
         #expect(ordinary.blueHourSpan == .morningAndEvening)
+    }
+
+    /// The day after the March 2026 equinox the Sun's centre is already below the horizon at the
+    /// South Pole, but by less than 0.833°: its upper limb still shows all day.
+    @Test func polarDayFollowsTheAltitudeOfSunriseAndSunset() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let date = try Date("2026-03-21T12:00:00Z", strategy: .iso8601)
+        let sun = SunCalculator.getSunTimes(date: date, lat: -90, lon: 0, timeZone: utc)
+        let noon = try #require(sun.noonAltitude)
+        #expect(noon < 0 && noon > -0.833)
+        #expect(sun.polarState == .alwaysUp)
+    }
+
+    /// Tromsø, spring 2026: on the one solar day after which the Sun no longer sinks to −4°, it rises
+    /// through −4° and does not come back, so the evening golden hour is open.
+    @Test func aSpellOfBrightNightsBeginsWithAnOpenWindow() throws {
+        let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
+        var single = 0
+        var day = try Date("2026-04-01T10:00:00Z", strategy: .iso8601)
+        for _ in 0..<60 {
+            let sun = SunCalculator.getSunTimes(date: day, lat: 69.6492, lon: 18.9553, timeZone: zone)
+            if (sun.goldenHourMorningStart == nil) != (sun.goldenHourEnd == nil) {
+                single += 1
+                // −4° rises and never sets: the evening golden hour runs through the night.
+                #expect(sun.goldenHourSpan == .morningAndEvening)
+                #expect(sun.goldenHourMorningStart != nil && sun.goldenHourStart != nil && sun.goldenHourEnd == nil)
+            }
+            day = AstroDateHelper.addDays(1, to: day, in: zone)
+        }
+        #expect(single == 1)
     }
 }

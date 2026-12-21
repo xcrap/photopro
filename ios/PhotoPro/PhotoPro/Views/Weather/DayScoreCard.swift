@@ -140,20 +140,29 @@ struct DayScoreCard: View {
     private func trendLabel(_ option: PhotoWindow) -> some View {
         if let trend = option.trend, let delta = option.trendDelta {
             let change = delta > 0 ? "+\(delta)" : "\(delta)"
-            Text("\(trend.label) in 24 hours (\(change))")
+            let next = option.profile == .sunset ? "the next evening" : "the next night"
+            let points = abs(delta) == 1 ? "1 point" : "\(abs(delta)) points"
+            let spokenChange = delta == 0 ? "no change" : "\(points) \(delta > 0 ? "higher" : "lower")"
+            Text("\(trend.label) \(next) (\(change))")
                 .font(.caption)
+                .accessibilityLabel("\(trend.spokenLabel) \(next), \(spokenChange)")
                 .foregroundStyle(trend == .improving ? Theme.scoreExcellent : trend == .declining ? Theme.scoreFair : Theme.mutedForeground)
         }
     }
 
     private func metrics(_ conditions: ScoredConditions) -> some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingSM))
-            : AnyLayout(HStackLayout(spacing: Theme.spacingSM))
-        return layout {
+        let column = GridItem(.flexible(), spacing: Theme.spacingSM)
+        return LazyVGrid(columns: Array(repeating: column, count: typeSize >= .xxLarge ? 1 : 3), spacing: Theme.spacingMD) {
             metric("Wind", icon: "wind", value: "\(Int(conditions.windSpeed.rounded())) km/h")
             metric("Clouds", icon: "cloud", value: "\(conditions.cloudCover)%")
             metric("Humidity", icon: "humidity", value: "\(conditions.humidity)%")
+            if let gusts = conditions.windGusts {
+                metric("Gusts", icon: "wind", value: "\(Int(gusts.rounded())) km/h")
+            }
+            if let precipitation = conditions.precipitation {
+                metric("Rain/snow", icon: "cloud.rain", value: String(format: "%.1f mm", precipitation))
+                    .accessibilityLabel("Rain or snow, \(String(format: "%.1f", precipitation)) millimeters")
+            }
         }
     }
 

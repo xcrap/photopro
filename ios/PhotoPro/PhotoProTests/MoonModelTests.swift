@@ -57,6 +57,41 @@ struct MoonModelTests {
         #expect(ordinary.moonrise != nil && ordinary.riseSetNotice == nil)
     }
 
+    /// Fairbanks, 28 July 2026: moonrise at 00:38 and at 23:41, moonset at 01:35.
+    @Test func aDayCanHaveTwoMoonrises() throws {
+        let zone = try #require(TimeZone(identifier: "America/Anchorage"))
+        let moon = MoonCalculator.getMoonData(date: try utc("2026-07-28T20:00:00Z"), lat: 64.84, lon: -147.72, timeZone: zone)
+        #expect(moon.moonrises.count == 2 && moon.moonsets.count == 1)
+        #expect(moon.moonrise == moon.moonrises.first && moon.moonset == moon.moonsets.first)
+        #expect(moon.riseSetNotice == nil)
+    }
+
+    /// New York: full at 20:28 on 23 December 2026. Live lists keep it until noon on the 24th.
+    @Test func aPassedFullMoonReadsAsPassed() throws {
+        let zone = try #require(TimeZone(identifier: "America/New_York"))
+        let full = try #require(FullMoonFinder.findFullMoons(startDate: try utc("2026-12-23T05:00:00Z"), months: 1, timeZone: zone).first)
+        func label(_ now: String) throws -> String? {
+            MoonInstant.passed(full.date, now: try utc(now), format: .twentyFourHour, timeZone: zone)
+        }
+        #expect(try label("2026-12-24T01:28:00Z") == nil)
+        #expect(try label("2026-12-24T01:29:00Z") == "20:28 today")
+        #expect(try label("2026-12-24T16:00:00Z") == "20:28 yesterday")
+    }
+
+    /// The card scores the 22:00 nearest the instant, then the next one while it is listed.
+    @Test func aFullMoonIsScoredOnItsNearestEvening() throws {
+        let zone = try #require(TimeZone(identifier: "Europe/Lisbon"))
+        func evening(_ instant: String, now: String) throws -> Date? {
+            FullMoonFinder.weatherEvening(for: try utc(instant), now: try utc(now), timeZone: zone)
+        }
+        // Full at 01:28 on the 24th: the evening of the 23rd is 3.5 hours away.
+        #expect(try evening("2026-12-24T01:28:00Z", now: "2026-12-20T12:00:00Z") == utc("2026-12-23T22:00:00Z"))
+        #expect(try evening("2026-12-24T01:28:00Z", now: "2026-12-23T22:30:00Z") == utc("2026-12-23T22:00:00Z"))
+        #expect(try evening("2026-12-24T01:28:00Z", now: "2026-12-24T09:00:00Z") == utc("2026-12-24T22:00:00Z"))
+        #expect(try evening("2026-12-24T01:28:00Z", now: "2026-12-25T09:00:00Z") == nil)
+        #expect(try evening("2026-12-24T16:00:00Z", now: "2026-12-20T12:00:00Z") == utc("2026-12-24T22:00:00Z"))
+    }
+
     /// "Supermoon distance" belongs to the full moon; a close crescent is only near perigee.
     @Test func supermoonNoteNeedsAFullMoon() throws {
         let zone = try #require(TimeZone(identifier: "UTC"))

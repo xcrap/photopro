@@ -12,8 +12,11 @@ struct MoonData: Sendable {
     var altitude: Double
     var azimuth: Double
     var tiltAngle: Double
-    var moonrise: Date?
-    var moonset: Date?
+    /// Every moonrise and moonset of the local day: two of a kind can fall in one day at high latitudes.
+    var moonrises: [Date]
+    var moonsets: [Date]
+    var moonrise: Date? { moonrises.first }
+    var moonset: Date? { moonsets.first }
     /// No moonrise or moonset that local day and the Moon is up the whole time.
     var alwaysUp = false
     /// No moonrise or moonset that local day and the Moon is below the horizon the whole time.
@@ -28,6 +31,21 @@ struct MoonData: Sendable {
 
     /// Inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full).
     var isNearFull: Bool { phase >= 0.475 && phase < 0.525 }
+}
+
+/// Live lists keep a full, new or special moon through the night after its date
+/// (ALGORITHM.md → "Listing full and special moons"), so its card must not read as still to come.
+enum MoonInstant {
+    /// "01:28 today" once the instant has passed; nil while it is ahead.
+    static func passed(_ instant: Date, now: Date, format: TimeFormat, timeZone: TimeZone) -> String? {
+        guard instant <= now else { return nil }
+        let time = Formatting.formatTime(instant, format: format, timeZone: timeZone)
+        switch AstroDateHelper.dayDifference(from: now, to: instant, in: timeZone) {
+        case 0: return "\(time) today"
+        case -1: return "\(time) yesterday"
+        default: return "\(time) on \(Formatting.formatDateShort(instant, timeZone: timeZone))"
+        }
+    }
 }
 
 struct FullMoonEvent: Identifiable, Sendable {

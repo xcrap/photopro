@@ -1,5 +1,4 @@
 import Foundation
-import SunCalc
 
 enum EclipseCalculator {
     // MARK: - JSON Data Loading
@@ -27,46 +26,13 @@ enum EclipseCalculator {
 
     // MARK: - Duration Parsing
 
-    private static func parseDurationToMinutes(_ duration: String) -> Double {
+    static func parseDurationToMinutes(_ duration: String) -> Double {
         func component(_ unit: String) -> Double {
             guard let range = duration.range(of: #"(\d+)\s*"# + unit, options: .regularExpression) else { return 0 }
             let digits = duration[range].prefix { $0.isNumber }
             return Double(digits) ?? 0
         }
         return component("h") * 60 + component("m") + component("s") / 60
-    }
-
-    // MARK: - Local Lunar Visibility
-
-    /// Percentage of 5-minute samples across the eclipse duration (centred on the peak)
-    /// with the moon above the horizon.
-    private static func getLocalLunarVisibility(_ eclipse: EclipseEvent, lat: Double, lon: Double) -> Double {
-        let durationMinutes = max(parseDurationToMinutes(eclipse.duration), 1)
-        let halfDuration = (durationMinutes * 60) / 2
-        let eclipseTime = eclipse.date.timeIntervalSince1970
-        let start = eclipseTime - halfDuration
-        let end = eclipseTime + halfDuration
-        let step: Double = 5 * 60
-
-        var totalSamples = 0
-        var visibleSamples = 0
-        var t = start
-
-        while t <= end {
-            let moonPos = SunCalc.getMoonPosition(
-                timeAndDate: Date(timeIntervalSince1970: t),
-                latitude: lat,
-                longitude: lon
-            )
-            totalSamples += 1
-            if moonPos.altitude > 0 {
-                visibleSamples += 1
-            }
-            t += step
-        }
-
-        guard totalSamples > 0 else { return 0 }
-        return (Double(visibleSamples) / Double(totalSamples) * 100).rounded()
     }
 
     // MARK: - Public API
@@ -91,7 +57,9 @@ enum EclipseCalculator {
         let eclipse: EclipseEvent
         let visibility: Double
         let local: SolarEclipse?
-        var instant: Date { local?.peak ?? eclipse.date }
+        let lunar: LunarEclipse?
+        /// The best moment here, or greatest eclipse when nothing is visible here.
+        var instant: Date { local?.peak ?? lunar?.peak ?? eclipse.date }
         var id: String { eclipse.id }
     }
 
@@ -112,12 +80,12 @@ enum EclipseCalculator {
                 } else if max(cutoff, local?.end ?? cutoff) < now {
                     return nil
                 }
-                return Observation(eclipse: event, visibility: local?.coverage ?? 0, local: local)
+                return Observation(eclipse: event, visibility: local?.coverage ?? 0, local: local, lunar: nil)
             }
             guard cutoff >= now else { return nil }
-            let visible = getLocalLunarVisibility(event, lat: lat, lon: lon)
-            guard !visibleOnly || visible > 0 else { return nil }
-            return Observation(eclipse: event, visibility: visible, local: nil)
+            let lunar = event.lunarCircumstances(latitude: lat, longitude: lon)
+            guard !visibleOnly || lunar != nil else { return nil }
+            return Observation(eclipse: event, visibility: lunar?.visibility ?? 0, local: nil, lunar: lunar)
         }.sorted { $0.instant < $1.instant }
     }
 }

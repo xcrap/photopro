@@ -26,7 +26,9 @@ struct MoonOpportunitiesTab: View {
                 if filtered.isEmpty {
                     if goodWeatherOnly && !events.isEmpty {
                         Text(covered == 0 ? "No forecasts cover these dates yet." : "No available forecast scores 70 or higher.")
-                        Button("Show all alignments") { goodWeatherOnly = false }
+                        Button { goodWeatherOnly = false } label: {
+                            Text("Show all alignments").frame(minHeight: 44)
+                        }
                     } else {
                         Text("No alignments in the next 365 days for this location.")
                     }
@@ -77,7 +79,7 @@ struct OpportunityCard: View {
                 timeBox(event.type.sunLabel, event.sunTime, Theme.sunAccent, cardDay: event.date)
             }
             VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                Label("Moon \(Formatting.compassDirection(azimuth)) at \(Formatting.formatDegrees(azimuth)), \(Int(event.moonIllumination.rounded()))% lit", systemImage: "safari")
+                Label("Moon at \(Formatting.formatAzimuth(azimuth, decimals: 1)), \(Int(event.moonIllumination.rounded()))% lit", systemImage: "safari")
                 Label("\(event.quality.label) alignment, \(event.alignmentDescription)", systemImage: "scope")
             }
             .font(.subheadline)

@@ -95,7 +95,8 @@ enum Formatting {
     // MARK: - Number Formatting
 
     static func formatDegrees(_ degrees: Double) -> String {
-        String(format: "%.1f\u{00B0}", degrees)
+        // Anything that rounds to zero prints without a minus sign.
+        String(format: "%.1f\u{00B0}", abs(degrees) < 0.05 ? 0 : degrees)
     }
 
     static func formatDistance(_ km: Double) -> String {
@@ -137,6 +138,14 @@ enum Formatting {
         return directions16[index]
     }
 
+    /// Azimuth with its 16-point direction, e.g. "247° WSW". Wrapped after rounding, so 359.97° is
+    /// "0° N", never 360°.
+    static func formatAzimuth(_ azimuth: Double, decimals: Int = 0) -> String {
+        let scale = pow(10, Double(decimals))
+        let rounded = (normalizedAzimuth(azimuth) * scale).rounded() / scale
+        return String(format: "%.\(decimals)f\u{00B0} ", rounded >= 360 ? 0 : rounded) + compassDirection(azimuth)
+    }
+
     // MARK: - Countdown Formatting
 
     static func formatCountdown(seconds: Int) -> String {
@@ -154,6 +163,19 @@ enum Formatting {
         return "<1m"
     }
 
+    /// Time left until a coming event: "In 5h 12m", "Tomorrow, in 9h 3m", or whole calendar days
+    /// beyond that ("Dec 14, in 23 days").
+    static func formatTimeUntil(_ date: Date, from now: Date, timeZone: TimeZone) -> String {
+        let seconds = Int(date.timeIntervalSince(now))
+        if seconds < 60 { return "In less than a minute" }
+        let remaining = formatCountdown(seconds: seconds)
+        switch AstroDateHelper.dayDifference(from: now, to: date, in: timeZone) {
+        case ...0: return "In \(remaining)"
+        case 1: return "Tomorrow, in \(remaining)"
+        case let days: return "\(formatDateShort(date, timeZone: timeZone)), in \(days) days"
+        }
+    }
+
     /// "Today" / "Tomorrow" / "in Nd" by calendar-day difference in the location time zone.
     static func formatDaysUntil(_ date: Date, from: Date = Date(), timeZone: TimeZone) -> String {
         let days = AstroDateHelper.dayDifference(from: from, to: date, in: timeZone)
@@ -166,9 +188,10 @@ enum Formatting {
         }
     }
 
-    /// "Today" / "Tomorrow" or a short date, by calendar day in the location time zone.
+    /// "Yesterday" / "Today" / "Tomorrow" or a short date, by calendar day in the location time zone.
     static func formatRelativeDay(_ date: Date, from: Date = Date(), timeZone: TimeZone) -> String {
         switch AstroDateHelper.dayDifference(from: from, to: date, in: timeZone) {
+        case -1: return "Yesterday"
         case 0: return "Today"
         case 1: return "Tomorrow"
         default: return formatDateShort(date, timeZone: timeZone)

@@ -3,9 +3,9 @@ import Foundation
 /// Polar day/night state for a local day (ALGORITHM.md → "Sun Times").
 enum PolarState: Sendable {
     case none
-    /// Sun altitude > 0 at solar noon and no sunset.
+    /// No sunrise or sunset that local day, and the Sun is above −0.833° at solar noon.
     case alwaysUp
-    /// No sunrise and sun altitude < 0 at solar noon.
+    /// No sunrise or sunset that local day, and the Sun is below −0.833° at solar noon.
     case alwaysDown
 
     var message: String? {
@@ -19,7 +19,8 @@ enum PolarState: Sendable {
 
 /// How a golden or blue hour runs on one local day (ALGORITHM.md → "Photographer hours").
 /// The lower and upper altitudes are −4° and +6° for the golden hour, −6° and −4° for the blue hour.
-/// A crossing that does not happen stays `nil` and is never replaced by another time.
+/// A crossing that does not happen stays `nil` and is never replaced by another time: on the day a
+/// spell without one begins or ends, a window can be open at one end, or absent.
 enum LightSpan: Sendable {
     /// A morning and an evening window, each between its two crossings.
     case morningAndEvening
@@ -59,6 +60,8 @@ struct SunTimes: Sendable {
     var nauticalDusk: Date?
     var nightStart: Date?
     var nightEnd: Date?
+    /// Geometric altitude at solar noon, in degrees.
+    var noonAltitude: Double?
     var polarState: PolarState = .none
     var goldenHourSpan: LightSpan = .morningAndEvening
     var blueHourSpan: LightSpan = .morningAndEvening

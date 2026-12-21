@@ -8,14 +8,19 @@
 import Foundation
 
 public class MoonTimes {
-    public var rise: Date?
-    public var set: Date?
+    /// Every rise and every set in the window, in time order.
+    public var rises: [Date]
+    public var sets: [Date]
     public var alwaysUp: Bool
     public var alwaysDown: Bool
 
-    init(rise: Date?, set: Date?, alwaysUp: Bool, alwaysDown: Bool) {
-        self.rise = rise
-        self.set = set
+    /// The first rise and the first set in the window.
+    public var rise: Date? { rises.first }
+    public var set: Date? { sets.first }
+
+    init(rises: [Date], sets: [Date], alwaysUp: Bool, alwaysDown: Bool) {
+        self.rises = rises
+        self.sets = sets
         self.alwaysUp = alwaysUp
         self.alwaysDown = alwaysDown
     }

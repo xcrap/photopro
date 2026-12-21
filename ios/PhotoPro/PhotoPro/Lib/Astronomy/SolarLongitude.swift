@@ -40,6 +40,14 @@ enum SolarLongitude {
         return longitude
     }
 
+    /// The Sun's right ascension and declination in degrees, to about 0.01°.
+    static func getSunEquatorial(_ date: Date) -> (rightAscension: Double, declination: Double) {
+        let longitude = getSolarLongitude(date) * .pi / 180
+        let obliquity = 23.4393 * Double.pi / 180
+        return (atan2(cos(obliquity) * sin(longitude), cos(longitude)) * 180 / .pi,
+                asin(sin(obliquity) * sin(longitude)) * 180 / .pi)
+    }
+
     /// Find the date when the Sun reaches a target solar longitude **referred to J2000.0**
     /// (IMO convention) in a given year. Bisects to within a second.
     static func findDateForSolarLongitude(_ targetLongitude: Double, year: Int) -> Date {

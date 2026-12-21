@@ -65,4 +65,26 @@ struct PlanningStoreTests {
         plan.move(by: -1, in: zone)
         #expect(plan.isLive)
     }
+
+    @Test func aFullMoonStaysListedThroughTheNightAfterItsDate() throws {
+        // Full at 20:28 on December 23 in New York, 01:28 on December 24 in Lisbon and 12:28 in Sydney.
+        let full = try Date("2026-12-24T01:28:33Z", strategy: .iso8601)
+        for (id, lastListed, firstGone) in [
+            ("America/New_York", "2026-12-24T16:59:00Z", "2026-12-24T17:00:00Z"),
+            ("Europe/Lisbon", "2026-12-25T11:59:00Z", "2026-12-25T12:00:00Z"),
+            ("Australia/Sydney", "2026-12-25T00:59:00Z", "2026-12-25T01:00:00Z"),
+        ] {
+            let zone = try #require(TimeZone(identifier: id))
+            let plan = PlanningStore(now: try Date(lastListed, strategy: .iso8601))
+            #expect(plan.moonsStart(in: zone) <= full, "\(id)")
+            plan.refresh(at: try Date(firstGone, strategy: .iso8601))
+            #expect(plan.moonsStart(in: zone) > full, "\(id)")
+        }
+
+        // A picked day starts at its own midnight.
+        let zone = try #require(TimeZone(identifier: "Europe/Lisbon"))
+        let plan = PlanningStore(now: full)
+        plan.select(try Date("2027-03-10T09:00:00Z", strategy: .iso8601), in: zone)
+        #expect(plan.moonsStart(in: zone) == plan.eventsStart(in: zone))
+    }
 }

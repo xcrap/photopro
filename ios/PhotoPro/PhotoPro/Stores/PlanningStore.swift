@@ -59,6 +59,14 @@ final class PlanningStore {
         isLive ? now : AstroDateHelper.localMidnight(for: date(in: zone), in: zone)
     }
 
+    /// Where a list of full, new or special moons starts. The instant of a full moon says little about
+    /// when to shoot it, so live mode keeps one through the night after its local date, until noon.
+    func moonsStart(in zone: TimeZone) -> Date {
+        let today = AstroDateHelper.localMidnight(for: date(in: zone), in: zone)
+        guard isLive, now < AstroDateHelper.localNoon(for: now, in: zone) else { return today }
+        return AstroDateHelper.localMidnight(for: AstroDateHelper.addDays(-1, to: today, in: zone), in: zone)
+    }
+
     func move(by days: Int, in zone: TimeZone) {
         let noon = AstroDateHelper.localNoon(for: date(in: zone), in: zone)
         choose(AstroDateHelper.addDays(days, to: noon, in: zone), in: zone)

@@ -92,6 +92,59 @@ struct EventTests {
         #expect(laterList.first?.name == "Ursids")
     }
 
+    private func shower(_ name: String, latitude: Double, year: Int = 2027) throws -> MeteorShowerEvent? {
+        MeteorCalculator.getMeteorShowers(year: year, userLatitude: latitude, referenceDate: try date("2027-01-01T00:00:00Z"))
+            .first { $0.name == name }
+    }
+
+    /// Expected altitudes come from sampling the night around the peak with the Sun below −12°.
+    @Test(arguments: [
+        ("Eta Aquariids", 38.72, 25.5), // culminates at 50° in daylight
+        ("Eta Aquariids", 51.5, 11.2),
+        ("Eta Aquariids", -33.87, 48.2),
+        ("Leonids", -33.87, 23.3),
+        ("Geminids", -33.87, 23.1), // culminates in the dark
+    ])
+    func radiantIsRatedAtItsHighestInTheDark(name: String, latitude: Double, altitude: Double) throws {
+        let event = try #require(try shower(name, latitude: latitude))
+        #expect(abs(try #require(event.maxRadiantAltitude) - altitude) < 1)
+    }
+
+    @Test func aRadiantThatIsUpOnlyInDaylightIsNotListed() throws {
+        // Leonids in Ushuaia: 13° in daylight, never up while it is dark.
+        #expect(try shower("Leonids", latitude: -54.8) == nil)
+    }
+
+    @Test func aShowerWithoutDarknessStaysListedButIsNotOffered() throws {
+        let zone = try #require(TimeZone(identifier: "Arctic/Longyearbyen"))
+        let now = try date("2027-07-20T10:00:00Z") // midnight sun, no Sun or Moon event for days
+        let listed = MeteorCalculator.getUpcomingMeteorShowers(fromDate: now, months: 12, userLatitude: 78.22, timeZone: zone)
+        let perseids = try #require(listed.first)
+        #expect(perseids.name == "Perseids")
+        #expect(perseids.maxRadiantAltitude == nil)
+        #expect(MeteorCalculator.getNextMeteorShower(fromDate: now, userLatitude: 78.22, timeZone: zone)?.name == "Orionids")
+        #expect(Countdown.getNextEvent(now: now, latitude: 78.22, longitude: 15.65, timeZone: zone)?.type != .meteorShower)
+
+        // Reykjavik only gets nautical twilight, which is enough for bright Perseids.
+        let iceland = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        let morning = try date("2027-08-13T07:30:00Z")
+        #expect(try shower("Perseids", latitude: 64.15)?.visibilityRating.hasPrefix("Twilight") == true)
+        #expect(Countdown.getNextEvent(now: morning, latitude: 64.15, longitude: -21.94, timeZone: iceland)?.label == "Perseids")
+    }
+
+    @Test func showersAreDatedByTheNightNearestTheirPeak() throws {
+        func label(_ name: String, _ latitude: Double, _ longitude: Double, _ zone: String) throws -> String {
+            MeteorCalculator.nightLabel(for: try #require(try shower(name, latitude: latitude)), longitude: longitude,
+                                        timeZone: try #require(TimeZone(identifier: zone)))
+        }
+        // The peak is at 04:09 on Aug 13 in New York and at 17:09 in Tokyo.
+        #expect(try label("Perseids", newYorkLatitude, newYorkLongitude, "America/New_York") == "Aug 12–13")
+        #expect(try label("Perseids", 35.68, 139.7, "Asia/Tokyo") == "Aug 13–14")
+        // Solar midnight is near 03:00 on the clock in Kashgar.
+        #expect(try label("Southern Delta Aquariids", 39.47, 75.99, "Asia/Shanghai") == "Jul 31 – Aug 1")
+        #expect(try label("Perseids", 69.65, 18.96, "Europe/Oslo") == "Aug 13")
+    }
+
     // MARK: - Eclipses
 
     private func eclipse(_ instant: String, _ category: EclipseCategory) throws -> EclipseEvent {
@@ -109,6 +162,71 @@ struct EventTests {
         #expect(listed(at: lunar.date.addingTimeInterval(60)))
         #expect(listed(at: lunar.date.addingTimeInterval(2 * 3600 + 47 * 60)))
         #expect(!listed(at: lunar.date.addingTimeInterval(2 * 3600 + 49 * 60)))
+    }
+
+    private func lunar(_ instant: String, _ latitude: Double, _ longitude: Double) throws -> LunarEclipse? {
+        try eclipse(instant, .lunar).lunarCircumstances(latitude: latitude, longitude: longitude)
+    }
+
+    @Test func aPartialEclipseThatEndsBeforeMoonriseIsNotVisibleHere() throws {
+        // Lisbon, 6 Jul 2028: the partial phase ends at 20:31, the Moon rises at 21:06.
+        let event = try eclipse("2028-07-06T18:20:00Z", .lunar)
+        func listed(visibleOnly: Bool) -> [EclipseCalculator.Observation] {
+            EclipseCalculator.upcoming([event], yearsRange: 1, now: event.date.addingTimeInterval(-86_400),
+                                       lat: 38.72, lon: -9.14, visibleOnly: visibleOnly)
+        }
+        #expect(listed(visibleOnly: true).isEmpty)
+        let worldwide = try #require(listed(visibleOnly: false).first)
+        #expect(worldwide.lunar == nil && worldwide.visibility == 0)
+        #expect(worldwide.instant == event.date)
+        #expect(try lunar("2028-07-06T18:20:00Z", -33.9, 18.4)?.visibility == 100)
+    }
+
+    @Test func theBestMomentIsMoonriseWhenGreatestEclipseComesFirst() throws {
+        // Lisbon, 31 Dec 2028: greatest eclipse at 16:52, moonrise during the last minutes of totality.
+        let zone = try #require(TimeZone(identifier: "Europe/Lisbon"))
+        let event = try eclipse("2028-12-31T16:52:00Z", .lunar)
+        let card = try #require(EclipseCalculator.upcoming(
+            [event], yearsRange: 1, now: event.date, lat: 38.72, lon: -9.14, visibleOnly: true
+        ).first)
+        let local = try #require(card.lunar)
+        let moonrise = try #require(MoonCalculator.getMoonRiseSet(date: event.date, lat: 38.72, lon: -9.14, timeZone: zone).rise)
+        #expect(local.type == .total)
+        #expect(card.instant == local.peak && local.peak == local.start)
+        #expect(abs(local.peak.timeIntervalSince(moonrise)) < 30)
+        #expect(abs(local.end.timeIntervalSince(try date("2028-12-31T18:36:24Z"))) < 60)
+        #expect(abs(local.visibility - 36) < 1)
+    }
+
+    @Test func aTotalEclipseIsPartialWhereTotalityIsBelowTheHorizon() throws {
+        // Ponta Delgada sees the last three minutes of the partial phase, Denver and Tokyo about 50.
+        #expect(try lunar("2028-12-31T16:52:00Z", 37.74, -25.67)?.type == .partial)
+        #expect(try lunar("2029-12-20T22:42:00Z", 39.74, -105)?.type == .partial)
+        let tokyo = try #require(try lunar("2029-12-20T22:42:00Z", 35.68, 139.7))
+        #expect(tokyo.type == .partial)
+        #expect(tokyo.peak == tokyo.end) // moonset
+        #expect(try lunar("2029-12-20T22:42:00Z", 38.72, -9.14)?.type == .total)
+    }
+
+    @Test func lunarPhasesMatchTheirTypeAndNestInsideTheEclipse() throws {
+        for event in EclipseCalculator.loadLunarEclipses() {
+            #expect((event.partialPhase != nil) == (event.type != .penumbral))
+            #expect((event.totalPhase != nil) == (event.type == .total))
+            let half = EclipseCalculator.listedUntil(event).timeIntervalSince(event.date)
+            if let partial = event.partialPhase {
+                #expect(partial.duration / 2 < half)
+                if let total = event.totalPhase { #expect(total.duration < partial.duration) }
+            }
+        }
+        // NASA: total phase 71.3 minutes, partial phase 208.8 minutes.
+        let event = try eclipse("2028-12-31T16:52:00Z", .lunar)
+        #expect(abs(try #require(event.totalPhase).start.timeIntervalSince(try date("2028-12-31T16:16:21Z"))) < 2)
+        #expect(abs(try #require(event.partialPhase).start.timeIntervalSince(try date("2028-12-31T15:07:36Z"))) < 2)
+    }
+
+    @Test func anUnknownEclipseTypeIsRejected() {
+        let json = #"{"date": "2028-12-31T16:52:00Z", "type": "selenelion", "category": "lunar", "partialMinutes": 208.8}"#
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(EclipseEvent.self, from: Data(json.utf8)) }
     }
 
     @Test func aSolarEclipseStaysListedForThreeHoursAfterGreatestEclipse() throws {
@@ -188,7 +306,9 @@ struct EventTests {
                     seen = true
                     #expect(local.start <= local.peak && local.peak <= local.end)
                     #expect(local.coverage > 0 && local.coverage <= 100)
-                    #expect(local.type == .partial || local.type == event.type)
+                    // A hybrid eclipse is total or annular at any one place.
+                    #expect(local.type == .partial || local.type == event.type || event.type == .hybrid)
+                    #expect(local.type != .hybrid)
                 }
             }
             #expect(seen)
@@ -203,23 +323,53 @@ struct EventTests {
 
     @Test func emptyStatesNameTheLastCoveredDate() throws {
         let lastSolar = try #require(EclipseCalculator.lastCoveredDate(for: .solar))
-        #expect(lastSolar == (try date("2030-11-25T06:50:00Z")))
+        #expect(lastSolar == (try date("2031-11-14T21:06:00Z")))
         let now = try date("2026-12-20T12:00:00Z")
         #expect(EclipseCalculator.dataEnd(for: .solar, yearsRange: 5, now: now) == lastSolar)
         #expect(EclipseCalculator.dataEnd(for: .solar, yearsRange: 2, now: now) == nil)
-        #expect(CometCalculator.lastCoveredDate == (try date("2029-01-01T00:00:00Z")))
+        #expect(CometCalculator.lastCoveredDate == (try date("2029-01-20T00:00:00Z")))
     }
 
     @Test func cometCalendarExtendsBeyondEnckeAndExpiresAtWindowEnd() throws {
         let start = try date("2027-02-02T00:00:00Z")
         let remaining = CometCalculator.getComets(userLatitude: 37.74, now: start)
-        #expect(remaining.map(\.designation) == ["45P", "104P", "22P", "19P"])
+        #expect(remaining.map(\.designation) == ["45P", "255P", "104P", "96P", "22P", "19P", "C2026C1-north"])
         for event in remaining {
             let atPeak = CometCalculator.getComets(userLatitude: 37.74, now: event.peakDate)
             #expect(atPeak.contains { $0.id == event.id && $0.isActive })
         }
         let end = try #require(CometCalculator.lastCoveredDate)
         #expect(CometCalculator.getComets(userLatitude: 37.74, now: end.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test func eachHemisphereGetsItsOwnCometWindow() throws {
+        func comets(_ latitude: Double, _ now: String) throws -> [CometEvent] {
+            CometCalculator.getComets(userLatitude: latitude, now: try date(now))
+        }
+        // Encke: evenings in January from Lisbon, mornings after perihelion from Sydney.
+        #expect(try comets(38.72, "2027-01-20T00:00:00Z").first?.designation == "2P")
+        #expect(try comets(38.72, "2027-02-20T00:00:00Z").first?.designation == "45P")
+        let sydney = try comets(-33.87, "2026-12-21T00:00:00Z")
+        #expect(sydney.first?.designation == "2P-south")
+        #expect(sydney.contains { $0.designation == "C2026C1" })
+        #expect(!sydney.contains { ["2P", "255P", "96P", "C2026C1-north"].contains($0.designation) })
+        // On the equator both windows are listed, so the ids must differ.
+        let equator = try comets(0, "2026-12-21T00:00:00Z")
+        #expect(equator.filter { $0.name == "Comet Encke (2P)" }.count == 2)
+        #expect(Set(equator.map(\.id)).count == equator.count)
+    }
+
+    @Test func cometsAreHiddenWhereTheirPeakNightStaysBright() throws {
+        // 96P peaks on 1 June 2028: no darkness in Reykjavik, a dark night in London.
+        let now = try date("2028-06-01T00:00:00Z")
+        #expect(CometCalculator.getComets(userLatitude: 51.5, now: now).first?.designation == "96P")
+        #expect(!CometCalculator.getComets(userLatitude: 64.15, now: now).contains { $0.designation == "96P" })
+    }
+
+    @Test func magnitudeLabelsMatchWhatEachInstrumentShows() {
+        #expect(CometCalculator.getMagnitudeRating(5) == "Naked eye in a dark sky")
+        #expect(CometCalculator.getMagnitudeRating(6) == "Visible with binoculars")
+        #expect(CometCalculator.getMagnitudeRating(9.8) == "Requires telescope")
     }
 
     // MARK: - Bundled data
@@ -235,10 +385,10 @@ struct EventTests {
         #expect(EclipseCalculator.loadLunarEclipses().count == (try rawCount("lunar-eclipses")))
         #expect(MeteorCalculator.bundledShowerCount == (try rawCount("meteor-showers")))
         #expect(CometCalculator.bundledCometCount == (try rawCount("comets")))
-        #expect(EclipseCalculator.loadSolarEclipses().count == 16)
-        #expect(EclipseCalculator.loadLunarEclipses().count == 16)
+        #expect(EclipseCalculator.loadSolarEclipses().count == 18)
+        #expect(EclipseCalculator.loadLunarEclipses().count == 19)
         #expect(MeteorCalculator.bundledShowerCount == 9)
-        #expect(CometCalculator.bundledCometCount == 5)
+        #expect(CometCalculator.bundledCometCount == 10)
     }
 
     // MARK: - Weather

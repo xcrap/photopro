@@ -55,7 +55,8 @@ struct WeatherTests {
         #expect(day.windows.map(\.profile) == [.sunset, .night])
         #expect(day.bestTime == night)
         #expect(day.bestProfile == .night)
-        #expect(day.score == 96)
+        // The Moon is 27% lit but below the horizon at 02:00, so it takes nothing off.
+        #expect(day.score == 100)
         #expect(Formatting.formatDateTime(day.bestTime, format: .twentyFourHour, timeZone: zone) == "Jan 2, 02:00")
     }
 
@@ -104,22 +105,157 @@ struct WeatherTests {
         #expect(ShootingForecast.windows(in: days, pinnedDate: earlier, zone: zone).isEmpty)
     }
 
-    @Test func trendRequiresTheExactHourAndUsesTheSameProfile() throws {
-        let nearby = try forecast(hours: [night, night.addingTimeInterval(23 * 3600)], wind: [5, 20])
-        let first = try #require(WeatherScoring.buildDailyPhotoScores(nearby, now: sunset).first)
-        #expect(first.trend == nil)
-        #expect(first.trendDelta == nil)
-
-        let exact = try forecast(
-            hours: [sunset, night, night.addingTimeInterval(24 * 3600)],
-            wind: [8, 5, 20], reportedZone: "Asia/Tokyo"
+    @Test func trendComparesTheBestHoursOfConsecutiveDays() throws {
+        // The next night is best at 21:00. At 02:00, the first night's best hour, it is worse.
+        let evening = night.addingTimeInterval(19 * 3600)
+        let sameHour = night.addingTimeInterval(24 * 3600)
+        let afterDawn = night.addingTimeInterval(30 * 3600)
+        let nextSunset = sunset.addingTimeInterval(24 * 3600)
+        let whole = try forecast(
+            hours: [sunset, night, nextSunset, evening, sameHour, afterDawn],
+            wind: [8, 10, 20, 5, 20, 20], reportedZone: "Asia/Tokyo"
         )
-        let day = try #require(WeatherScoring.buildDailyPhotoScores(exact, now: sunset, timeZone: zone).first)
+        let day = try #require(WeatherScoring.buildDailyPhotoScores(whole, now: sunset, timeZone: zone).first)
         #expect(day.date == "2027-01-01")
         #expect(day.bestProfile == .sunset)
         #expect(day.score == 100)
-        #expect(day.trend == nil)
-        #expect(day.alternate?.trend == .declining)
+        #expect(day.trendDelta == -40)
+        #expect(day.alternate?.trendDelta == 15)
+        #expect(day.alternate?.trend == .improving)
+
+        // The best of half a night is no comparison, and a missing day is not skipped.
+        let cut = try forecast(hours: [night, evening], wind: [10, 5])
+        let first = try #require(WeatherScoring.buildDailyPhotoScores(cut, now: sunset).first)
+        #expect(first.trend == nil)
+        let gap = try forecast(hours: [sunset, nextSunset.addingTimeInterval(86_400), afterDawn.addingTimeInterval(86_400)], wind: [8, 5, 5])
+        #expect(WeatherScoring.buildDailyPhotoScores(gap, now: sunset).first?.trendDelta == nil)
+    }
+
+    // MARK: - Score rules
+
+    private func hour(
+        at time: Date? = nil, wind: Double = 5, low: Int = 0, mid: Int = 0, high: Int = 0,
+        gusts: Double? = nil, rain: Double? = nil, place: HourlyWeather.Place? = nil
+    ) -> HourlyWeather {
+        HourlyWeather(time: time ?? night, windSpeed: wind, cloudCover: max(low, mid, high), cloudCoverLow: low,
+                      cloudCoverMid: mid, cloudCoverHigh: high, humidity: 60, windGusts: gusts, precipitation: rain, place: place)
+    }
+
+    private func score(_ profile: WeatherProfile, _ weather: HourlyWeather) -> ScoredConditions {
+        WeatherScoring.scoreWeatherConditions(profile: profile, weather: weather, moonIllumination: 0)
+    }
+
+    @Test(arguments: [WeatherProfile.sunset, .night, .clearSky])
+    func aSkyThatTheSummaryCallsCloudyIsNeverGood(profile: WeatherProfile) {
+        let warnings = ["Lower clouds may block sunset color", "Clouds likely limit night visibility", "Clouds may hide the view"]
+        var previous = score(profile, hour(high: 55)).score
+        for low in 0...100 {
+            let sky = score(profile, hour(low: low, high: 55))
+            if warnings.contains(sky.summary) { #expect(sky.score < 70, "\(low)% low cloud") }
+            // The limit is a slope, not a step.
+            #expect(sky.score <= previous && previous - sky.score <= 1, "\(low)% low cloud")
+            previous = sky.score
+        }
+        #expect(previous <= 40)
+    }
+
+    @Test func aBlockedSunsetScoresBelowACloudlessOne() {
+        let blocked = score(.sunset, hour(low: 100, high: 55))
+        let cloudless = score(.sunset, hour())
+        #expect(blocked.score == 40)
+        #expect(cloudless.score == 70)
+        #expect(cloudless.summary == "Clear sky with little sunset color")
+        #expect(score(.night, hour(low: 100)).score == 20)
+    }
+
+    @Test(arguments: [WeatherProfile.sunset, .night, .clearSky])
+    func rainCountsMoreThanDrizzle(profile: WeatherProfile) {
+        let high = profile == .sunset ? 55 : 0
+        func result(_ rain: Double?) -> ScoredConditions { score(profile, hour(high: high, rain: rain)) }
+        #expect([nil, 0, 0.2, 1, 2.5, 20].map { result($0).score } == [100, 100, 94, 68, 20, 20])
+        #expect(result(0.2).summary == "Light rain or snow is possible")
+        #expect(result(1).summary == "Rain or snow may spoil the shoot")
+        #expect(result(1).breakdown.last == ScoreComponent(label: "Dry weather", value: 68))
+        #expect(!result(nil).breakdown.contains { $0.label == "Dry weather" })
+    }
+
+    @Test func onlyUnusualGustsLowerAScore() {
+        func result(_ gusts: Double?) -> Int { score(.sunset, hour(wind: 6, high: 55, gusts: gusts)).score }
+        #expect([nil, 12, 20, 30, 40].map(result) == [100, 100, 100, 76, 60])
+    }
+
+    @Test func moonlightCountsOnlyWhileTheMoonIsUp() throws {
+        // The half Moon of January 15 sets after midnight in the Azores.
+        let evening = try Date("2027-01-15T22:00:00Z", strategy: .iso8601)
+        let place = HourlyWeather.Place(latitude: latitude, longitude: longitude)
+        func moon(_ time: Date) -> Int {
+            WeatherScoring.scoreNightConditions(hour(at: time, place: place)).moonScore
+        }
+        #expect(moon(evening) == 49)
+        #expect(moon(evening.addingTimeInterval(5 * 3600)) == 100)
+        // It fades in over its first 10° rather than all at once.
+        let set = try #require(MoonCalculator.getMoonRiseSet(date: evening.addingTimeInterval(4 * 3600), lat: latitude, lon: longitude, timeZone: zone).set)
+        #expect(moon(set) == 100)
+        #expect((85...99).contains(moon(set.addingTimeInterval(-15 * 60))))
+    }
+
+    @Test func theBestSunsetIsNotAfterCivilTwilight() throws {
+        // At Quito the Sun is 9° down 35 minutes after it sets.
+        let light = try Date("2027-03-10T23:00:00Z", strategy: .iso8601)
+        let dark = light.addingTimeInterval(3600)
+        var data = try forecast(hours: [light, dark], wind: [12, 0], reportedZone: "America/Guayaquil")
+        data.latitude = -0.18
+        data.longitude = -78.47
+        let quito = data.timeZone
+        let bounds = WeatherScoring.candidateWindows(day: light, latitude: data.latitude, longitude: data.longitude, timeZone: quito)
+        #expect(bounds.sunset?.contains(dark) == true)
+        let day = try #require(WeatherScoring.buildDailyPhotoScores(data, now: light).first)
+        #expect(day.windows.first { $0.profile == .sunset }?.bestTime == light)
+        #expect(day.windows.first { $0.profile == .night }?.bestTime == dark)
+    }
+
+    @Test func theBestNightPrefersTheDarkestHoursLeft() throws {
+        // In the Azores the Sun is 16° down at 19:00, 28° at 20:00 and 11° at 07:00.
+        let hours = [20, 21, 32].map { sunset.addingTimeInterval(Double($0 - 18) * 3600) }
+        let data = try forecast(hours: hours, wind: [0, 10, 0])
+        func best(_ now: Date) -> Date? { WeatherScoring.buildDailyPhotoScores(data, now: now).first?.bestTime }
+        #expect(best(hours[0]) == hours[1])
+        #expect(best(hours[2]) == hours[2])
+        let twilight = try forecast(hours: [hours[0], hours[2]], wind: [10, 0])
+        #expect(WeatherScoring.buildDailyPhotoScores(twilight, now: hours[0]).first?.bestTime == hours[0])
+    }
+
+    @Test func eightDaysFillSevenRowsAndTheLastTrend() throws {
+        // On May 27 the Sun is not yet 6° down in Oslo at 23:00, the last hour of a seven-day forecast.
+        let start = try Date("2027-05-20T22:00:00Z", strategy: .iso8601)
+        func rows(days: Int) throws -> [DailyPhotoScore] {
+            let hours = (0..<days * 24).map { start.addingTimeInterval(Double($0) * 3600) }
+            var data = try forecast(hours: hours, wind: hours.map { _ in 5 }, reportedZone: "Europe/Oslo")
+            data.latitude = 59.913
+            data.longitude = 10.752
+            return WeatherScoring.buildDailyPhotoScores(data, now: start.addingTimeInterval(12 * 3600))
+        }
+        let short = try rows(days: 7)
+        let full = try rows(days: 8)
+        #expect(full.count == 7)
+        #expect(full.map(\.date) == short.map(\.date))
+        #expect(short.last?.windows.map(\.profile) == [.sunset])
+        #expect(full.last?.windows.map(\.profile) == [.sunset, .night])
+        #expect(full.last?.windows.first?.trendDelta == 0)
+        #expect(short.last?.windows.first?.trendDelta == nil)
+    }
+
+    @Test func aForecastSavedBeforeRainAndGustsStillScores() throws {
+        let saved = Data("""
+        {"latitude":37.741,"longitude":-25.67,"timezone":"Atlantic/Azores","fetchedAt":1798826400,
+        "hourly":{"time":[\(sunset.timeIntervalSince1970)],"windSpeed10m":[5],"cloudCover":[55],"cloudCoverLow":[0],
+        "cloudCoverMid":[0],"cloudCoverHigh":[55],"relativeHumidity2m":[60]}}
+        """.utf8)
+        let old = try JSONDecoder().decode(WeatherForecast.self, from: saved)
+        let day = try #require(WeatherScoring.buildDailyPhotoScores(old, now: sunset).first)
+        #expect(day.score == 100)
+        #expect(day.conditions.windGusts == nil)
+        #expect(day.conditions.precipitation == nil)
     }
 
     @Test func incompleteWeatherCannotWin() throws {

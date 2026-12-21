@@ -48,8 +48,9 @@ Each crossing is optional. For example, sunrise can be absent at high latitudes.
 
 In this fork every time is solved on the position that `getSunPosition` returns: solar noon and `nadir` are
 the upper transit and the lower transit before it, and each altitude's two times are found by bisection
-between the lower transits and solar noon. An altitude has both its times or neither: the pair is listed
-only when the Sun is below the altitude at both lower transits and above it at solar noon.
+between the lower transits and solar noon. Usually an altitude has both its times or neither. It has only one
+on the solar day when a spell without that crossing begins or ends, such as the midnight sun: the morning
+time needs the Sun below the altitude at the lower transit before noon, the evening time at the one after it.
 
 | Property        | Description                                                              |
 | --------------- | ------------------------------------------------------------------------ |
@@ -156,7 +157,7 @@ if let day = calendar.dateInterval(of: .day, for: selectedDate) {
 
 The scan includes the start and excludes the end. Passing the next local midnight handles both short and long daylight saving days. Omitting `until` scans 24 elapsed hours from the supplied instant.
 
-The optional dates `rise` and `set` give the first crossing of each kind. If neither crossing occurs, `alwaysUp` and `alwaysDown` distinguish continuous visibility from continuous absence.
+`rises` and `sets` give every crossing in time order: at high latitudes two of a kind can fall in one day. `rise` and `set` are the first of each, or `nil`. If neither crossing occurs, `alwaysUp` and `alwaysDown` distinguish continuous visibility from continuous absence.
 
 Rise and set are when the upper limb touches the apparent horizon (the USNO convention: the centre's topocentric geometric altitude is −(semi-diameter + 34′)). The window is sampled every 5 minutes and each crossing is bisected to under a second.
 

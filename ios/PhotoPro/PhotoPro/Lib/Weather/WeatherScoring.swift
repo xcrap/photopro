@@ -1,7 +1,15 @@
 import Foundation
+import SunCalc
 
 private let goodWeatherScore = 70
 private let maxForecastMatchHours = 2
+private let maxDays = 7
+
+/// Gusts usually reach about twice the mean wind over land. They count once they pass this multiple.
+private let gustRatio = 2.5
+/// mm in an hour: from here rain leads the summary, and the score cannot reach Good.
+private let rainWarning = 1.0
+private let lightRain = 0.2
 
 private func clamp(_ value: Double, min: Double = 0, max: Double = 100) -> Double {
     Swift.max(min, Swift.min(max, value))
@@ -30,27 +38,57 @@ enum WeatherScoring {
         return Int((100 - ((humidity - ideal) / (max - ideal)) * 100).rounded())
     }
 
+    /// The mean wind, or a gust's equivalent when the gusts are unusually strong for it.
+    static func effectiveWind(_ weather: HourlyWeather) -> Double {
+        max(weather.windSpeed, (weather.windGusts ?? 0) / gustRatio)
+    }
+
+    /// The share of the score that rain or snow leaves: all of it when dry or unknown, 20% from 2.5 mm.
+    static func rainFactor(_ precipitation: Double?) -> Double {
+        1 - 0.32 * clamp(precipitation ?? 0, max: 2.5)
+    }
+
+    /// The share of the Moon's light that counts: none until moonrise, all of it from 10° up.
+    static func moonlightShare(at time: Date, place: HourlyWeather.Place?) -> Double {
+        guard let place else { return 1 }
+        let moon = SunCalc.getMoonPosition(timeAndDate: time, latitude: place.latitude, longitude: place.longitude)
+        return clamp(moon.upperLimbAltitude * 180 / .pi / 10, max: 1)
+    }
+
+    /// A weighted sum lets calm, dry air outvote a blocked sky. `ceiling` is the most the clouds allow.
+    private static func total(_ weighted: Double, ceiling: Double, _ weather: HourlyWeather) -> Int {
+        Int((min(weighted, ceiling) * rainFactor(weather.precipitation)).rounded())
+    }
+
     // MARK: - Profile Scoring
 
     static func scoreSunsetConditions(_ weather: HourlyWeather) -> (score: Int, windScore: Int, highCloudScore: Int, blockingCloudScore: Int) {
-        let windScore = scoreWind(weather.windSpeed, ideal: 9, max: 14)
+        let windScore = scoreWind(effectiveWind(weather), ideal: 9, max: 14)
         let highCloudScore = scoreHighClouds(weather.cloudCoverHigh)
         let blockingCloudScore = 100 - Swift.max(weather.cloudCoverLow, weather.cloudCoverMid)
 
-        let score = Int((Double(windScore) * 0.4 + Double(highCloudScore) * 0.3 + Double(blockingCloudScore) * 0.3).rounded())
+        let score = total(
+            Double(windScore) * 0.4 + Double(highCloudScore) * 0.3 + Double(blockingCloudScore) * 0.3,
+            ceiling: 40 + 0.65 * Double(blockingCloudScore), weather
+        )
         return (score, windScore, highCloudScore, blockingCloudScore)
     }
 
     /// Night profile. The moon sub-score is always included: when no illumination is passed,
-    /// it is computed for the scored hour (ALGORITHM.md → "Weather Scoring").
+    /// it is computed for the scored hour. Only a Moon above the horizon counts (ALGORITHM.md →
+    /// "Weather Scoring").
     static func scoreNightConditions(_ weather: HourlyWeather, moonIllumination: Double? = nil) -> (score: Int, windScore: Int, clearSkyScore: Int, humidityScore: Int, moonScore: Int) {
-        let windScore = scoreWind(weather.windSpeed, ideal: 8, max: 12)
+        let windScore = scoreWind(effectiveWind(weather), ideal: 8, max: 12)
         let clearSkyScore = 100 - weather.cloudCover
         let humidityScore = scoreHumidity(weather.humidity)
         let illumination = moonIllumination ?? MoonCalculator.illuminationPercent(at: weather.time)
-        let moonScore = Int(clamp(100 - illumination).rounded())
+        let moonlight = illumination * moonlightShare(at: weather.time, place: weather.place)
+        let moonScore = Int(clamp(100 - moonlight).rounded())
 
-        let score = Int((Double(windScore) * 0.3 + Double(clearSkyScore) * 0.4 + Double(humidityScore) * 0.15 + Double(moonScore) * 0.15).rounded())
+        let score = total(
+            Double(windScore) * 0.3 + Double(clearSkyScore) * 0.4 + Double(humidityScore) * 0.15 + Double(moonScore) * 0.15,
+            ceiling: 20 + 0.9 * Double(clearSkyScore), weather
+        )
         return (score, windScore, clearSkyScore, humidityScore, moonScore)
     }
 
@@ -59,10 +97,13 @@ enum WeatherScoring {
     static func scoreClearSkyConditions(_ weather: HourlyWeather) -> (score: Int, clearSkyScore: Int, layersScore: Int, windScore: Int, humidityScore: Int) {
         let clearSkyScore = 100 - weather.cloudCover
         let layersScore = 100 - Swift.max(weather.cloudCoverLow, weather.cloudCoverMid, weather.cloudCoverHigh)
-        let windScore = scoreWind(weather.windSpeed, ideal: 8, max: 12)
+        let windScore = scoreWind(effectiveWind(weather), ideal: 8, max: 12)
         let humidityScore = scoreHumidity(weather.humidity)
 
-        let score = Int((Double(clearSkyScore) * 0.5 + Double(layersScore) * 0.2 + Double(windScore) * 0.2 + Double(humidityScore) * 0.1).rounded())
+        let score = total(
+            Double(clearSkyScore) * 0.5 + Double(layersScore) * 0.2 + Double(windScore) * 0.2 + Double(humidityScore) * 0.1,
+            ceiling: 100 - 0.7 * Double(100 - Swift.min(clearSkyScore, layersScore)), weather
+        )
         return (score, clearSkyScore, layersScore, windScore, humidityScore)
     }
 
@@ -84,25 +125,39 @@ enum WeatherScoring {
 
     // MARK: - Summaries
 
-    static func summarizeSunset(windScore: Int, highCloudScore: Int, blockingCloudScore: Int) -> String {
+    static func summarizeSunset(
+        windScore: Int, highCloudScore: Int, blockingCloudScore: Int, highCloud: Int, precipitation: Double?
+    ) -> String {
+        let rain = precipitation ?? 0
+        if rain >= rainWarning { return "Rain or snow may spoil the shoot" }
         if blockingCloudScore < 45 { return "Lower clouds may block sunset color" }
-        if highCloudScore >= 75 && windScore >= 70 && blockingCloudScore >= 70 { return "Light wind and high clouds favor sunset color" }
+        if highCloudScore >= 75 && windScore >= 70 && blockingCloudScore >= 70 && rain < lightRain {
+            return "Light wind and high clouds favor sunset color"
+        }
         if windScore < 50 { return "Wind may shake a long lens" }
+        if rain >= lightRain { return "Light rain or snow is possible" }
+        if highCloud <= 15 && blockingCloudScore >= 85 { return "Clear sky with little sunset color" }
         return "Mixed sunset conditions"
     }
 
-    static func summarizeNight(clearSkyScore: Int, windScore: Int, humidityScore: Int) -> String {
+    static func summarizeNight(clearSkyScore: Int, windScore: Int, humidityScore: Int, precipitation: Double? = nil) -> String {
+        let rain = precipitation ?? 0
+        if rain >= rainWarning { return "Rain or snow may spoil the shoot" }
         if clearSkyScore < 55 { return "Clouds likely limit night visibility" }
         if windScore < 55 { return "Wind may blur long exposures" }
         if humidityScore < 50 { return "Humidity may reduce sharpness" }
+        if rain >= lightRain { return "Light rain or snow is possible" }
         if clearSkyScore < 80 { return "Look for gaps in the clouds" }
         return "Mostly clear with light wind"
     }
 
-    static func summarizeClearSky(clearSkyScore: Int, layersScore: Int, windScore: Int, humidityScore: Int) -> String {
+    static func summarizeClearSky(clearSkyScore: Int, layersScore: Int, windScore: Int, humidityScore: Int, precipitation: Double?) -> String {
+        let rain = precipitation ?? 0
+        if rain >= rainWarning { return "Rain or snow may spoil the shoot" }
         if clearSkyScore < 55 || layersScore < 55 { return "Clouds may hide the view" }
         if windScore < 55 { return "Wind may shake a long lens" }
         if humidityScore < 50 { return "Humidity may add haze" }
+        if rain >= lightRain { return "Light rain or snow is possible" }
         if clearSkyScore < 80 { return "Look for gaps in the clouds" }
         return "Clear sky with light wind"
     }
@@ -110,6 +165,8 @@ enum WeatherScoring {
     // MARK: - Full Scoring
 
     static func scoreWeatherConditions(profile: WeatherProfile, weather: HourlyWeather, moonIllumination: Double? = nil) -> ScoredConditions {
+        let rain = weather.precipitation
+        let dry = rain.map { ScoreComponent(label: "Dry weather", value: Int((rainFactor($0) * 100).rounded())) }
         if profile == .clearSky {
             let (score, clearSkyScore, layersScore, windScore, humidityScore) = scoreClearSkyConditions(weather)
             return ScoredConditions(
@@ -120,16 +177,19 @@ enum WeatherScoring {
                 humidityScore: humidityScore,
                 moonScore: 0,
                 rating: getScoreLabel(score),
-                summary: summarizeClearSky(clearSkyScore: clearSkyScore, layersScore: layersScore, windScore: windScore, humidityScore: humidityScore),
+                summary: summarizeClearSky(clearSkyScore: clearSkyScore, layersScore: layersScore, windScore: windScore, humidityScore: humidityScore, precipitation: rain),
                 breakdown: [
                     ScoreComponent(label: "Clear sky", value: clearSkyScore),
                     ScoreComponent(label: "All layers clear", value: layersScore),
                     ScoreComponent(label: "Wind", value: windScore),
                     ScoreComponent(label: "Humidity", value: humidityScore),
-                ],
+                    dry,
+                ].compactMap { $0 },
                 windSpeed: weather.windSpeed,
+                windGusts: weather.windGusts,
                 cloudCover: weather.cloudCover,
-                humidity: weather.humidity
+                humidity: weather.humidity,
+                precipitation: rain
             )
         }
         if profile == .sunset {
@@ -142,15 +202,19 @@ enum WeatherScoring {
                 humidityScore: 0,
                 moonScore: 0,
                 rating: getScoreLabel(score),
-                summary: summarizeSunset(windScore: windScore, highCloudScore: highCloudScore, blockingCloudScore: blockingCloudScore),
+                summary: summarizeSunset(windScore: windScore, highCloudScore: highCloudScore, blockingCloudScore: blockingCloudScore,
+                                         highCloud: weather.cloudCoverHigh, precipitation: rain),
                 breakdown: [
                     ScoreComponent(label: "Wind", value: windScore),
                     ScoreComponent(label: "High clouds", value: highCloudScore),
                     ScoreComponent(label: "Low/mid clear", value: blockingCloudScore),
-                ],
+                    dry,
+                ].compactMap { $0 },
                 windSpeed: weather.windSpeed,
+                windGusts: weather.windGusts,
                 cloudCover: weather.cloudCover,
-                humidity: weather.humidity
+                humidity: weather.humidity,
+                precipitation: rain
             )
         } else {
             let (score, windScore, clearSkyScore, humidityScore, moonScore) = scoreNightConditions(weather, moonIllumination: moonIllumination)
@@ -162,16 +226,19 @@ enum WeatherScoring {
                 humidityScore: humidityScore,
                 moonScore: moonScore,
                 rating: getScoreLabel(score),
-                summary: summarizeNight(clearSkyScore: clearSkyScore, windScore: windScore, humidityScore: humidityScore),
+                summary: summarizeNight(clearSkyScore: clearSkyScore, windScore: windScore, humidityScore: humidityScore, precipitation: rain),
                 breakdown: [
                     ScoreComponent(label: "Clear sky", value: clearSkyScore),
                     ScoreComponent(label: "Wind", value: windScore),
                     ScoreComponent(label: "Humidity", value: humidityScore),
                     ScoreComponent(label: "Moon darkness", value: moonScore),
-                ],
+                    dry,
+                ].compactMap { $0 },
                 windSpeed: weather.windSpeed,
+                windGusts: weather.windGusts,
                 cloudCover: weather.cloudCover,
-                humidity: weather.humidity
+                humidity: weather.humidity,
+                precipitation: rain
             )
         }
     }
@@ -251,10 +318,10 @@ enum WeatherScoring {
 
     /// Candidate windows for local date `day` (ALGORITHM.md → "Daily photo score"), from the real
     /// sun times of that date at the forecast's coordinates in the location time zone.
-    /// - Sunset: `sunset − 90 min ≤ h ≤ sunset + 60 min` (none without a sunset).
+    /// - Sunset: `sunset − 90 min ≤ h ≤ sunset + 60 min` (none without a sunset), with the Sun at or above −6°.
     /// - Night: `dusk(D) ≤ h < dawn(D + 1)`. Without dusk: 18:00 if the noon sun is below −6°
     ///   (deep polar night), otherwise none (white night). Without dawn(D + 1): until 06:00 D + 1.
-    ///   These are search bounds only. Each night hour must also pass `isDark`.
+    ///   These are search bounds only. Each night hour must also pass `isDark`, and the darkest hours win.
     static func candidateWindows(
         day: Date, latitude: Double, longitude: Double, timeZone: TimeZone
     ) -> (sunset: ClosedRange<Date>?, night: Range<Date>?) {
@@ -297,25 +364,27 @@ enum WeatherScoring {
         let calendar = AstroDateHelper.calendar(for: timeZone)
         let currentHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
         let points = forecast.points.filter { $0.time >= currentHour }.sorted { $0.time < $1.time }
-        guard let first = points.first else { return [] }
-        let byTime = Dictionary(points.map { ($0.time, $0) }, uniquingKeysWith: { first, _ in first })
+        guard let first = points.first, let last = points.last else { return [] }
+        let forecastEnd = last.time.addingTimeInterval(3600)
 
-        // Never substitute the nearest hour for a missing trend observation.
         func bestWindow(_ profile: WeatherProfile, contains: (Date) -> Bool) -> PhotoWindow? {
-            var best: (time: Date, conditions: ScoredConditions)?
-            for point in points where contains(point.time) {
-                if profile == .night && !isDark(at: point.time, in: forecast) { continue }
-                let score = scoreWeatherConditions(profile: profile, weather: point)
-                if score.score > (best?.conditions.score ?? -1) {
-                    best = (point.time, score)
+            let candidates = points.filter { contains($0.time) }.map { point in
+                (point: point, sun: SunCalculator.getSunPosition(
+                    date: point.time, lat: forecast.latitude, lon: forecast.longitude
+                ).altitude)
+            }
+            // A night's twilight only counts when no darker hour is left.
+            let usable = profile == .sunset
+                ? candidates.filter { $0.sun >= -6 }
+                : [-18.0, -12, -6].lazy.map { limit in candidates.filter { $0.sun <= limit } }.first { !$0.isEmpty } ?? []
+            var best: PhotoWindow?
+            for (point, _) in usable {
+                let conditions = scoreWeatherConditions(profile: profile, weather: point)
+                if conditions.score > (best?.score ?? -1) {
+                    best = PhotoWindow(bestTime: point.time, conditions: conditions)
                 }
             }
-            guard let best else { return nil }
-            let delta = byTime[best.time.addingTimeInterval(24 * 3600)].flatMap { point -> Int? in
-                if profile == .night && !isDark(at: point.time, in: forecast) { return nil }
-                return scoreWeatherConditions(profile: profile, weather: point).score - best.conditions.score
-            }
-            return PhotoWindow(bestTime: best.time, conditions: best.conditions, trendDelta: delta)
+            return best
         }
 
         // Include the previous evening for the remaining hours of an overnight shoot.
@@ -327,30 +396,59 @@ enum WeatherScoring {
             if days.last != start { days.append(start) }
         }
 
-        var results: [DailyPhotoScore] = []
+        // One day more than the list shows, for the trend of its last row.
+        var evenings: [Evening] = []
         for day in days {
-            guard results.count < 7 else { break }
+            guard evenings.count <= maxDays else { break }
             let ranges = candidateWindows(
                 day: day, latitude: forecast.latitude, longitude: forecast.longitude, timeZone: timeZone
             )
-            let sunset = ranges.sunset.flatMap { bestWindow(.sunset, contains: $0.contains) }
-            let night = ranges.night.flatMap { bestWindow(.night, contains: $0.contains) }
+            let evening = Evening(
+                day: day,
+                sunset: ranges.sunset.flatMap { bestWindow(.sunset, contains: $0.contains) },
+                night: ranges.night.flatMap { bestWindow(.night, contains: $0.contains) },
+                hasWholeSunset: ranges.sunset.map { $0.upperBound <= forecastEnd } ?? false,
+                hasWholeNight: ranges.night.map { $0.upperBound <= forecastEnd } ?? false
+            )
+            if evening.sunset != nil || evening.night != nil { evenings.append(evening) }
+        }
+
+        return evenings.prefix(maxDays).enumerated().compactMap { index, evening in
+            let next = evenings.dropFirst(index + 1).first.flatMap {
+                AstroDateHelper.dayDifference(from: evening.day, to: $0.day, in: timeZone) == 1 ? $0 : nil
+            }
+            var sunset = evening.sunset
+            var night = evening.night
+            if let now = sunset, let later = next?.sunset, next?.hasWholeSunset == true {
+                sunset?.trendDelta = later.score - now.score
+            }
+            if let now = night, let later = next?.night, next?.hasWholeNight == true {
+                night?.trendDelta = later.score - now.score
+            }
             // Preserve the original tie break: earliest hour, then sunset for an exact tie.
             let ranked = [sunset, night].compactMap { $0 }.sorted {
                 if $0.score != $1.score { return $0.score > $1.score }
                 if $0.bestTime != $1.bestTime { return $0.bestTime < $1.bestTime }
                 return $0.profile == .sunset && $1.profile == .night
             }
-            guard let best = ranked.first else { continue }
-            results.append(DailyPhotoScore(
-                date: Formatting.string(from: day, pattern: "yyyy-MM-dd", timeZone: timeZone),
-                displayDate: day,
+            guard let best = ranked.first else { return nil }
+            return DailyPhotoScore(
+                date: Formatting.string(from: evening.day, pattern: "yyyy-MM-dd", timeZone: timeZone),
+                displayDate: evening.day,
                 best: best,
                 alternate: ranked.dropFirst().first
-            ))
+            )
         }
+    }
 
-        return results
+    /// The best remaining window of each profile on one local date, and whether the forecast reaches
+    /// the end of each: the best of half a night says nothing about a trend.
+    private struct Evening {
+        let day: Date
+        let sunset: PhotoWindow?
+        let night: PhotoWindow?
+        let hasWholeSunset: Bool
+        let hasWholeNight: Bool
     }
 
     static func isGoodWeather(_ score: Int) -> Bool {

@@ -34,6 +34,15 @@ struct MapPlannerTests {
         #expect(sunset < solar.sunrise ?? .distantFuture)
     }
 
+    /// Fairbanks, 28 July 2026 has two moonrises: each keeps its own ray and row.
+    @Test func bothMoonrisesOfADayAreOnTheMap() throws {
+        let zone = try #require(TimeZone(identifier: "America/Anchorage"))
+        let day = PlannerDay(containing: try Date("2026-07-28T20:00:00Z", strategy: .iso8601), in: zone)
+        let events = PlannerRays.events(.moon, day: day, lat: 64.84, lon: -147.72)
+        #expect(events.map(\.kind) == [.moonrise, .moonrise, .moonset])
+        #expect(Set(events.map(\.id)).count == 3)
+    }
+
     @Test @MainActor func showingAnEventNeverChangesTheDay() throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
         let (lat, lon) = Self.reykjavik

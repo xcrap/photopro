@@ -35,6 +35,7 @@ struct TerrainLightSummary: Sendable {
     let moon: TerrainHorizon.Light
     let sunrise: Date?
     let sunset: Date?
+    /// The skyline where the Sun appears and disappears.
     let riseSkyline: (angle: Double, distance: Double, sea: Bool)?
     let setSkyline: (angle: Double, distance: Double, sea: Bool)?
 
@@ -56,8 +57,9 @@ struct TerrainLightSummary: Sendable {
             let az = PlannerRays.sunAzimuth(at: time, lat: lat, lon: lon)
             return (profile.skyline(atAzimuth: az), profile.skylineDistance(atAzimuth: az), profile.skylineIsSea(atAzimuth: az))
         }
-        riseSkyline = skyline(sunrise)
-        setSkyline = skyline(sunset)
+        // The ridge that delays the light stands where the Sun clears it, not where it would rise.
+        riseSkyline = skyline(sun.first)
+        setSkyline = skyline(sun.last)
     }
 
     /// Minutes first light comes after sunrise (negative: before).
@@ -115,6 +117,7 @@ struct TerrainDayRows: View {
     let timeFormat: TimeFormat
     var parts: Set<TerrainLightRows.Part> = [.sun, .moon]
 
+    @Environment(LocationStore.self) private var locationStore
     @State private var result: (key: DayKey, summary: TerrainLightSummary)?
 
     private struct DayKey: Equatable {
@@ -131,6 +134,11 @@ struct TerrainDayRows: View {
             } else {
                 ProgressView("Calculating light…")
                     .font(Theme.captionFont)
+            }
+            if locationStore.isApproximate {
+                Text("Your location is approximate, so light times are estimates. Place the pin on the map for exact times.")
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.mutedForeground)
             }
             if profile.isPartial {
                 Text("Some terrain data is missing. Light times are estimates.")
@@ -164,7 +172,7 @@ struct TerrainLightRows: View {
     private func skylineText(_ skyline: (angle: Double, distance: Double, sea: Bool)?) -> String? {
         guard let skyline else { return nil }
         let where_ = skyline.sea ? "sea horizon" : String(format: "%.1f km away", skyline.distance / 1000)
-        return String(format: "Skyline %.1f° · ", skyline.angle) + where_
+        return "Skyline \(Formatting.formatDegrees(skyline.angle)) · " + where_
     }
 
     var body: some View {

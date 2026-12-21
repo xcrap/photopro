@@ -110,7 +110,7 @@ struct MapTimeControl: View {
     @ViewBuilder private var position: some View {
         HStack(spacing: Theme.spacingSM) {
             LegendSwatch(color: PlannerColors.color(for: ray.kind), dashed: ray.isDashed)
-            Text("Azimuth \(Int(ray.azimuth.rounded()) % 360)° \(Formatting.compassDirection(ray.azimuth))")
+            Text("Azimuth \(Formatting.formatAzimuth(ray.azimuth))")
         }
         // The centre's apparent altitude. The ray's own altitude is the upper limb's, like the clearance below.
         if let altitude = ray.apparentAltitude {

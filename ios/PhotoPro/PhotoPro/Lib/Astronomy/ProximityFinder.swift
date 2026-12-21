@@ -24,8 +24,8 @@ enum ProximityFinder {
 
     /// Moon/Sun rise-set pairs within 30 min whose moon is beside the Sun (same-event pairs) or
     /// opposite it (cross pairs) within 30°, with the moon at least 5% illuminated
-    /// (ALGORITHM.md → "Proximity Finder"). Days are location-local days. Each day's moonrise and
-    /// moonset are paired with the sunrise and sunset of the day before, the same day and the day
+    /// (ALGORITHM.md → "Proximity Finder"). Days are location-local days. Each day's moonrises and
+    /// moonsets are paired with the sunrise and sunset of the day before, the same day and the day
     /// after, so pairs that straddle local midnight are found. A pair belongs to the local day of
     /// its earlier event, and only pairs that belong to one of the scanned days are returned.
     static func findProximityEvents(startDate: Date, days: Int, lat: Double, lon: Double, timeZone: TimeZone) -> [ProximityEvent] {
@@ -66,8 +66,8 @@ enum ProximityFinder {
 
             var pairs: [(moonTime: Date, sunTime: Date, type: ProximityType)] = []
             for sun in suns {
-                if let mr = moonTimes.rise { pairs.append((mr, sun.time, sun.isSunrise ? .moonriseSunrise : .moonriseSunset)) }
-                if let ms = moonTimes.set { pairs.append((ms, sun.time, sun.isSunrise ? .moonsetSunrise : .moonsetSunset)) }
+                for rise in moonTimes.rises { pairs.append((rise, sun.time, sun.isSunrise ? .moonriseSunrise : .moonriseSunset)) }
+                for set in moonTimes.sets { pairs.append((set, sun.time, sun.isSunrise ? .moonsetSunrise : .moonsetSunset)) }
             }
 
             for pair in pairs {

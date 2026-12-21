@@ -125,20 +125,23 @@ final class SunCalcTests: XCTestCase {
         XCTAssertTrue((moonSet >= set.addingTimeInterval(-1 * slop)) && (moonSet <= set.addingTimeInterval(slop)))
     }
 
-	func test_README_example() {
-		let date = Date()
+	/// The README's London example on 20 March 2026: every time is present and in the order of the
+	/// day, and its bearing formula gives due south at solar noon.
+	func test_README_example() throws {
+		let date = try Date("2026-03-20T12:00:00Z", strategy: .iso8601)
+		let times = SunCalc.getTimes(date: date, latitude: 51.5, longitude: -0.1)
+		let listed = [
+			times.nadir, times.nightEnd, times.nauticalDawn, times.dawn, times.blueHourEnd, times.sunrise,
+			times.sunriseEnd, times.goldenHourEnd, times.solarNoon, times.goldenHour, times.sunsetStart,
+			times.sunset, times.blueHour, times.dusk, times.nauticalDusk, times.night
+		]
+		let present = listed.compactMap { $0 }
+		XCTAssertEqual(present.count, listed.count)
+		XCTAssertEqual(present, present.sorted())
 
-		let sunCalc = SunCalc.getTimes(date: date, latitude: 51.5, longitude: -0.1)
-		if let sunrise = sunCalc.sunrise {
-			debugPrint("sunrise: \(sunrise.formatted())")
-		}
-
-		if let sunset = sunCalc.sunset {
-			debugPrint("sunset: \(sunset.formatted())")
-		}
-
-		let sunPos = SunCalc.getSunPosition(timeAndDate: date, latitude: 51.5, longitude: -0.1)
-		let sunriseAzimuth = sunPos.azimuth * 180 / Constants.PI()
-		debugPrint("sunriseAzimuth: \(sunriseAzimuth)")
+		let noon = try XCTUnwrap(times.solarNoon)
+		let sunPos = SunCalc.getSunPosition(timeAndDate: noon, latitude: 51.5, longitude: -0.1)
+		let bearing = (sunPos.azimuth * 180 / Double.pi + 180).truncatingRemainder(dividingBy: 360)
+		XCTAssertEqual(bearing, 180, accuracy: 0.05)
 	}
 }

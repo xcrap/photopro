@@ -18,6 +18,10 @@ struct WeatherForecast: Codable, Sendable {
         var cloudCoverMid: [Int]
         var cloudCoverHigh: [Int]
         var relativeHumidity2m: [Int]
+        /// Highest gust and total rain or snow (mm) of the hour before each time. `nil` in forecasts
+        /// saved before these were requested.
+        var windGusts10m: [Double?]? = nil
+        var precipitation: [Double?]? = nil
 
         var count: Int {
             [time.count, windSpeed10m.count, cloudCover.count, cloudCoverLow.count,
@@ -38,11 +42,19 @@ struct WeatherForecast: Codable, Sendable {
             cloudCoverLow: hourly.cloudCoverLow[index],
             cloudCoverMid: hourly.cloudCoverMid[index],
             cloudCoverHigh: hourly.cloudCoverHigh[index],
-            humidity: hourly.relativeHumidity2m[index]
+            humidity: hourly.relativeHumidity2m[index],
+            windGusts: Self.value(at: index, in: hourly.windGusts10m),
+            precipitation: Self.value(at: index, in: hourly.precipitation),
+            place: .init(latitude: latitude, longitude: longitude)
         )
     }
 
     var points: [HourlyWeather] { (0..<hourly.count).map(point(at:)) }
+
+    private static func value(at index: Int, in values: [Double?]?) -> Double? {
+        guard let values, values.indices.contains(index) else { return nil }
+        return values[index]
+    }
 }
 
 struct HourlyWeather: Sendable {
@@ -53,6 +65,16 @@ struct HourlyWeather: Sendable {
     var cloudCoverMid: Int
     var cloudCoverHigh: Int
     var humidity: Int
+    /// `nil` when unknown, which leaves a score unchanged.
+    var windGusts: Double? = nil
+    var precipitation: Double? = nil
+    /// Where the forecast is for. Without it the Moon counts as up.
+    var place: Place? = nil
+
+    struct Place: Sendable {
+        var latitude: Double
+        var longitude: Double
+    }
 }
 
 enum WeatherProfile: String, Sendable {
@@ -83,8 +105,10 @@ struct ScoredConditions: Sendable {
     var breakdown: [ScoreComponent]
     // Raw weather values for display
     var windSpeed: Double
+    var windGusts: Double?
     var cloudCover: Int
     var humidity: Int
+    var precipitation: Double?
 }
 
 struct ScoreComponent: Hashable, Sendable {
@@ -97,8 +121,9 @@ struct PhotoWindow: Identifiable, Sendable {
     var id: WeatherProfile { profile }
     let bestTime: Date
     let conditions: ScoredConditions
-    /// A comparison requires an observation at exactly 24 hours after this one.
-    let trendDelta: Int?
+    /// The next day's best score for the same profile minus this one. `nil` when that day has none,
+    /// or when the forecast ends before its window does.
+    var trendDelta: Int?
     var profile: WeatherProfile { conditions.profile }
     var score: Int { conditions.score }
     var trend: ScoreTrend? {
@@ -140,6 +165,15 @@ enum ScoreTrend: String, Sendable {
         case .improving: return "↗ improving"
         case .steady: return "→ steady"
         case .declining: return "↘ getting worse"
+        }
+    }
+
+    /// The label without its arrow, for VoiceOver.
+    var spokenLabel: String {
+        switch self {
+        case .improving: return "Improving"
+        case .steady: return "Steady"
+        case .declining: return "Getting worse"
         }
     }
 }

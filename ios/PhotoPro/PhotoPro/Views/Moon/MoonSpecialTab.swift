@@ -3,10 +3,11 @@ import SwiftUI
 struct MoonSpecialTab: View {
     @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var locationStore
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         let timeZone = locationStore.timeZone
-        let events = SpecialEvents.findSpecialEvents(startDate: plan.eventsStart(in: locationStore.timeZone), months: 24, timeZone: timeZone)
+        let events = SpecialEvents.findSpecialEvents(startDate: plan.moonsStart(in: timeZone), months: 24, timeZone: timeZone)
 
         if events.isEmpty {
             VStack(spacing: Theme.spacingSM) {
@@ -22,8 +23,10 @@ struct MoonSpecialTab: View {
         } else {
             LazyVStack(spacing: Theme.spacingLG) {
                 ForEach(events) { event in
+                    let passed = plan.isLive ? MoonInstant.passed(event.date, now: plan.now, format: settings.timeFormat, timeZone: timeZone) : nil
                     VStack(alignment: .leading, spacing: Theme.spacingMD) {
-                        Text(Formatting.formatDate(event.date, timeZone: timeZone))
+                        Text(passed.map { "\(event.type == .blackMoon ? "New" : "Full") at \($0)" }
+                             ?? Formatting.formatDate(event.date, timeZone: timeZone))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.primary)
                         Label(event.name, systemImage: iconFor(event.type))

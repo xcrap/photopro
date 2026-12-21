@@ -5,8 +5,7 @@ struct SettingsPage: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
-    @State private var showingLocationDialog = false
-    @State private var editingLocation: SavedLocation?
+    @State private var locationForm: LocationForm?
     @State private var manualLat = ""
     @State private var manualLon = ""
     @State private var search = PlaceSearchModel()
@@ -22,6 +21,7 @@ struct SettingsPage: View {
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
+                    .submitsPlaceSearch(search, of: .text, apply: pick)
                 ForEach(search.suggestions) { suggestion in
                     Button {
                         search.resolve(suggestion, in: locationStore, apply: pick)
@@ -106,30 +106,25 @@ struct SettingsPage: View {
                         .font(.caption.weight(.medium))
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            locationStore.removeSavedLocation(id: saved.id)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                        Button {
-                            editingLocation = saved
-                            showingLocationDialog = true
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
-                        .tint(Theme.secondary)
+                        // The app's own tint would replace the red of a destructive button.
+                        deleteButton(saved).tint(Theme.destructive)
+                        editButton(saved).tint(Theme.secondary)
+                    }
+                    .contextMenu {
+                        editButton(saved)
+                        deleteButton(saved)
                     }
                 }
 
                 Button {
-                    editingLocation = nil
-                    showingLocationDialog = true
+                    locationForm = .add
                 } label: {
                     Label("Add Location", systemImage: "plus")
                 }
 
                 if !locationStore.gpsEnabled || locationStore.gpsStatus == .granted {
-                    Button("Save Current Location") {
+                    let saved = locationStore.isSaved(latitude: locationStore.latitude, longitude: locationStore.longitude)
+                    Button(saved ? "Saved" : "Save Current Location") {
                         locationStore.addSavedLocation(
                             name: locationStore.displayName,
                             latitude: locationStore.latitude,
@@ -137,6 +132,7 @@ struct SettingsPage: View {
                             timeZoneIdentifier: locationStore.coordinateTimeZoneIdentifier
                         )
                     }
+                    .disabled(saved)
                 }
             }
 
@@ -169,14 +165,31 @@ struct SettingsPage: View {
                 }
             }
 
+            // MARK: - Privacy
+            Section("Privacy") {
+                ForEach(PrivacyNote.all) { note in
+                    VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                        Text(note.title)
+                        Text(note.text)
+                            .font(.caption)
+                            .foregroundStyle(Theme.mutedForeground)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Link("Privacy policy", destination: PrivacyNote.policy)
+            }
+
             // MARK: - About
             Section("About") {
                 LabeledContent("Version", value: Credits.appVersion)
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Link("Weather data by Open-Meteo.com", destination: Credits.openMeteo)
-                    Link("Licensed under CC BY 4.0", destination: Credits.ccBy4)
+                    Text("PhotoPro calculates the scores from this data.")
                         .font(.caption)
+                        .foregroundStyle(Theme.mutedForeground)
                 }
+                // Its own row, so each link has its own tap target.
+                Link("Weather data licensed under CC BY 4.0", destination: Credits.ccBy4)
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Text("Terrain data from Terrain Tiles on AWS")
                     ForEach(Credits.terrain, id: \.self) { credit in
@@ -189,9 +202,11 @@ struct SettingsPage: View {
                 }
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Text("Eclipse Predictions by Fred Espenak, NASA’s GSFC")
-                    Link("Comet estimates from JPL Horizons", destination: Credits.horizons)
+                    Link("Comet positions from JPL Horizons", destination: Credits.horizons)
                         .font(.caption)
                 }
+                Link("Comet magnitudes from Jonathan Shanklin’s comet prospects", destination: Credits.cometProspects)
+                    .font(.caption)
                 VStack(alignment: .leading, spacing: Theme.spacingXS) {
                     Text("Sun and Moon calculations use SunCalc")
                     Text(Credits.sunCalcCopyright)
@@ -242,17 +257,26 @@ struct SettingsPage: View {
         } message: {
             Text("It's now the current location.")
         }
-        .sheet(isPresented: $showingLocationDialog) {
-            LocationDialog(
-                editingLocation: editingLocation,
-                onSave: { name, lat, lon in
-                    if let editing = editingLocation {
-                        locationStore.updateSavedLocation(id: editing.id, name: name, latitude: lat, longitude: lon)
-                    } else {
-                        locationStore.addSavedLocation(name: name, latitude: lat, longitude: lon)
-                    }
-                }
-            )
+        .sheet(item: $locationForm) { form in
+            LocationDialog(editingLocation: form.location) { name, lat, lon in
+                form.save(name: name, latitude: lat, longitude: lon, to: locationStore)
+            }
+        }
+    }
+
+    private func editButton(_ saved: SavedLocation) -> some View {
+        Button {
+            locationForm = .edit(saved)
+        } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+    }
+
+    private func deleteButton(_ saved: SavedLocation) -> some View {
+        Button(role: .destructive) {
+            locationStore.removeSavedLocation(id: saved.id)
+        } label: {
+            Label("Delete", systemImage: "trash")
         }
     }
 }
@@ -265,12 +289,32 @@ extension SettingsPage {
         locationStore.useSearchedPlace(place)
         search.clear()
         searchFocused = false
-        let alreadySaved = locationStore.savedLocations.contains {
-            LocationKey.make(latitude: $0.latitude, longitude: $0.longitude)
-                == LocationKey.make(latitude: place.latitude, longitude: place.longitude)
-        }
-        if !alreadySaved { placeToSave = place }
+        if !locationStore.isSaved(latitude: place.latitude, longitude: place.longitude) { placeToSave = place }
     }
+}
+
+// MARK: - Privacy
+
+/// What leaves the phone, to whom and why. Keep in step with `WeatherService`, `TerrainTiles`,
+/// `PlaceSearchModel`, `LocationStore.mapKitReverseGeocode` and PrivacyInfo.xcprivacy.
+private struct PrivacyNote: Identifiable {
+    let title: String
+    let text: String
+    var id: String { title }
+
+    /// PRIVACY.md on the main branch. App Store Connect gives the same address.
+    static let policy = URL(string: "https://github.com/xcrap/photopro/blob/main/PRIVACY.md")!
+
+    static let all = [
+        PrivacyNote(title: "Forecast: Open-Meteo",
+                    text: "Gets your location rounded to about 1 km, to return its weather. Its server logs may keep the coordinates for up to 90 days."),
+        PrivacyNote(title: "Terrain: Amazon S3",
+                    text: "Gets requests for the elevation map tiles around your location, to work out the skyline."),
+        PrivacyNote(title: "Places and maps: Apple",
+                    text: "Gets your place searches, the coordinates of your location and the map area you view, to find places, name them, look up their time zone and draw the map."),
+        PrivacyNote(title: "On this iPhone",
+                    text: "There is no account and no tracking. Saved locations and settings stay on your iPhone and in its backups.")
+    ]
 }
 
 // MARK: - About
@@ -286,6 +330,7 @@ private enum Credits {
     }
 
     static let horizons = URL(string: "https://ssd.jpl.nasa.gov/horizons/")!
+    static let cometProspects = URL(string: "https://people.ast.cam.ac.uk/~jds/")!
     static let openMeteo = URL(string: "https://open-meteo.com/")!
     static let ccBy4 = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
     static let terrainSources = URL(string: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md")!
@@ -334,6 +379,29 @@ private enum Credits {
 }
 
 // MARK: - Location Dialog
+
+/// What the location form is for. The sheet is built from this one value, so its fields and its
+/// save always mean the same place.
+enum LocationForm: Identifiable {
+    case add
+    case edit(SavedLocation)
+
+    var id: String { location?.id ?? "add" }
+
+    var location: SavedLocation? {
+        if case .edit(let saved) = self { saved } else { nil }
+    }
+
+    @MainActor
+    func save(name: String, latitude: Double, longitude: Double, to store: LocationStore) {
+        switch self {
+        case .add:
+            store.addSavedLocation(name: name, latitude: latitude, longitude: longitude)
+        case .edit(let saved):
+            store.updateSavedLocation(id: saved.id, name: name, latitude: latitude, longitude: longitude)
+        }
+    }
+}
 
 struct LocationDialog: View {
     let editingLocation: SavedLocation?

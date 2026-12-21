@@ -1,11 +1,11 @@
 [
   {
-    "date": "2024-04-08T18:18:00Z",
+    "date": "2024-04-08T18:17:00Z",
     "type": "total",
     "category": "solar",
     "duration": "4m 28s",
     "magnitude": 1.057,
-    "peakTime": "18:18 UTC",
+    "peakTime": "18:17 UTC",
     "description": "Total solar eclipse crossing Mexico, the United States, and Canada",
     "elements": {
       "hour": 18,
@@ -45,7 +45,7 @@
     "date": "2025-03-29T10:47:00Z",
     "type": "partial",
     "category": "solar",
-    "duration": "2h 40m",
+    "duration": "3h 53m",
     "magnitude": 0.94,
     "peakTime": "10:47 UTC",
     "description": "Partial solar eclipse visible from Europe and North Africa",
@@ -66,7 +66,7 @@
     "date": "2025-09-21T19:42:00Z",
     "type": "partial",
     "category": "solar",
-    "duration": "2h 10m",
+    "duration": "4h 24m",
     "magnitude": 0.86,
     "peakTime": "19:42 UTC",
     "description": "Partial solar eclipse visible from the South Pacific and Antarctica",
@@ -84,12 +84,12 @@
     }
   },
   {
-    "date": "2026-02-17T12:11:00Z",
+    "date": "2026-02-17T12:12:00Z",
     "type": "annular",
     "category": "solar",
     "duration": "2m 20s",
     "magnitude": 0.963,
-    "peakTime": "12:11 UTC",
+    "peakTime": "12:12 UTC",
     "description": "Annular solar eclipse visible from Antarctica and southern South America",
     "elements": {
       "hour": 12,
@@ -333,6 +333,46 @@
       "l1": [0.538213, -3.79e-05, -1.3e-05],
       "l2": [-0.007886, -3.77e-05, -1.3e-05],
       "mu": [288.27457, 14.99836]
+    }
+  },
+  {
+    "date": "2031-05-21T07:15:00Z",
+    "type": "annular",
+    "category": "solar",
+    "duration": "5m 26s",
+    "magnitude": 0.959,
+    "description": "Annular solar eclipse crossing Angola, the Congo, Zambia, Tanzania, southern India, Malaysia and Indonesia; partial across Africa, southern Asia, the East Indies and Australia",
+    "elements": {
+      "hour": 7,
+      "deltaT": 77.6,
+      "tanF1": 0.0046208,
+      "tanF2": 0.0045978,
+      "x": [-0.114762, 0.5112374, 7.4e-06, -5.9e-06],
+      "y": [-0.211215, 0.0579329, -0.0001182, -6e-07],
+      "d": [20.15915, 0.008339, -5e-06],
+      "l1": [0.562404, 8.07e-05, -1e-05],
+      "l2": [0.016185, 8.02e-05, -1e-05],
+      "mu": [285.85107, 15.000616]
+    }
+  },
+  {
+    "date": "2031-11-14T21:06:00Z",
+    "type": "hybrid",
+    "category": "solar",
+    "duration": "1m 08s",
+    "magnitude": 1.011,
+    "description": "Hybrid solar eclipse along a narrow path across the Pacific to Panama: total along the middle of the path, annular towards its ends; partial across the Pacific, the southern United States, Central America and northwestern South America",
+    "elements": {
+      "hour": 21,
+      "deltaT": 77.9,
+      "tanF1": 0.004726,
+      "tanF2": 0.0047025,
+      "x": [-0.0198, 0.5509453, 3.38e-05, -8.7e-06],
+      "y": [0.314937, -0.0890646, 0.0001047, 1.2e-06],
+      "d": [-18.33681, -0.010535, 5e-06],
+      "l1": [0.547773, -0.0001068, -1.2e-05],
+      "l2": [0.001627, -0.0001063, -1.19e-05],
+      "mu": [138.894, 14.999763]
     }
   }
 ]

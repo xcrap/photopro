@@ -99,6 +99,17 @@ struct MapPlannerPage: View {
             }
         }
         .background(Theme.background)
+        .overlay(alignment: .top) {
+            // The Search key closes the suggestion list, and the message in it.
+            if let message = search.feedback {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.foreground)
+                    .padding(Theme.spacingMD)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusMD, style: .continuous))
+                    .padding(Theme.spacingMD)
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle("Map")
         .navigationSubtitle(locationStore.displayName)
@@ -129,6 +140,7 @@ struct MapPlannerPage: View {
                     .foregroundStyle(Theme.mutedForeground)
             }
         }
+        .submitsPlaceSearch(search, of: .search, apply: pick)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -388,7 +400,7 @@ struct MapPlannerPage: View {
                                     .foregroundStyle(Theme.mutedForeground)
                             }
                             Spacer(minLength: 0)
-                            Text("\(Int(event.azimuth.rounded()) % 360)° \(Formatting.compassDirection(event.azimuth))")
+                            Text(Formatting.formatAzimuth(event.azimuth))
                                 .font(.subheadline.weight(.medium).monospacedDigit())
                             Image(systemName: "scope")
                                 .foregroundStyle(Theme.primary)

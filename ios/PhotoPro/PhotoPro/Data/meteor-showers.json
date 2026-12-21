@@ -59,7 +59,7 @@
     "activeEndSolarLongitude": 151.0,
     "radiant": { "ra": 3.2, "dec": 58 },
     "velocity": 59,
-    "zhr": 100,
+    "zhr": 110,
     "rating": "bright",
     "parentBody": "109P/Swift-Tuttle",
     "description": "Best summer shower! Bright meteors with persistent trains"
@@ -85,7 +85,7 @@
     "activeEndSolarLongitude": 248.0,
     "radiant": { "ra": 10.1, "dec": 22 },
     "velocity": 71,
-    "zhr": 10,
+    "zhr": 15,
     "rating": "bright",
     "parentBody": "55P/Tempel-Tuttle",
     "description": "Usually modest, but can produce meteor storms every 33 years"

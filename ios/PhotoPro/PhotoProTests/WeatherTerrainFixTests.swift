@@ -239,7 +239,8 @@ private func forecastBody() throws -> Data {
         "timezone": "Atlantic/Azores",
         "hourly": [
             "time": [1_800_000_000], "wind_speed_10m": [5], "cloud_cover": [10], "cloud_cover_low": [0],
-            "cloud_cover_mid": [0], "cloud_cover_high": [50], "relative_humidity_2m": [60]
+            "cloud_cover_mid": [0], "cloud_cover_high": [50], "relative_humidity_2m": [60],
+            "precipitation": [0.4], "wind_gusts_10m": [NSNull()]
         ]
     ])
 }
@@ -263,8 +264,15 @@ struct WeatherServiceRequestTests {
         let forecast = try await WeatherService.fetchForecast(latitude: 37.741_49, longitude: -25.670_51, session: session)
         let url = try #require(WeatherStubProtocol.requests.first)
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        #expect(items.first { $0.name == "latitude" }?.value == "37.741")
-        #expect(items.first { $0.name == "longitude" }?.value == "-25.671")
+        // About 1 km: Open-Meteo never gets the exact spot.
+        #expect(items.first { $0.name == "latitude" }?.value == "37.74")
+        #expect(items.first { $0.name == "longitude" }?.value == "-25.67")
+        #expect(items.first { $0.name == "forecast_days" }?.value == "8")
+        let fields = items.first { $0.name == "hourly" }?.value?.split(separator: ",") ?? []
+        #expect(fields.contains("precipitation") && fields.contains("wind_gusts_10m"))
+        // A null gust does not drop the hour.
+        #expect(forecast.points.first?.precipitation == 0.4)
+        #expect(forecast.points.first?.windGusts == nil)
         #expect(forecast.latitude == 37.741_49)
         #expect(forecast.cacheKey == LocationKey.make(latitude: 37.741_49, longitude: -25.670_51))
         #expect(WeatherStubProtocol.requests.count == 1)
@@ -355,6 +363,94 @@ struct WeatherWarningTests {
         await offline.fetchForecast(latitude: 37.741, longitude: -25.67)
         #expect(offline.error == nil)
         #expect(!offline.isLoading)
+    }
+
+    /// Runs `check` on a cache that holds a forecast for each latitude at 25.67° W.
+    private func withSavedForecasts(
+        _ latitudes: [Double], hoursAhead: Double = 48, _ check: @MainActor (UserDefaults) async throws -> Void
+    ) async throws {
+        let suite = "WeatherTerrainFixTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for latitude in latitudes {
+            var saved = try WeatherService.decodeForecast(try forecastBody(), latitude: latitude, longitude: -25.67)
+            saved.hourly.time = [Date().timeIntervalSince1970 + hoursAhead * 3600]
+            // A zone that must not reach the neighbour.
+            saved.timezone = "Asia/Tokyo"
+            await WeatherStore(defaults: defaults) { [saved] _, _ in saved }.fetchForecast(latitude: latitude, longitude: -25.67)
+        }
+        try await check(defaults)
+    }
+
+    @Test func offlineANearbySavedForecastStandsInAndSaysSo() async throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
+        // 3.3 km and 0.6 km from 37.750.
+        try await withSavedForecasts([37.72, 37.745]) { defaults in
+            let store = WeatherStore(latitude: 37.75, longitude: -25.67, timeZone: zone, defaults: defaults) { _, _ in
+                throw URLError(.notConnectedToInternet)
+            }
+            #expect(store.forecast?.latitude == 37.745)
+            #expect(store.isStale)
+            #expect(store.forecastWarning(format: .twentyFourHour, timeZone: zone)?.hasSuffix("for a spot less than 1 km away") == true)
+            await store.fetchForecast(latitude: 37.75, longitude: -25.67, timeZone: zone)
+            #expect(store.forecast?.latitude == 37.745)
+            #expect(store.forecastWarning(format: .twentyFourHour, timeZone: zone)?.hasPrefix("Live weather unavailable. Saved forecast from ") == true)
+            #expect(store.nextCheck(after: Date(), timeZone: zone) <= 30 * 60)
+            store.prepare(latitude: 37.69, longitude: -25.67, timeZone: zone)
+            #expect(store.forecastWarning(format: .twentyFourHour, timeZone: zone)?.hasSuffix("for a spot 3 km away") == true)
+            // 13 km away nothing is close enough.
+            store.prepare(latitude: 37.6, longitude: -25.67, timeZone: zone)
+            #expect(store.forecast == nil)
+        }
+        // A forecast with no hours left is no help.
+        try await withSavedForecasts([37.745], hoursAhead: -2) { defaults in
+            #expect(WeatherStore(latitude: 37.75, longitude: -25.67, defaults: defaults).forecast == nil)
+        }
+    }
+
+    @Test func aBorrowedForecastIsReplacedAsSoonAsTheLiveOneArrives() async throws {
+        let live = try WeatherService.decodeForecast(try forecastBody(), latitude: 37.75, longitude: -25.67)
+        try await withSavedForecasts([37.745]) { defaults in
+            let store = WeatherStore(latitude: 37.75, longitude: -25.67, defaults: defaults) { _, _ in live }
+            #expect(store.borrowedFrom != nil)
+            // An automatic check fetches even though the borrowed forecast was saved a moment ago.
+            await store.fetchForecast(latitude: 37.75, longitude: -25.67)
+            #expect(store.borrowedFrom == nil)
+            #expect(store.forecast?.latitude == 37.75)
+            #expect(!store.isStale)
+            // The neighbour's own forecast is still its own.
+            store.prepare(latitude: 37.745, longitude: -25.67, timeZone: nil)
+            #expect(store.borrowedFrom == nil)
+            #expect(store.forecast?.latitude == 37.745)
+        }
+    }
+
+    @Test func aReturningConnectionIsCheckedOnceAndNotTooSoon() async throws {
+        var connection = ConnectionReturn()
+        #expect([true, true, false, false, true, true, false, true].map { connection.isBack(online: $0) }
+            == [false, false, false, false, true, false, false, true])
+        var launchedOffline = ConnectionReturn()
+        #expect([false, true].map { launchedOffline.isBack(online: $0) } == [false, true])
+
+        let suite = "WeatherTerrainFixTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let requests = Mutex(0)
+        let store = WeatherStore(defaults: defaults) { _, _ in
+            requests.withLock { $0 += 1 }
+            try await Task.sleep(for: .milliseconds(50))
+            throw URLError(.notConnectedToInternet)
+        }
+        #expect(store.reconnectDelay(after: Date()) == 2)
+        // The regular check and the returning connection share one request.
+        async let regular: Void = store.fetchForecast(latitude: 37.741, longitude: -25.67)
+        async let returned: Void = store.fetchForecast(latitude: 37.741, longitude: -25.67)
+        _ = await (regular, returned)
+        #expect(requests.withLock { $0 } == 1)
+        let now = Date()
+        #expect((28...30).contains(store.reconnectDelay(after: now)))
+        #expect(store.reconnectDelay(after: now.addingTimeInterval(20)) <= 10)
+        #expect(store.reconnectDelay(after: now.addingTimeInterval(60)) == 2)
     }
 
     @Test func homeSaysTheDateHasNoForecastBeforeAFailedRefresh() {

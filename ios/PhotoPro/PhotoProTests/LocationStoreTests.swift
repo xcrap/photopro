@@ -198,7 +198,7 @@ struct LocationStoreTests {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
             let taken = Date()
-            // The first fix after launch always moves the location, even by a few metres.
+            // The first fix replaces the default location, even by a few metres.
             location.gpsStatus = .requesting
             location.handleLocationUpdate(latitude: 40.71246, longitude: -74.006, accuracy: 10, takenAt: taken, approximate: false)
             #expect(location.gpsStatus == .granted)
@@ -216,6 +216,93 @@ struct LocationStoreTests {
             location.handleLocationUpdate(latitude: 40.73, longitude: -74.006, accuracy: 10, takenAt: taken, approximate: false)
             #expect(location.latitude == 40.73)
             #expect(location.gpsMoves == 2)
+        }
+    }
+
+    /// 40 m can cross into another cell of the 3-decimal grid, which has no forecast yet.
+    @Test func aGpsSpotStaysTheSamePlaceOnTheNextLaunch() async throws {
+        try await withDefaults { defaults in
+            let first = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald"))
+            first.gpsStatus = .requesting
+            first.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            await waitUntil { first.displayName == "Grindelwald" }
+
+            let next = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Europe/Zurich", placeName: "Somewhere else"))
+            next.gpsStatus = .requesting
+            next.handleLocationUpdate(latitude: 46.6246, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(next.gpsStatus == .granted)
+            #expect(next.latitude == 46.6242)
+            #expect(next.coordinateKey == first.coordinateKey)
+            #expect(next.displayName == "Grindelwald")
+            #expect(next.coordinateTimeZoneIdentifier == "Europe/Zurich")
+            #expect(next.gpsMoves == 0)
+
+            // "Use GPS" asks for the exact spot.
+            next.setGpsEnabled(true)
+            next.handleLocationUpdate(latitude: 46.6246, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(next.latitude == 46.6246)
+            #expect(next.gpsMoves == 1)
+        }
+    }
+
+    @Test func aPickedPlaceMovesToTheFirstFixEvenNearby() async throws {
+        try await withDefaults { defaults in
+            // GPS was turned on again just before the app closed. Data from earlier builds reads the same way.
+            for source in ["", #","isGpsLocation":false"#] {
+                store("""
+                    {"latitude":46.6242,"longitude":8.0414,"name":"Hotel","gpsEnabled":true,"savedLocations":[],
+                     "timeZoneIdentifier":"Europe/Zurich","timeZoneSource":"coordinates"\(source)}
+                    """, in: defaults)
+                let location = makeStore(defaults)
+                location.gpsStatus = .requesting
+                location.handleLocationUpdate(latitude: 46.6246, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+                #expect(location.latitude == 46.6246)
+                #expect(location.gpsMoves == 1)
+            }
+
+            // A pin dropped on a GPS spot is a picked place too.
+            let location = makeStore(defaults)
+            location.useMapPoint(latitude: 46.6246, longitude: 8.0415)
+            let relaunched = makeStore(defaults)
+            relaunched.gpsEnabled = true
+            relaunched.handleLocationUpdate(latitude: 46.6247, longitude: 8.0415, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(relaunched.latitude == 46.6247)
+        }
+    }
+
+    @Test func aCoarseFixBesideTheShownSpotIsAskedForAgain() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let taken = Date(timeIntervalSince1970: 1_800_000_000)
+            let later = taken.addingTimeInterval(3600)
+            location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: taken, approximate: false)
+            #expect(!location.isFixStale(now: taken.addingTimeInterval(60)))
+
+            // 2.5 km away, but good to 3 km only: it may be a real move, so the fix is not a fresh one.
+            location.handleLocationUpdate(latitude: 46.6467, longitude: 8.0414, accuracy: 3_000, takenAt: later, approximate: false)
+            #expect(location.latitude == 46.6242)
+            #expect(location.isFixStale(now: later))
+
+            // A precise fix there moves the pin, and one beside the spot is fresh.
+            location.handleLocationUpdate(latitude: 46.6467, longitude: 8.0414, accuracy: 20, takenAt: later, approximate: false)
+            #expect(location.latitude == 46.6467)
+            #expect(!location.isFixStale(now: later))
+
+            // With Precise Location off no better fix will come.
+            let evening = later.addingTimeInterval(3600)
+            location.handleLocationUpdate(latitude: 46.66, longitude: 8.0414, accuracy: 3_000, takenAt: evening, approximate: true)
+            #expect(location.latitude == 46.6467)
+            #expect(!location.isFixStale(now: evening))
+        }
+    }
+
+    @Test func aFixWithoutAPositionIsAFailure() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            location.gpsStatus = .requesting
+            location.handleLocationUpdate(latitude: 0, longitude: 0, accuracy: -1, takenAt: Date(), approximate: false)
+            #expect(location.latitude == 40.7128)
+            #expect(location.gpsStatus == .error)
         }
     }
 
@@ -296,6 +383,48 @@ struct LocationStoreTests {
             location.useMapPoint(latitude: 37.7413, longitude: -25.6756)
             await waitUntil { location.displayName == "Ponta Delgada" }
             #expect(location.displayName == "Ponta Delgada")
+        }
+    }
+
+    /// The first lookup failed, as it does without a signal.
+    @Test func aGpsSpotWithoutANameIsLookedUpAgain() async throws {
+        try await withDefaults { defaults in
+            let grindelwald = LocationStore.ReverseGeocode(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald")
+            var lookups = 0
+            let location = LocationStore(defaults: defaults, usesGPS: false, reverseGeocode: { _, _ in
+                lookups += 1
+                return lookups == 1 ? nil : grindelwald
+            })
+            @MainActor func fix() {
+                location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            }
+            fix()
+            await waitUntil { lookups == 1 && !location.isResolvingTimeZone }
+            #expect(location.displayName == "46.6242°, 8.0414°")
+
+            // The next launch, with a signal, asks for the name as well as the zone.
+            let relaunched = makeStore(defaults, geocode: grindelwald)
+            await waitUntil { relaunched.displayName == "Grindelwald" }
+            #expect(relaunched.displayName == "Grindelwald")
+            #expect(relaunched.coordinateTimeZoneIdentifier == "Europe/Zurich")
+
+            // So does a refreshed fix at the same spot.
+            fix()
+            await waitUntil { location.displayName == "Grindelwald" }
+            #expect(location.displayName == "Grindelwald")
+            fix()
+            #expect(lookups == 2)
+        }
+    }
+
+    @Test func typedCoordinatesKeepShowingAsCoordinates() async throws {
+        try await withDefaults { defaults in
+            let place = LocationStore.ReverseGeocode(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald")
+            makeStore(defaults).setLocation(lat: 46.6242, lon: 8.0414, name: "Manual")
+            let relaunched = makeStore(defaults, geocode: place)
+            await waitUntil { relaunched.timeZoneSource == .coordinates }
+            #expect(relaunched.coordinateTimeZoneIdentifier == "Europe/Zurich")
+            #expect(relaunched.displayName == "46.6242°, 8.0414°")
         }
     }
 

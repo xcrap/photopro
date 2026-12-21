@@ -48,10 +48,22 @@ enum MeteorCalculator {
                 activeEnd = SolarLongitude.findDateForSolarLongitude(shower.activeEndSolarLongitude, year: year + 1)
             }
 
-            let maxAltitude = Visibility.getMaxAltitude(userLatitude: userLatitude, objectDeclination: shower.radiant.dec)
-            let visibility = Visibility.getVisibilityRating(maxAltitude)
+            let culmination = Visibility.getMaxAltitude(userLatitude: userLatitude, objectDeclination: shower.radiant.dec)
+            guard Visibility.getVisibilityRating(culmination) != .notVisible else { return nil }
 
-            guard visibility != .notVisible else { return nil }
+            let night = Visibility.getMaxAltitudeInDarkness(
+                userLatitude: userLatitude, objectRightAscension: shower.radiant.ra * 15,
+                objectDeclination: shower.radiant.dec, date: peakDate
+            )
+            let visibility: String
+            if let night {
+                let rating = Visibility.getVisibilityRating(night.altitude)
+                guard rating != .notVisible else { return nil }
+                visibility = night.darkness == .dark ? rating.label : "Twilight all night, only bright meteors show"
+            } else {
+                // Stays listed so that the Night tab can say why there is nothing to see.
+                visibility = "It does not get dark here at the peak"
+            }
 
             let isActive = referenceDate >= activeStart && referenceDate <= activeEnd
 
@@ -68,8 +80,8 @@ enum MeteorCalculator {
                 parentBody: shower.parentBody,
                 description: shower.description,
                 moonIllumination: moonIll.fraction * 100,
-                maxRadiantAltitude: maxAltitude,
-                visibilityRating: visibility.label,
+                maxRadiantAltitude: night?.altitude,
+                visibilityRating: visibility,
                 isActive: isActive
             )
         }
@@ -95,14 +107,33 @@ enum MeteorCalculator {
             .sorted { $0.peakDate < $1.peakDate }
     }
 
-    /// The next meteor shower. Without `includingRecentPeaks` its peak is not before `fromDate`.
+    /// The next meteor shower with a dark sky at its peak. Without `includingRecentPeaks` its peak is
+    /// not before `fromDate`.
     static func getNextMeteorShower(
         fromDate: Date, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
     ) -> MeteorShowerEvent? {
         getUpcomingMeteorShowers(
             fromDate: fromDate, months: 12, userLatitude: userLatitude, timeZone: timeZone,
             includingRecentPeaks: includingRecentPeaks
-        ).first
+        ).first { $0.maxRadiantAltitude != nil }
+    }
+
+    /// The evening and morning dates of the night nearest the peak, e.g. "Aug 12–13" for a peak at
+    /// 04:09 on Aug 13. Just the peak's date when that night does not get dark.
+    static func nightLabel(for shower: MeteorShowerEvent, longitude: Double, timeZone: TimeZone) -> String {
+        guard shower.maxRadiantAltitude != nil else {
+            return Formatting.formatDateShort(shower.peakDate, timeZone: timeZone)
+        }
+        // Mean solar midnight. Six hours either side fall on consecutive local dates in every zone.
+        let offset = longitude * 240
+        let midnight = ((shower.peakDate.timeIntervalSince1970 + offset) / 86400).rounded() * 86400 - offset
+        let evening = Date(timeIntervalSince1970: midnight - 6 * 3600)
+        let morning = Date(timeIntervalSince1970: midnight + 6 * 3600)
+        let first = Formatting.formatDateShort(evening, timeZone: timeZone)
+        let last = Formatting.formatDateShort(morning, timeZone: timeZone)
+        // "Aug 12–13", but "Jul 31 – Aug 1".
+        guard first.prefix(3) == last.prefix(3) else { return "\(first) – \(last)" }
+        return "\(first)–\(Formatting.string(from: morning, pattern: "d", timeZone: timeZone))"
     }
 
     /// Get ZHR rating (1-3 stars).

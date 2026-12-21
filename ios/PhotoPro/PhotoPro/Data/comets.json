@@ -18,12 +18,30 @@
     "description": "Watch for Encke low in Aquarius during evening twilight in January. By perihelion on 10 February 2027 the Sun’s glare will make it difficult to see."
   },
   {
+    "id": "2P-south",
+    "name": "Comet Encke (2P)",
+    "peakStart": "2027-02-17T00:00:00Z",
+    "peakEnd": "2027-03-06T00:00:00Z",
+    "peakDate": "2027-02-21T18:00:00Z",
+    "magnitude": 6,
+    "visibility": {
+      "hemisphere": "southern",
+      "declinationRange": {
+        "min": -24,
+        "max": -22
+      }
+    },
+    "bestViewingTime": "Before dawn",
+    "direction": "East-southeast, low",
+    "description": "Encke comes out of the Sun’s glare into the morning sky after perihelion on 10 February 2027. It climbs a little higher each morning but fades quickly, so go early in the window with a clear horizon."
+  },
+  {
     "id": "45P",
     "name": "45P/Honda-Mrkos-Pajdušáková",
     "peakStart": "2027-07-22T00:00:00Z",
     "peakEnd": "2027-09-11T00:00:00Z",
     "peakDate": "2027-08-28T00:00:00Z",
-    "magnitude": 8.2,
+    "magnitude": 8.5,
     "visibility": {
       "hemisphere": "both",
       "declinationRange": {
@@ -35,12 +53,30 @@
     "description": "Look low in the east as the morning sky starts to brighten. The comet moves closer to the Sun in the sky during August, so a clear horizon helps."
   },
   {
+    "id": "255P",
+    "name": "Comet Levy (255P)",
+    "peakStart": "2027-08-25T00:00:00Z",
+    "peakEnd": "2027-10-20T00:00:00Z",
+    "peakDate": "2027-09-20T00:00:00Z",
+    "magnitude": 9,
+    "visibility": {
+      "hemisphere": "northern",
+      "declinationRange": {
+        "min": -3,
+        "max": 29
+      }
+    },
+    "bestViewingTime": "Before dawn",
+    "direction": "East, low",
+    "description": "A morning comet that sinks slowly towards the horizon. Around 11 September it passes about 1.5° from the Beehive Cluster (M44)."
+  },
+  {
     "id": "104P",
     "name": "Comet Kowal 2 (104P)",
     "peakStart": "2027-09-20T00:00:00Z",
     "peakEnd": "2027-11-01T00:00:00Z",
     "peakDate": "2027-10-07T00:00:00Z",
-    "magnitude": 14.9,
+    "magnitude": 9.8,
     "visibility": {
       "hemisphere": "both",
       "declinationRange": {
@@ -52,12 +88,30 @@
     "description": "A faint morning target. A tracking mount and a sequence of exposures can help separate the moving comet from background stars."
   },
   {
+    "id": "96P",
+    "name": "Comet Machholz (96P)",
+    "peakStart": "2028-05-28T00:00:00Z",
+    "peakEnd": "2028-06-25T00:00:00Z",
+    "peakDate": "2028-06-01T00:00:00Z",
+    "magnitude": 8.2,
+    "visibility": {
+      "hemisphere": "northern",
+      "declinationRange": {
+        "min": 35,
+        "max": 87
+      }
+    },
+    "bestViewingTime": "Before dawn, all night from mid June",
+    "direction": "Northeast, then high in the north",
+    "description": "The comet leaves the Sun’s glare after a very close perihelion on 12 May 2028. It fades through June while it climbs past the north celestial pole."
+  },
+  {
     "id": "22P",
     "name": "Comet Kopff (22P)",
     "peakStart": "2028-06-15T00:00:00Z",
     "peakEnd": "2028-08-01T00:00:00Z",
     "peakDate": "2028-07-08T00:00:00Z",
-    "magnitude": 10.8,
+    "magnitude": 6.6,
     "visibility": {
       "hemisphere": "both",
       "declinationRange": {
@@ -66,7 +120,25 @@
       }
     },
     "bestViewingTime": "Late evening",
-    "description": "Choose a dark site with a clear view of the southern sky from northern latitudes. The coma may appear diffuse near the July approach to Earth."
+    "description": "Predictions for this return range from magnitude 6.6 to about 11, so check recent observations before you plan around it. The coma is large and diffuse and looks fainter than its magnitude suggests. Choose a dark site with a clear view of the southern sky from northern latitudes."
+  },
+  {
+    "id": "C2026C1",
+    "name": "C/2026 C1 (Tsuchinshan)",
+    "peakStart": "2028-09-25T00:00:00Z",
+    "peakEnd": "2028-12-15T00:00:00Z",
+    "peakDate": "2028-11-10T00:00:00Z",
+    "magnitude": 5,
+    "visibility": {
+      "hemisphere": "southern",
+      "declinationRange": {
+        "min": -85,
+        "max": -21
+      }
+    },
+    "bestViewingTime": "Before dawn until October, evenings from November",
+    "direction": "Southeast, then south to west",
+    "description": "It may be visible to the naked eye from a dark site in November. In early October it passes about 4° from the star cluster NGC 3201, and early in November it is close to the south celestial pole."
   },
   {
     "id": "19P",
@@ -74,7 +146,7 @@
     "peakStart": "2028-11-20T00:00:00Z",
     "peakEnd": "2029-01-01T00:00:00Z",
     "peakDate": "2028-12-07T00:00:00Z",
-    "magnitude": 9.6,
+    "magnitude": 6.5,
     "visibility": {
       "hemisphere": "both",
       "declinationRange": {
@@ -84,5 +156,23 @@
     },
     "bestViewingTime": "Early evening",
     "description": "The comet moves north through December. Try an early evening session around its close approach to Earth, away from city lights."
+  },
+  {
+    "id": "C2026C1-north",
+    "name": "C/2026 C1 (Tsuchinshan)",
+    "peakStart": "2028-12-03T00:00:00Z",
+    "peakEnd": "2029-01-20T00:00:00Z",
+    "peakDate": "2028-12-14T18:00:00Z",
+    "magnitude": 6.3,
+    "visibility": {
+      "hemisphere": "northern",
+      "declinationRange": {
+        "min": -36,
+        "max": 2
+      }
+    },
+    "bestViewingTime": "Early evening",
+    "direction": "South-southwest",
+    "description": "The comet climbs into the northern evening sky in December while it slowly fades. Around 13 December it passes about 3° from the globular cluster M30."
   }
 ]

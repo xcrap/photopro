@@ -66,6 +66,9 @@ enum CometCalculator {
                       let peakEndDate = ISODate.parse(comet.peakEnd),
                       let peakDateParsed = ISODate.parse(comet.peakDate) else { return nil }
 
+                // A comet needs a darker sky than a high-latitude summer night has.
+                guard Visibility.getLowestSunAltitude(userLatitude: userLatitude, date: peakDateParsed) <= -12 else { return nil }
+
                 let isActive = now >= peakStartDate && now <= peakEndDate
                 let isUpcoming = now < peakStartDate
 
@@ -91,8 +94,8 @@ enum CometCalculator {
     static func getMagnitudeRating(_ magnitude: Double) -> String {
         if magnitude <= 0 { return "Spectacular (very bright)" }
         if magnitude <= 2 { return "Naked eye visible" }
-        if magnitude <= 4 { return "Visible with binoculars" }
-        if magnitude <= 6 { return "Requires telescope" }
-        return "Faint"
+        if magnitude <= 5 { return "Naked eye in a dark sky" }
+        if magnitude <= 9 { return "Visible with binoculars" }
+        return "Requires telescope"
     }
 }

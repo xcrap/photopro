@@ -58,4 +58,26 @@ struct SettingsStoreTests {
             #expect(settings.eclipseYearsRange == 4)
         }
     }
+
+    // MARK: - Location form
+
+    @Test func theLocationFormSavesToThePlaceItWasOpenedFor() throws {
+        try withDefaults { defaults in
+            let store = LocationStore(defaults: defaults, usesGPS: false, reverseGeocode: { _, _ in nil })
+            let count = store.savedLocations.count
+            store.addSavedLocation(name: "Lighthouse", latitude: 38.78, longitude: -9.5)
+            let lighthouse = try #require(store.savedLocations.last)
+
+            let edit = LocationForm.edit(lighthouse)
+            #expect(edit.location == lighthouse)
+            edit.save(name: "Old lighthouse", latitude: 38.781, longitude: -9.499, to: store)
+            #expect(store.savedLocations.count == count + 1)
+            #expect(store.savedLocations.last?.id == lighthouse.id)
+            #expect(store.savedLocations.last?.name == "Old lighthouse")
+
+            #expect(LocationForm.add.location == nil)
+            LocationForm.add.save(name: "New beach", latitude: 38.7, longitude: -9.4, to: store)
+            #expect(store.savedLocations.suffix(2).map(\.name) == ["Old lighthouse", "New beach"])
+        }
+    }
 }

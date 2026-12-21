@@ -25,6 +25,11 @@ struct ShootingForecast: View {
                         .accessibilityIdentifier("homeForecast.\(option.id.rawValue)")
                     }
                 }
+                // A full touch target that takes its extra height from the gaps around it.
+                ForecastCredit()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, -Theme.spacingSM)
+                    .padding(.bottom, -Theme.spacingMD)
             }
         } else if weather.isLoading || weather.forecast == nil && weather.error == nil {
             ProgressView("Checking conditions").frame(maxWidth: .infinity, minHeight: 88)
@@ -41,7 +46,9 @@ struct ShootingForecast: View {
                         .font(.footnote)
                 }
                 if weather.error != nil {
-                    Button("Try again") { Task { await weather.refresh(at: location) } }
+                    Button { Task { await weather.refresh(at: location) } } label: {
+                        Text("Try again").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }
             }
             .surfaceCard()
@@ -115,7 +122,9 @@ private struct ForecastTile: View {
         .padding(.vertical, compact ? 5 : 7)
         .observatoryPanel()
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(night ? "Night" : "Sunset"), \(day) at \(time)")
+        .accessibilityValue("\(window.score) out of 100, \(window.conditions.rating)")
     }
 
     private var score: some View {

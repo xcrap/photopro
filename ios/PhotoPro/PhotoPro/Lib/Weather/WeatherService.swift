@@ -1,6 +1,6 @@
 import Foundation
 
-private let hourlyParams = "wind_speed_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m"
+private let hourlyParams = "wind_speed_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,precipitation,wind_gusts_10m"
 private let retryAttempts = 2
 private let retryBaseDelayMs: UInt64 = 500
 /// A longer `Retry-After` fails at once rather than keep the forecast loading.
@@ -37,6 +37,9 @@ private struct OpenMeteoResponse: Decodable {
         var cloud_cover_mid: [Double?]
         var cloud_cover_high: [Double?]
         var relative_humidity_2m: [Double?]
+        /// Neither is needed for a score, so a missing one does not drop the hour.
+        var precipitation: [Double?]?
+        var wind_gusts_10m: [Double?]?
     }
 }
 
@@ -48,17 +51,19 @@ enum WeatherService {
         return URLSession(configuration: configuration)
     }()
 
-    /// Fetch the 7-day hourly forecast from Open-Meteo (ALGORITHM.md → "Weather Data Source"):
+    /// Fetch the 8-day hourly forecast from Open-Meteo (ALGORITHM.md → "Weather Data Source"):
     /// `timezone=auto` + `timeformat=unixtime`, so hourly times are absolute instants and the
-    /// response carries the location's IANA time zone. `forecast_days=7` starts at local today.
-    /// The coordinates are sent at the cache key's precision; the forecast keeps the requested ones.
+    /// response carries the location's IANA time zone. `forecast_days=8` starts at local today
+    /// and covers the seventh night to its end. The coordinates are sent at 2 decimals, about 1 km:
+    /// the weather needs no more, and the exact spot stays on the device. The forecast keeps the
+    /// requested ones.
     static func fetchForecast(
-        latitude: Double, longitude: Double, days: Int = 7, session: URLSession = WeatherService.session
+        latitude: Double, longitude: Double, days: Int = 8, session: URLSession = WeatherService.session
     ) async throws -> WeatherForecast {
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(format: "%.3f", latitude)),
-            URLQueryItem(name: "longitude", value: String(format: "%.3f", longitude)),
+            URLQueryItem(name: "latitude", value: String(format: "%.2f", latitude)),
+            URLQueryItem(name: "longitude", value: String(format: "%.2f", longitude)),
             URLQueryItem(name: "hourly", value: hourlyParams),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "timeformat", value: "unixtime"),
@@ -84,11 +89,13 @@ enum WeatherService {
         }
         let raw = response.hourly
 
-        // Keep only hours where every value is present.
+        // Keep only hours where every value a score needs is present.
         var hourly = WeatherForecast.HourlyForecast(
             time: [], windSpeed10m: [], cloudCover: [], cloudCoverLow: [],
             cloudCoverMid: [], cloudCoverHigh: [], relativeHumidity2m: []
         )
+        var gusts: [Double?] = []
+        var precipitation: [Double?] = []
         for index in raw.time.indices {
             guard let time = raw.time[index],
                   let wind = raw.wind_speed_10m[safe: index] ?? nil, wind >= 0,
@@ -105,7 +112,11 @@ enum WeatherService {
             hourly.cloudCoverMid.append(Int(mid.rounded()))
             hourly.cloudCoverHigh.append(Int(high.rounded()))
             hourly.relativeHumidity2m.append(Int(humidity.rounded()))
+            gusts.append((raw.wind_gusts_10m?[safe: index] ?? nil).flatMap { $0 >= 0 ? $0 : nil })
+            precipitation.append((raw.precipitation?[safe: index] ?? nil).flatMap { $0 >= 0 ? $0 : nil })
         }
+        hourly.windGusts10m = gusts
+        hourly.precipitation = precipitation
 
         guard !hourly.time.isEmpty else {
             throw WeatherServiceError.noData

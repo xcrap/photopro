@@ -43,7 +43,7 @@ struct NightMeteorsTab: View {
                         .navigationSubtitle(location.displayName)
                         .toolbarTitleDisplayMode(.inline)
                     } label: {
-                        ObservatoryRow(shower.name, value: Formatting.formatDateShort(shower.peakDate, timeZone: location.timeZone),
+                        ObservatoryRow(shower.name, value: MeteorCalculator.nightLabel(for: shower, longitude: location.longitude, timeZone: location.timeZone),
                                        symbol: "sparkles", accent: Theme.moonAccent, compact: true)
                     }
                     .buttonStyle(.plain)
@@ -70,7 +70,7 @@ private struct MeteorOverview: View {
         VStack(alignment: .leading, spacing: 0) {
             ObservatoryDial(
                 title: shower.name, symbol: "sparkles",
-                value: Formatting.formatDateShort(shower.peakDate, timeZone: zone), detail: detail,
+                value: MeteorCalculator.nightLabel(for: shower, longitude: location.longitude, timeZone: zone), detail: detail,
                 progress: progress(at: reference), accent: Theme.moonAccent
             )
             .accessibilityHint("The arc follows the shower from the start of activity to its peak.")
@@ -83,7 +83,7 @@ private struct MeteorOverview: View {
             ObservatoryRow("Moonlight", value: "\(Int(shower.moonIllumination.rounded()))%", symbol: "moon", accent: Theme.moonAccent)
                 .accessibilityLabel("Moon illumination at peak, \(Int(shower.moonIllumination.rounded())) percent")
             ObservatoryDivider()
-            ObservatoryRow("Max radiant altitude", value: Formatting.formatDegrees(shower.maxRadiantAltitude), symbol: "location.north",
+            ObservatoryRow("Max radiant altitude", value: shower.maxRadiantAltitude.map(Formatting.formatDegrees) ?? "No dark sky", symbol: "location.north",
                            accent: Theme.moonAccent, note: shower.visibilityRating)
         }
     }
@@ -128,6 +128,12 @@ private struct MeteorPeakDetails: View {
 
         ObservatoryHeading("\(shower.name) peak")
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
+            if shower.maxRadiantAltitude != nil {
+                Label("Night of \(MeteorCalculator.nightLabel(for: shower, longitude: location.longitude, timeZone: zone))",
+                      systemImage: "moon.stars")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.moonAccent)
+            }
             Label("\(date) at \(time) \(abbreviation)", systemImage: "clock")
                 .font(.subheadline.weight(.medium).monospacedDigit())
                 .foregroundStyle(Theme.moonAccent)
@@ -137,7 +143,10 @@ private struct MeteorPeakDetails: View {
             }
             Text(shower.description)
                 .foregroundStyle(Theme.primary)
-            if SunCalculator.getSunPosition(date: shower.peakDate, lat: location.latitude, lon: location.longitude).altitude > -6 {
+            if shower.maxRadiantAltitude == nil {
+                Label("The sky does not get dark here at the peak, so expect to see no meteors.", systemImage: "sun.horizon")
+                    .foregroundStyle(Theme.sunAccent)
+            } else if SunCalculator.getSunPosition(date: shower.peakDate, lat: location.latitude, lon: location.longitude).altitude > -6 {
                 Label("The peak falls in daylight or twilight here.", systemImage: "sun.horizon")
                     .foregroundStyle(Theme.sunAccent)
             }

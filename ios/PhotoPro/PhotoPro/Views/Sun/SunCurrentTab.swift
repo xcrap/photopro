@@ -20,9 +20,11 @@ struct SunCurrentTab: View {
 
             ObservatoryHeading("Daylight")
             VStack(spacing: 0) {
-                events("Sunrise", symbol: "sunrise", at: sun.occurrences(\.sunrise), compact: true)
+                events("Sunrise", symbol: "sunrise", at: sun.occurrences(\.sunrise),
+                       missing: sun.absence(\.sunrise, name: "sunrise"), compact: true)
                 events("Solar noon", symbol: "sun.max", at: sun.occurrences(\.solarNoon), compact: true)
-                events("Sunset", symbol: "sunset", at: sun.occurrences(\.sunset), compact: true)
+                events("Sunset", symbol: "sunset", at: sun.occurrences(\.sunset),
+                       missing: sun.absence(\.sunset, name: "sunset"), compact: true)
             }
             .observatoryPanel()
 
@@ -30,11 +32,11 @@ struct SunCurrentTab: View {
                 .padding(.top, Theme.spacingXL)
 
             ObservatoryHeading("Photography hours")
-            let blue = windows("Blue hour", span: times.blueHourSpan, lower: "−6°", upper: "−4°",
+            let blue = windows("Blue hour", of: sun, span: times.blueHourSpan, lower: -6, upper: -4,
                                morning: (times.blueHourMorningStart, times.blueHourMorningEnd),
                                evening: (times.blueHourEveningStart, times.blueHourEveningEnd),
                                symbols: ("sun.horizon", "sun.horizon", "sun.horizon"), accent: Theme.moonAccent)
-            let golden = windows("Golden hour", span: times.goldenHourSpan, lower: "−4°", upper: "6°",
+            let golden = windows("Golden hour", of: sun, span: times.goldenHourSpan, lower: -4, upper: 6,
                                  morning: (times.goldenHourMorningStart, times.goldenHourMorningEnd),
                                  evening: (times.goldenHourStart, times.goldenHourEnd),
                                  symbols: ("sunrise", "sunset", "sun.min"), accent: Theme.sunAccent)
@@ -47,22 +49,28 @@ struct SunCurrentTab: View {
 
             ObservatoryHeading("Twilight")
             VStack(spacing: 0) {
-                events("Night ends", symbol: "moon.stars", at: sun.occurrences(\.nightEnd), accent: Theme.moonAccent)
-                events("Nautical dawn", symbol: "moon.haze", at: sun.occurrences(\.nauticalDawn), accent: Theme.moonAccent)
-                events("Dawn", symbol: "sun.horizon", at: sun.occurrences(\.dawn))
-                events("Dusk", symbol: "sun.horizon", at: sun.occurrences(\.dusk))
-                events("Nautical dusk", symbol: "moon.haze", at: sun.occurrences(\.nauticalDusk), accent: Theme.moonAccent)
-                events("Night begins", symbol: "moon.stars", at: sun.occurrences(\.nightStart), accent: Theme.moonAccent)
+                events("Night ends", symbol: "moon.stars", at: sun.occurrences(\.nightEnd),
+                       missing: sun.absence(\.nightEnd, altitude: -18, name: "end of night"), accent: Theme.moonAccent)
+                events("Nautical dawn", symbol: "moon.haze", at: sun.occurrences(\.nauticalDawn),
+                       missing: sun.absence(\.nauticalDawn, altitude: -12, name: "nautical dawn"), accent: Theme.moonAccent)
+                events("Dawn", symbol: "sun.horizon", at: sun.occurrences(\.dawn),
+                       missing: sun.absence(\.dawn, altitude: -6, name: "dawn"))
+                events("Dusk", symbol: "sun.horizon", at: sun.occurrences(\.dusk),
+                       missing: sun.absence(\.dusk, altitude: -6, name: "dusk"))
+                events("Nautical dusk", symbol: "moon.haze", at: sun.occurrences(\.nauticalDusk),
+                       missing: sun.absence(\.nauticalDusk, altitude: -12, name: "nautical dusk"), accent: Theme.moonAccent)
+                events("Night begins", symbol: "moon.stars", at: sun.occurrences(\.nightStart),
+                       missing: sun.absence(\.nightStart, altitude: -18, name: "start of night"), accent: Theme.moonAccent)
             }
             .observatoryPanel()
         }
     }
 
     @ViewBuilder
-    private func events(_ title: String, symbol: String, at dates: [Date],
+    private func events(_ title: String, symbol: String, at dates: [Date], missing: String? = nil,
                         accent: Color = Theme.sunAccent, compact: Bool = false) -> some View {
         if dates.isEmpty {
-            event(title, symbol: symbol, at: nil, accent: accent, compact: compact)
+            event(title, symbol: symbol, at: nil, accent: accent, note: missing, compact: compact)
         } else {
             ForEach(dates, id: \.self) { date in
                 event(title, symbol: symbol, at: date, accent: accent, compact: compact)
@@ -113,33 +121,32 @@ struct SunCurrentTab: View {
     /// The morning and evening rows of a golden or blue hour (ALGORITHM.md → "Photographer hours").
     /// A window that runs all day gets one row; a window open at one end shows only the boundary
     /// the Sun crosses, never another time in place of the missing one.
-    private func windows(_ name: String, span: LightSpan, lower: String, upper: String,
+    private func windows(_ name: String, of sun: LocalSunDay, span: LightSpan, lower: Double, upper: Double,
                          morning: (start: Date?, end: Date?), evening: (start: Date?, end: Date?),
                          symbols: (morning: String, evening: String, allDay: String),
                          accent: Color) -> (morning: HourRow, evening: HourRow?) {
-        let morningTitle = "Morning \(name.lowercased())"
-        let eveningTitle = "Evening \(name.lowercased())"
-        func range(_ start: Date?, _ end: Date?) -> String {
-            guard let start, let end else { return time(nil) }
-            return "\(time(start)) to \(time(end))"
+        func row(_ title: String, _ symbol: String, _ window: (start: Date?, end: Date?), note: String? = nil) -> HourRow {
+            let value: String, open: String?
+            switch (window.start, window.end) {
+            case let (start?, end?): (value, open) = ("\(time(start)) to \(time(end))", nil)
+            case let (start?, nil): (value, open) = ("From \(time(start))", "Continues through the night")
+            case let (nil, end?): (value, open) = ("Until \(time(end))", "Continues from the night")
+            case (nil, nil): (value, open) = (time(nil), sun.outside(lower, upper))
+            }
+            return HourRow(title: title, symbol: symbol, value: value, note: note ?? open,
+                           link: window.start ?? window.end, accent: accent)
         }
         switch span {
         case .allDay:
-            return (HourRow(title: name, symbol: symbols.allDay, value: range(morning.start, evening.end),
-                            note: "The Sun stays below \(upper) all day", link: morning.start, accent: accent), nil)
+            return (row(name, symbols.allDay, (morning.start, evening.end),
+                        note: "The Sun stays below \(LocalSunDay.label(upper)) all day"), nil)
         case .allDayAndNight:
+            let range = "\(LocalSunDay.label(lower)) and \(LocalSunDay.label(upper))"
             return (HourRow(title: name, symbol: symbols.allDay, value: "All day",
-                            note: "The Sun stays between \(lower) and \(upper)", link: nil, accent: accent), nil)
-        case .throughTheNight:
-            return (HourRow(title: morningTitle, symbol: symbols.morning, value: "Until \(time(morning.end))",
-                            note: "Continues from the night", link: morning.end, accent: accent),
-                    HourRow(title: eveningTitle, symbol: symbols.evening, value: "From \(time(evening.start))",
-                            note: "Continues through the night", link: evening.start, accent: accent))
-        case .morningAndEvening, .none:
-            return (HourRow(title: morningTitle, symbol: symbols.morning, value: range(morning.start, morning.end),
-                            link: morning.end == nil ? nil : morning.start, accent: accent),
-                    HourRow(title: eveningTitle, symbol: symbols.evening, value: range(evening.start, evening.end),
-                            link: evening.end == nil ? nil : evening.start, accent: accent))
+                            note: "The Sun stays between \(range)", link: nil, accent: accent), nil)
+        case .morningAndEvening, .throughTheNight, .none:
+            return (row("Morning \(name.lowercased())", symbols.morning, morning),
+                    row("Evening \(name.lowercased())", symbols.evening, evening))
         }
     }
 

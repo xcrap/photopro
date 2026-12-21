@@ -28,21 +28,26 @@ Choose a date in any tab to plan a shoot. Today follows the clock. A selected da
 
 ## Data sources
 
-Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar ephemeris. The app bundles eclipse, meteor and comet catalogs. Solar eclipse times, type and coverage use local circumstances calculated from [NASA Besselian elements](https://eclipse.gsfc.nasa.gov/SEbeselm/SEbeselm2001/SE2028Jan26Abeselm.html). Eclipse Predictions by Fred Espenak, NASA's GSFC. The comet calendar includes estimates from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/). [Open-Meteo](https://open-meteo.com/) supplies forecasts and a fallback time zone. The skyline uses Mapzen Terrarium elevation tiles. Estimates omit trees and buildings. Missing terrain is flagged and can be retried.
+Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar ephemeris. The app bundles eclipse, meteor and comet catalogs. Solar eclipse times, type and coverage use local circumstances calculated from [NASA Besselian elements](https://eclipse.gsfc.nasa.gov/SEbeselm/SEbeselm2001/SE2028Jan26Abeselm.html). Eclipse Predictions by Fred Espenak, NASA's GSFC. Comet positions come from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) and magnitudes from [Jonathan Shanklin's comet prospects](https://people.ast.cam.ac.uk/~jds/). [Open-Meteo](https://open-meteo.com/) supplies forecasts and a fallback time zone. The skyline uses Mapzen Terrarium elevation tiles, downloaded from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/). MapKit supplies the maps, place search, place names and time zones. Estimates omit trees and buildings. Missing terrain is flagged and can be retried.
+
+[`PRIVACY.md`](PRIVACY.md) lists what each service receives. The free Open-Meteo API is for non-commercial use only, which rules out ads, subscriptions and paid versions without one of its API plans.
 
 ## Development
 
-Open [PhotoPro.xcodeproj](ios/PhotoPro/PhotoPro.xcodeproj) in Xcode 26 or later, select the PhotoPro scheme and run it on an iPhone with iOS 26 or later. Use Product > Test on an iPhone simulator to run the app tests and planning flow. The UI tests expect a location with Sun and Moon alignments. Use the default New York location or simulate Ponta Delgada.
+Open [PhotoPro.xcodeproj](ios/PhotoPro/PhotoPro.xcodeproj) in Xcode 26 or later, select the PhotoPro scheme and run it on an iPhone with iOS 26 or later. Use Product > Test on an iPhone simulator to run the unit and UI tests. The UI tests set their own location and forecast. One of them checks the live forecast and is skipped when offline.
 
-From the repository root, run the local astronomy package tests with `swift test --package-path ios/SunCalc`.
+From the repository root, `./ios/scripts/test.sh` runs the astronomy package tests and the unit tests. For the package alone, use `swift test --package-path ios/SunCalc`.
 
 ### TestFlight updates
 
-Run `./ios/scripts/testflight.sh` from the repository root on this Mac. It archives
-the iOS app and uploads an internal TestFlight build using the local Apple
-Distribution certificate. Xcode manages the uploaded build number. No connected
-iPhone or open Xcode window is needed; the Mac still needs Xcode, its signed-in
-Apple account, and the distribution certificate in the keychain.
+Commit everything, then run `./ios/scripts/testflight.sh` from the repository root on
+this Mac. It stops if there are uncommitted changes or if a SunCalc or unit test fails.
+Then it archives the iOS app and uploads an internal TestFlight build using the local
+Apple Distribution certificate. Xcode manages the uploaded build number. After the
+upload the script tags the commit in this clone, for example `testflight/1.0-6`, and
+does not push the tag. No connected iPhone or open Xcode window is needed; the Mac
+still needs Xcode, an iPhone simulator, its signed-in Apple account, and the
+distribution certificate in the keychain.
 
 After Apple finishes processing, the Personal Testing group receives the build.
 On iPhone, open PhotoPro in TestFlight and enable Automatic Updates. Each build
@@ -55,4 +60,4 @@ signatures in Xcode Cloud; see [Apple's signing discussion](https://developer.ap
 
 ## License
 
-MIT
+[MIT](LICENSE). The SunCalc package has [its own notices](ios/SunCalc/LICENSE).
