@@ -53,7 +53,7 @@ SunCalc fork (`SunCalc.getMoonEclipticPosition`), not from `getMoonPosition()`.
 
 ## Build and verification
 
-Open `PhotoPro/PhotoPro.xcodeproj` with the shared PhotoPro scheme. Its synchronized groups include new Swift files inside the application, PhotoProTests and PhotoProUITests folders. Run `./ios/scripts/test.sh` from the repository root for the SunCalc and unit tests and Product > Test in Xcode for the UI tests too.
+Open `PhotoPro/PhotoPro.xcodeproj` with the shared PhotoPro scheme. Its synchronized groups include new Swift files inside the application, PhotoProTests and PhotoProUITests folders. Run `./ios/scripts/test.sh` from the repository root for the SunCalc and unit tests, as GitHub Actions does, and Product > Test in Xcode for the UI tests too.
 
 UI tests start the app with `launchApp()`, which passes `-uiTesting`. That mode (`UITestLaunch.swift`, DEBUG builds only) starts empty in New York with GPS off and a canned forecast and skyline, so the simulator's location and stored data do not matter. `LiveForecastTests` alone uses the network and is skipped without it.
 

@@ -36,7 +36,7 @@ Astronomical positions use the local SunCalc fork and a Meeus chapter 47 lunar e
 
 Open [PhotoPro.xcodeproj](ios/PhotoPro/PhotoPro.xcodeproj) in Xcode 26 or later, select the PhotoPro scheme and run it on an iPhone with iOS 26 or later. Use Product > Test on an iPhone simulator to run the unit and UI tests. The UI tests set their own location and forecast. One of them checks the live forecast and is skipped when offline.
 
-From the repository root, `./ios/scripts/test.sh` runs the astronomy package tests and the unit tests. For the package alone, use `swift test --package-path ios/SunCalc`.
+From the repository root, `./ios/scripts/test.sh` runs the astronomy package tests and the unit tests. GitHub Actions runs the same script on pull requests and on pushes to `main`. For the package alone, use `swift test --package-path ios/SunCalc`.
 
 ### TestFlight updates
 
