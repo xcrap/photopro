@@ -31,6 +31,17 @@ struct WeatherForecast: Codable, Sendable {
 
     var cacheKey: String { LocationKey.make(latitude: latitude, longitude: longitude) }
 
+    /// A forecast this old is loaded again.
+    static let refreshAge: TimeInterval = 3 * 3600
+    /// Alerts and widgets say nothing about the weather from an older forecast than this. The app
+    /// itself still shows one, with its age.
+    static let trustedAge: TimeInterval = 24 * 3600
+
+    /// Whether the forecast was at most `age` old at `date`. One from the future is not trusted.
+    func isWithin(_ age: TimeInterval, at date: Date) -> Bool {
+        (0...age).contains(date.timeIntervalSince1970 - fetchedAt)
+    }
+
     /// Location time zone, falling back to the device's.
     var timeZone: TimeZone { TimeZone(identifier: timezone) ?? .current }
 

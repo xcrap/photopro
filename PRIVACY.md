@@ -5,7 +5,7 @@ in App Store Connect. The app and App Store Connect link to this file on the mai
 
 # PhotoPro privacy policy
 
-Effective date: December 21, 2026
+Effective date: December 22, 2026
 
 PhotoPro is published by César Couto. In this policy, "we" means that publisher.
 
@@ -17,11 +17,15 @@ PhotoPro calculates light, Sun and Moon times for a place. You can let it use yo
 
 The calculations are done on your iPhone.
 
+## Widgets and alerts
+
+If you add a widget or turn on alerts, PhotoPro also loads forecasts while it is closed: for the last place it showed and for the saved places you turn on in the alert settings. It does not read your location while it is closed. The alerts are planned on your iPhone and shown by iOS. No server sends them, so nobody else learns which ones you get.
+
 ## What the app sends, and to whom
 
 | Service | What it receives | Why |
 |---|---|---|
-| [Open-Meteo](https://open-meteo.com/en/terms) | The coordinates of the current place, rounded to two decimals (about 1 km) | To return the weather forecast and the time zone |
+| [Open-Meteo](https://open-meteo.com/en/terms) | The coordinates of the current place, and of the saved places you turn on for alerts, rounded to two decimals (about 1 km) | To return the weather forecast and the time zone |
 | [Terrain Tiles on Amazon S3](https://aws.amazon.com/privacy/) | The numbers of the elevation map squares around the current place. The smallest squares are up to about 10 km wide, so they show the general area | To calculate the skyline |
 | [Apple Maps](https://www.apple.com/legal/privacy/data/en/apple-maps/) | The text of your place searches, the exact coordinates of a place whose name or time zone is looked up, and the map area you view | To find and name places, find their time zone and draw the map |
 
@@ -31,8 +35,9 @@ Open-Meteo says that its server logs may contain coordinates and are deleted aft
 
 ## What stays on your iPhone
 
-- The current place, your saved places and your settings
-- Recent weather forecasts, for up to 10 places
+- The current place, your saved places and your settings, including the alerts you chose
+- Recent weather forecasts, for up to 20 places
+- A copy of the current place and its forecast for the widgets, which only PhotoPro and its widgets can open
 - Downloaded terrain, up to 200 MB
 
 We cannot see any of it, so we have nothing of yours to show, correct or delete. Places, settings and forecasts can be part of your iPhone's backups. Deleting the app deletes this data from the iPhone. You can delete a saved place in the app's Settings at any time.

@@ -50,6 +50,27 @@ enum UITestLaunch {
         }
     }
 
+    /// Alerts are always allowed and never reach iOS, so no test meets its permission dialog.
+    static func alertStore() -> AlertStore {
+        AlertStore(defaults: defaults, center: SilentAlertCenter()) { latitude, longitude in
+            forecast(latitude: latitude, longitude: longitude, now: Date())
+        }
+    }
+
+    private struct SilentAlertCenter: AlertCenter {
+        func isAllowed() async -> Bool? { true }
+        func askPermission() async -> Bool { true }
+        func schedule(_ alerts: [PlannedAlert]) async {}
+    }
+
+    /// Adding `-openAlert` starts the app as the tap on an alert for 18:00 New York time does.
+    static func openAlert(with router: AlertRouter) {
+        guard ProcessInfo.processInfo.arguments.contains("-openAlert") else { return }
+        let zone = TimeZone(identifier: "America/New_York")!
+        let time = AstroDateHelper.localNoon(for: Date(), in: zone).addingTimeInterval(6 * 3600)
+        router.open(AlertTarget(page: .sun, time: time))
+    }
+
     /// Eight days from local midnight, like Open-Meteo's: high cloud by day, clear nights, and low
     /// cloud that changes from day to day so the scores differ.
     nonisolated static func forecast(latitude: Double, longitude: Double, now: Date) -> WeatherForecast {

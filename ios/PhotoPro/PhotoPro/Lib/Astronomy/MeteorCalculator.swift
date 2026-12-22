@@ -118,17 +118,21 @@ enum MeteorCalculator {
         ).first { $0.maxRadiantAltitude != nil }
     }
 
+    /// Six hours before and after the mean solar midnight nearest the peak. They fall on consecutive
+    /// local dates in every zone.
+    static func nightNearPeak(of shower: MeteorShowerEvent, longitude: Double) -> (evening: Date, morning: Date) {
+        let offset = longitude * 240
+        let midnight = ((shower.peakDate.timeIntervalSince1970 + offset) / 86400).rounded() * 86400 - offset
+        return (Date(timeIntervalSince1970: midnight - 6 * 3600), Date(timeIntervalSince1970: midnight + 6 * 3600))
+    }
+
     /// The evening and morning dates of the night nearest the peak, e.g. "Aug 12–13" for a peak at
     /// 04:09 on Aug 13. Just the peak's date when that night does not get dark.
     static func nightLabel(for shower: MeteorShowerEvent, longitude: Double, timeZone: TimeZone) -> String {
         guard shower.maxRadiantAltitude != nil else {
             return Formatting.formatDateShort(shower.peakDate, timeZone: timeZone)
         }
-        // Mean solar midnight. Six hours either side fall on consecutive local dates in every zone.
-        let offset = longitude * 240
-        let midnight = ((shower.peakDate.timeIntervalSince1970 + offset) / 86400).rounded() * 86400 - offset
-        let evening = Date(timeIntervalSince1970: midnight - 6 * 3600)
-        let morning = Date(timeIntervalSince1970: midnight + 6 * 3600)
+        let (evening, morning) = nightNearPeak(of: shower, longitude: longitude)
         let first = Formatting.formatDateShort(evening, timeZone: timeZone)
         let last = Formatting.formatDateShort(morning, timeZone: timeZone)
         // "Aug 12–13", but "Jul 31 – Aug 1".

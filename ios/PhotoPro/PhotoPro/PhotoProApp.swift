@@ -1,5 +1,6 @@
 import Network
 import SwiftUI
+import UserNotifications
 
 @main
 struct PhotoProApp: App {
@@ -11,8 +12,16 @@ struct PhotoProApp: App {
     @State private var settingsStore: SettingsStore
     @State private var weatherStore: WeatherStore
     @State private var horizonStore: HorizonStore
+    @State private var alertStore: AlertStore
+    @State private var alertRouter: AlertRouter
+    /// Where the widgets read the current place. The UI tests leave the widgets alone.
+    private let widgetData: WidgetData?
 
     init() {
+        // Before the app finishes launching, to receive the tap on an alert that started it.
+        let router = AlertRouter()
+        UNUserNotificationCenter.current().delegate = router
+        _alertRouter = State(initialValue: router)
         #if DEBUG
         if UITestLaunch.isActive {
             let location = UITestLaunch.locationStore()
@@ -20,12 +29,17 @@ struct PhotoProApp: App {
             _settingsStore = State(initialValue: UITestLaunch.settingsStore())
             _weatherStore = State(initialValue: UITestLaunch.weatherStore(for: location))
             _horizonStore = State(initialValue: UITestLaunch.horizonStore())
+            _alertStore = State(initialValue: UITestLaunch.alertStore())
+            widgetData = nil
+            UITestLaunch.openAlert(with: router)
             return
         }
         #endif
         // Before the other stores: it tells a new install by the data they have not stored yet.
         _settingsStore = State(initialValue: SettingsStore())
         _horizonStore = State(initialValue: HorizonStore())
+        _alertStore = State(initialValue: AlertStore())
+        widgetData = .shared
         let location = Self.hostsUnitTests
             ? LocationStore(usesGPS: false, reverseGeocode: { _, _ in nil })
             : LocationStore()
@@ -41,13 +55,23 @@ struct PhotoProApp: App {
             } else {
                 ContentView()
                     .modifier(WeatherSync())
+                    .modifier(AlertSync(widgetData: widgetData))
                     .environment(locationStore)
                     .environment(settingsStore)
                     .environment(weatherStore)
                     .environment(horizonStore)
+                    .environment(alertStore)
+                    .environment(alertRouter)
                     .preferredColorScheme(.dark)
             }
         }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { await refreshInBackground() }
+    }
+
+    /// iOS decides when this runs. It loads the forecasts and plans the alerts again.
+    private func refreshInBackground() async {
+        BackgroundRefresh.schedule(for: alertStore)
+        await alertStore.refresh(.init(location: locationStore, settings: settingsStore), inBackground: true)
     }
 }
 

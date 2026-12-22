@@ -14,13 +14,17 @@ Open the gear on Home or the location control on the other tabs to change places
 
 Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. Moving the slider changes the preview. Going back keeps the original date unless you explicitly change the date on the map.
 
+**Alerts** are in Settings and off until you turn them on. They announce a sunset or night with a good score about 3 hours before, eclipses, meteor peaks and supermoons the day before and an hour before, and the evening golden hour if you like. Tap one to open its moment on the map. iOS decides when the app may load a forecast in the background, so a weather alert can be missed.
+
+**Widgets** come in small and medium for the Home Screen, with the next changes of light and today's scores, and in two shapes for the Lock Screen: a golden hour countdown and the best score.
+
 ## Algorithms
 
 [`ALGORITHM.md`](ALGORITHM.md) defines the prediction and scoring rules.
 
 - Weather photo scoring (sunset/night profiles, thresholds, weights)
 - Proximity finder (moon/sun alignment detection)
-- Next event countdown
+- Next event countdown, alerts and widgets
 - Full moon detection, special events (supermoon, blue moon, black moon)
 - Visibility ratings (altitude-based)
 - Meteor shower and comet scoring

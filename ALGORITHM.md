@@ -413,6 +413,41 @@ Display same side deviations as angular separation. Display opposite side deviat
 5. Updates every 30 seconds.
 6. Home shows the time left by calendar day in the location time zone: "In 5h 12m" today, "Tomorrow, in 9h 3m", then whole days ("Dec 14, in 23 days").
 
+## Alerts
+
+The app plans local notifications and iOS sends them. Every plan replaces the one before, so a worse forecast takes back an alert not sent yet. Plan again when the app opens, when the place, a setting or the forecast changes, and when iOS runs the app in the background (asked for every 3 hours, at a time iOS chooses). iOS keeps at most 64 waiting alerts of an app.
+
+### Good light
+
+1. Take the daily photo scores of the current place and of each saved place the user chose, with their sunset and night windows.
+2. Keep the windows with at least the lowest score chosen (80 at first, 50 to 95).
+3. For each evening keep only the best window of all places, the earlier one on a tie. Never send a second alert for the same evening.
+4. A sunset counts from the start of the evening golden hour, or from its best hour when there is none. A night counts from its best hour.
+5. Send it 3 hours before. For a night, no later than 20:00 on its evening.
+6. Do not plan an alert whose forecast would be more than 24 hours old when it is sent.
+7. When a background refresh finds good light after its time has passed, send the alert at once if at least 1 hour is left (for a night, until 21:00). With the app open the score is already on screen, so send nothing.
+
+### Rare events
+
+For the current place, over the next 12 months, at most the next 30 alerts. Each event is announced at 10:00 on the day before it starts and again 1 hour before.
+
+| Event | Included | Starts at |
+|---|---|---|
+| Eclipse | Visible here and not penumbral only | Its first visible phase |
+| Meteor shower | ZHR ≥ 50 and a dark sky at the peak | Nautical dusk of the night nearest the peak (civil dusk when there is none) |
+| Supermoon | See Special Moon Events | The moonrise nearest the full moon |
+
+### Golden hour
+
+30 minutes before the evening golden hour of each of the next 30 days, at the current place. Days without one are skipped.
+
+## Widgets
+
+- Show the place the app showed last. The app hands it over with its forecast; a widget loads a forecast itself when that one is more than 3 hours old.
+- The changes of light are those of the Home timeline, today's and then tomorrow's.
+- The scores are the daily photo scores of today's evening, or of last evening until its night ends. Show none from a forecast more than 24 hours old.
+- Draw again at each change of light, when a golden hour ends and at each of the next 12 hours, as the scores drop the hours gone by.
+
 ## Visibility Rating (Altitude-Based)
 
 The rating is used for meteor-shower radiants, at their highest altitude in the dark (see Meteor Showers). Comets use only the max-altitude formula, as a ≥ 10° cut-off (see Comets). Eclipses do not use it (see Eclipse Visibility).
@@ -538,7 +573,7 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
   - A body that cannot be decoded, or that has no complete hour, means no forecast ("Weather forecast is unavailable").
 - **Cache:** UserDefaults, 3-hour TTL.
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
-  - Keep at most the 10 most recent locations.
+  - Keep at most the 20 most recent locations. The alerts share this cache, so a place is loaded once.
   - A location without an entry borrows the nearest saved forecast within 5 km that still has hours ahead. A borrowed forecast always counts as stale, says how far away its spot is, and is replaced as soon as a live one arrives. Its time zone is not used for the new location.
 - **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.
 - **Connection back:** when the network returns while the app is active, run the automatic check 2 s later, and not within 30 s of the last request. It joins a request already in progress.

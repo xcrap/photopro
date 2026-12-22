@@ -1,0 +1,84 @@
+import BackgroundTasks
+import SwiftUI
+import WidgetKit
+
+/// Plans the alerts again and updates the widgets when the place, the forecast or a setting changes,
+/// and each time the app opens.
+struct AlertSync: ViewModifier {
+    let widgetData: WidgetData?
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+    @Environment(WeatherStore.self) private var weather
+    @Environment(AlertStore.self) private var alerts
+    @Environment(\.scenePhase) private var scenePhase
+    /// What the last finished refresh used.
+    @State private var applied: Input?
+    @State private var hasBeenActive = false
+
+    private struct Input: Equatable {
+        let context: AlertStore.Context
+        let settings: AlertSettings
+        let forecastDate: TimeInterval?
+    }
+
+    private struct Trigger: Equatable {
+        let input: Input
+        let phase: ScenePhase
+    }
+
+    /// A forecast borrowed from a nearby spot is not this place's.
+    private var ownForecast: WeatherForecast? { weather.borrowedFrom == nil ? weather.forecast : nil }
+
+    func body(content: Content) -> some View {
+        let input = Input(
+            context: .init(location: location, settings: settings), settings: alerts.settings,
+            forecastDate: ownForecast?.fetchedAt
+        )
+        content
+            .task(id: Trigger(input: input, phase: scenePhase)) {
+                if scenePhase == .active {
+                    hasBeenActive = true
+                    // A slider or a moving pin settles first.
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled else { return }
+                } else {
+                    // A last change made just before leaving the app still counts.
+                    guard hasBeenActive, applied != input else { return }
+                }
+                updateWidgets()
+                await alerts.refresh(input.context)
+                if !Task.isCancelled { applied = input }
+            }
+            .onChange(of: scenePhase) {
+                if scenePhase == .background { BackgroundRefresh.schedule(for: alerts) }
+            }
+    }
+
+    private func updateWidgets() {
+        guard let widgetData else { return }
+        let place = WidgetPlace(
+            name: location.displayName, latitude: location.latitude, longitude: location.longitude,
+            timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat
+        )
+        if widgetData.publish(place, forecast: ownForecast) {
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.widgetKind)
+        }
+    }
+}
+
+/// Asks iOS to run the app for a moment while it is closed, to follow the forecast. Only the good light
+/// alerts need it: the others are planned for weeks.
+enum BackgroundRefresh {
+    /// Also listed in Info.plist.
+    static let identifier = "com.cesarcouto.PhotoPro.refresh"
+
+    @MainActor
+    static func schedule(for alerts: AlertStore) {
+        guard alerts.isActive, alerts.settings.goodLight else {
+            return BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: WeatherForecast.refreshAge)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+}

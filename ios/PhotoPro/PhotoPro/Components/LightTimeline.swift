@@ -1,46 +1,5 @@
 import SwiftUI
 
-struct LightEvent {
-    let time: Date
-    let title: String
-    let symbol: String
-    let accent: Color
-
-    private static func morning(_ times: SunTimes) -> [LightEvent] {
-        [
-            times.nightEnd.map { LightEvent(time: $0, title: "Night ends", symbol: "moon.stars", accent: Theme.moonAccent) },
-            times.blueHourMorningStart.map { LightEvent(time: $0, title: "Blue hour", symbol: "sun.haze", accent: Theme.moonAccent) },
-            times.goldenHourMorningStart.map { LightEvent(time: $0, title: "Golden hour", symbol: "sun.horizon", accent: Theme.sunAccent) },
-            times.sunrise.map { LightEvent(time: $0, title: "Sunrise", symbol: "sunrise", accent: Theme.sunAccent) }
-        ].compactMap { $0 }
-    }
-
-    private static func evening(_ times: SunTimes) -> [LightEvent] {
-        [
-            times.goldenHourStart.map { LightEvent(time: $0, title: "Golden hour", symbol: "sun.horizon", accent: Theme.sunAccent) },
-            times.sunset.map { LightEvent(time: $0, title: "Sunset", symbol: "sunset", accent: Theme.sunAccent) },
-            times.blueHourEveningStart.map { LightEvent(time: $0, title: "Blue hour", symbol: "sun.haze", accent: Theme.moonAccent) },
-            times.nightStart.map { LightEvent(time: $0, title: "Night begins", symbol: "moon.stars", accent: Theme.moonAccent) }
-        ].compactMap { $0 }
-    }
-
-    /// Only show events on the labeled local day. A pinned date includes both
-    /// sequences. Live mode advances to the next sequence after the last event.
-    static func schedule(_ sun: LocalSunDay, at date: Date, live: Bool) -> [LightEvent] {
-        func events(_ day: LocalSunDay) -> [LightEvent] {
-            var seen = Set<Date>()
-            return day.samples.flatMap { morning($0) + evening($0) }
-                .filter { day.contains($0.time) && seen.insert($0.time).inserted }
-                .sorted { $0.time < $1.time }
-        }
-        let today = events(sun)
-        guard live else { return today }
-        let remaining = today.filter { $0.time > date }
-        if !remaining.isEmpty || today.isEmpty { return Array(remaining.prefix(4)) }
-        return Array(events(sun.tomorrow).prefix(4))
-    }
-}
-
 struct LightTimeline: View {
     let events: [LightEvent]
     @Environment(PlanningStore.self) private var plan

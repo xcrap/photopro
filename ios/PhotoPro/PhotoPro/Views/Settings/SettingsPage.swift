@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsPage: View {
     @Environment(LocationStore.self) private var locationStore
     @Environment(SettingsStore.self) private var settingsStore
+    @Environment(AlertStore.self) private var alertStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @State private var locationForm: LocationForm?
@@ -134,6 +135,16 @@ struct SettingsPage: View {
                     }
                     .disabled(saved)
                 }
+            }
+
+            // MARK: - Alerts
+            Section {
+                NavigationLink {
+                    AlertsPage()
+                } label: {
+                    LabeledContent("Alerts", value: alertStore.isActive ? "On" : "Off")
+                }
+                .accessibilityIdentifier("alertSettings")
             }
 
             // MARK: - Display
@@ -307,7 +318,7 @@ private struct PrivacyNote: Identifiable {
 
     static let all = [
         PrivacyNote(title: "Forecast: Open-Meteo",
-                    text: "Gets your location rounded to about 1 km, to return its weather. Its server logs may keep the coordinates for up to 90 days."),
+                    text: "Gets your location rounded to about 1 km, to return its weather, and that of the saved places you turn on for alerts. The widgets and alerts also ask for it while the app is closed. Its server logs may keep the coordinates for up to 90 days."),
         PrivacyNote(title: "Terrain: Amazon S3",
                     text: "Gets requests for the elevation map tiles around your location, to work out the skyline."),
         PrivacyNote(title: "Places and maps: Apple",

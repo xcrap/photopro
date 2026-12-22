@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		E378BE352F4BAEE10059C49A /* SunCalc in Frameworks */ = {isa = PBXBuildFile; productRef = E378BE342F4BAEE10059C49A /* SunCalc */; };
+		A7C10D002FA0B10000C5D009 /* SunCalc in Frameworks */ = {isa = PBXBuildFile; productRef = A7C10D002FA0B10000C5D00A /* SunCalc */; };
+		A7C10D002FA0B10000C5D008 /* PhotoProWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A7C10D002FA0B10000C5D002 /* PhotoProWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,17 +27,87 @@
 			remoteGlobalIDString = E378BD9A2F4BAE2D0059C49A;
 			remoteInfo = PhotoPro;
 		};
+		A7C10D002FA0B10000C5D00B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E378BD932F4BAE2D0059C49A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A7C10D002FA0B10000C5D001;
+			remoteInfo = PhotoProWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A7C10D002FA0B10000C5D007 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A7C10D002FA0B10000C5D008 /* PhotoProWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		E378BD9B2F4BAE2D0059C49A /* PhotoPro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoPro.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		346B89701E1B4603ADBBA198 /* PhotoProTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoProTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoProUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7C10D002FA0B10000C5D002 /* PhotoProWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PhotoProWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A7C10D002FA0B10000C5D010 /* Exceptions for "PhotoPro" folder in "PhotoPro" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E378BD9A2F4BAE2D0059C49A /* PhotoPro */;
+		};
+		A7C10D002FA0B10000C5D011 /* Exceptions for "PhotoPro" folder in "PhotoProWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Lib/Astronomy/AstroDateHelper.swift,
+				Lib/Astronomy/LocalSunDay.swift,
+				Lib/Astronomy/MoonCalculator.swift,
+				Lib/Astronomy/MoonEphemeris.swift,
+				Lib/Astronomy/PlannerDay.swift,
+				Lib/Astronomy/SolarLongitude.swift,
+				Lib/Astronomy/SunCalculator.swift,
+				Lib/Formatting/Formatting.swift,
+				Lib/Weather/WeatherScoring.swift,
+				Lib/Weather/WeatherService.swift,
+				Lib/Widgets/LightSnapshot.swift,
+				Lib/Widgets/WidgetData.swift,
+				Models/CometEvent.swift,
+				Models/LightEvent.swift,
+				Models/Location.swift,
+				Models/MeteorShower.swift,
+				Models/MoonData.swift,
+				Models/SunTimes.swift,
+				Models/WeatherModels.swift,
+				PrivacyInfo.xcprivacy,
+				Theme/Theme.swift,
+			);
+			target = A7C10D002FA0B10000C5D001 /* PhotoProWidgets */;
+		};
+		A7C10D002FA0B10000C5D012 /* Exceptions for "PhotoProWidgets" folder in "PhotoProWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A7C10D002FA0B10000C5D001 /* PhotoProWidgets */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		E378BD9D2F4BAE2D0059C49A /* PhotoPro */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A7C10D002FA0B10000C5D010 /* Exceptions for "PhotoPro" folder in "PhotoPro" target */,
+				A7C10D002FA0B10000C5D011 /* Exceptions for "PhotoPro" folder in "PhotoProWidgets" target */,
+			);
 			path = PhotoPro;
 			sourceTree = "<group>";
 		};
@@ -47,6 +119,14 @@
 		F8F60AC2A6634C89A06A3D0C /* PhotoProUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PhotoProUITests;
+			sourceTree = "<group>";
+		};
+		A7C10D002FA0B10000C5D003 /* PhotoProWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A7C10D002FA0B10000C5D012 /* Exceptions for "PhotoProWidgets" folder in "PhotoProWidgets" target */,
+			);
+			path = PhotoProWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -74,6 +154,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A7C10D002FA0B10000C5D005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7C10D002FA0B10000C5D009 /* SunCalc in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -81,6 +169,7 @@
 			isa = PBXGroup;
 			children = (
 				E378BD9D2F4BAE2D0059C49A /* PhotoPro */,
+				A7C10D002FA0B10000C5D003 /* PhotoProWidgets */,
 				58EE27940AE94092B6BF4143 /* PhotoProTests */,
 				F8F60AC2A6634C89A06A3D0C /* PhotoProUITests */,
 				E378BD9C2F4BAE2D0059C49A /* Products */,
@@ -91,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				E378BD9B2F4BAE2D0059C49A /* PhotoPro.app */,
+				A7C10D002FA0B10000C5D002 /* PhotoProWidgets.appex */,
 				25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */,
 				346B89701E1B4603ADBBA198 /* PhotoProTests.xctest */,
 			);
@@ -107,10 +197,12 @@
 				E378BD972F4BAE2D0059C49A /* Sources */,
 				E378BD982F4BAE2D0059C49A /* Frameworks */,
 				E378BD992F4BAE2D0059C49A /* Resources */,
+				A7C10D002FA0B10000C5D007 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A7C10D002FA0B10000C5D00C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E378BD9D2F4BAE2D0059C49A /* PhotoPro */,
@@ -165,6 +257,29 @@
 			productReference = 25E297F40BFD47C5B2FACEFB /* PhotoProUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A7C10D002FA0B10000C5D001 /* PhotoProWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7C10D002FA0B10000C5D00D /* Build configuration list for PBXNativeTarget "PhotoProWidgets" */;
+			buildPhases = (
+				A7C10D002FA0B10000C5D004 /* Sources */,
+				A7C10D002FA0B10000C5D005 /* Frameworks */,
+				A7C10D002FA0B10000C5D006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A7C10D002FA0B10000C5D003 /* PhotoProWidgets */,
+			);
+			name = PhotoProWidgets;
+			packageProductDependencies = (
+				A7C10D002FA0B10000C5D00A /* SunCalc */,
+			);
+			productName = PhotoProWidgets;
+			productReference = A7C10D002FA0B10000C5D002 /* PhotoProWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -182,6 +297,9 @@
 					B6FBA6E405AC45A7820E1D0B = {
 						CreatedOnToolsVersion = 26.2;
 						TestTargetID = E378BD9A2F4BAE2D0059C49A;
+					};
+					A7C10D002FA0B10000C5D001 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 					E378BD9A2F4BAE2D0059C49A = {
 						CreatedOnToolsVersion = 26.2;
@@ -208,6 +326,7 @@
 				E378BD9A2F4BAE2D0059C49A /* PhotoPro */,
 				636BFE7387F04CCB8591BC5B /* PhotoProUITests */,
 				B6FBA6E405AC45A7820E1D0B /* PhotoProTests */,
+				A7C10D002FA0B10000C5D001 /* PhotoProWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -228,6 +347,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A111EF9C08FF4AA3A128877D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7C10D002FA0B10000C5D006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -258,6 +384,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A7C10D002FA0B10000C5D004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -270,6 +403,11 @@
 			isa = PBXTargetDependency;
 			target = E378BD9A2F4BAE2D0059C49A /* PhotoPro */;
 			targetProxy = DD07BCCEEDFC4010B407D320 /* PBXContainerItemProxy */;
+		};
+		A7C10D002FA0B10000C5D00C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A7C10D002FA0B10000C5D001 /* PhotoProWidgets */;
+			targetProxy = A7C10D002FA0B10000C5D00B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -400,11 +538,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = PhotoPro/PhotoPro.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = VQ5YW53SA9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PhotoPro/Info.plist;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "PhotoPro uses your location to calculate Sun and Moon times and to load the weather forecast and terrain for your area.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -435,11 +575,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = PhotoPro/PhotoPro.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = VQ5YW53SA9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PhotoPro/Info.plist;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "PhotoPro uses your location to calculate Sun and Moon times and to load the weather forecast and terrain for your area.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -519,6 +661,66 @@
 			};
 			name = Release;
 		};
+		A7C10D002FA0B10000C5D00E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PhotoProWidgets/PhotoProWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VQ5YW53SA9;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PhotoProWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PhotoPro;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoPro.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A7C10D002FA0B10000C5D00F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PhotoProWidgets/PhotoProWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VQ5YW53SA9;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PhotoProWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PhotoPro;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cesarcouto.PhotoPro.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -558,6 +760,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A7C10D002FA0B10000C5D00D /* Build configuration list for PBXNativeTarget "PhotoProWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7C10D002FA0B10000C5D00E /* Debug */,
+				A7C10D002FA0B10000C5D00F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -569,6 +780,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		E378BE342F4BAEE10059C49A /* SunCalc */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SunCalc;
+		};
+		A7C10D002FA0B10000C5D00A /* SunCalc */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SunCalc;
 		};

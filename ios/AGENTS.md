@@ -15,9 +15,11 @@
 - Lib: `PhotoPro/PhotoPro/Lib/`
   - `Astronomy/`, `Terrain/` and `Weather/` — calculations (must match `ALGORITHM.md`), plus the tile download and cache (`TerrainTiles.swift`) and the Open-Meteo client (`WeatherService.swift`)
   - `Location/` — MapKit place search; `Formatting/` — dates, times and units
+  - `Alerts/` — `AlertPlanner` decides what to send (pure, matches `ALGORITHM.md`), `AlertCenter` talks to iOS, `AlertSync` plans again on changes; `Widgets/` — what the app hands to its widgets and what a widget shows
 - Components: `PhotoPro/PhotoPro/Components/` — views shared by the screens
 - Views: `PhotoPro/PhotoPro/Views/` — feature screens (Home, Weather, Sun, Moon, Night, Map, Settings)
 - Theme: `PhotoPro/PhotoPro/Theme/` — colors, fonts, spacing, surface modifiers
+- Widgets: `PhotoPro/PhotoProWidgets/` — the widget extension. It shares single files of the app through their target membership, so a type it uses must not depend on the stores, MapKit or the terrain
 - Data: `PhotoPro/PhotoPro/Data/` — bundled JSON (eclipses, meteors, comets). Supermoons are computed (Meeus ephemeris), not bundled
 
 ## ⚠️ Time Zones & SunCalc Date Normalization (CRITICAL)
@@ -39,6 +41,10 @@ Polar day/night events are `nil` — never substitute another time. Moon distanc
 instants come from `MoonEphemeris`, which reads the Meeus ch. 47 longitude and distance from the
 SunCalc fork (`SunCalc.getMoonEclipticPosition`), not from `getMoonPosition()`.
 
+## App Group
+
+`group.com.cesarcouto.PhotoPro` holds a copy of the current place and its forecast for the widgets (`WidgetData`). Saved places and settings stay in the app's own `UserDefaults`.
+
 ## Key Patterns
 - `enum` for namespace-like groupings (e.g., `SunCalculator`, `Formatting`)
 - Models are `struct`, stores are `@MainActor @Observable final class` (Swift 6 language mode)
@@ -57,4 +63,4 @@ Open `PhotoPro/PhotoPro.xcodeproj` with the shared PhotoPro scheme. Its synchron
 
 UI tests start the app with `launchApp()`, which passes `-uiTesting`. That mode (`UITestLaunch.swift`, DEBUG builds only) starts empty in New York with GPS off and a canned forecast and skyline, so the simulator's location and stored data do not matter. `LiveForecastTests` alone uses the network and is skipped without it.
 
-Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download.
+Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Alerts never reach iOS in UI tests, and `-openAlert` starts the app as a tap on one does. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download.

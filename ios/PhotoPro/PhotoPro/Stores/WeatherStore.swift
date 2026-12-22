@@ -2,13 +2,10 @@ import CoreLocation
 import Foundation
 import Observation
 
-private let cacheTTL: TimeInterval = 3 * 60 * 60
-private let maxCachedLocations = 10
 /// Without a forecast of its own, a spot shows the nearest one saved up to this many metres away.
 private let nearbyDistance: CLLocationDistance = 5_000
 private let reconnectSettle: TimeInterval = 2
 private let reconnectSpacing: TimeInterval = 30
-private let cacheStorageKey = "photopro-weather-cache-v2"
 
 /// Only the active location can publish scores. Manual refresh and automatic checks share
 /// a request, so changing locations cannot leave a previous request in charge of loading state.
@@ -16,7 +13,7 @@ private let cacheStorageKey = "photopro-weather-cache-v2"
 @Observable
 final class WeatherStore {
     typealias Loader = @Sendable (Double, Double) async throws -> WeatherForecast
-    private let defaults: UserDefaults
+    private let cache: ForecastCache
     private let load: Loader
 
     private(set) var forecast: WeatherForecast?
@@ -42,7 +39,7 @@ final class WeatherStore {
             try await WeatherService.fetchForecast(latitude: $0, longitude: $1)
         }
     ) {
-        self.defaults = defaults
+        cache = ForecastCache(defaults: defaults)
         self.load = load
         defaults.removeObject(forKey: "photopro-weather-cache-v1")
         if let latitude, let longitude {
@@ -52,35 +49,12 @@ final class WeatherStore {
 
     // MARK: - Cache
 
-    private func readCache() -> [String: WeatherForecast] {
-        guard let data = defaults.data(forKey: cacheStorageKey),
-              let cache = try? JSONDecoder().decode([String: WeatherForecast].self, from: data) else {
-            return [:]
-        }
-        return cache
-    }
-
-    private func writeCache(_ forecast: WeatherForecast) {
-        var cache = readCache()
-        cache[forecast.cacheKey] = forecast
-        if cache.count > maxCachedLocations {
-            let keep = cache
-                .sorted { $0.value.fetchedAt > $1.value.fetchedAt }
-                .prefix(maxCachedLocations)
-            cache = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
-        }
-
-        if let data = try? JSONEncoder().encode(cache) {
-            defaults.set(data, forKey: cacheStorageKey)
-        }
-    }
-
     /// The nearest saved forecast that still has hours ahead.
     private func nearbyForecast(
-        _ latitude: Double, _ longitude: Double, in cache: [String: WeatherForecast], now: Date
+        _ latitude: Double, _ longitude: Double, in saved: [String: WeatherForecast], now: Date
     ) -> (forecast: WeatherForecast, distance: CLLocationDistance)? {
         let here = CLLocation(latitude: latitude, longitude: longitude)
-        return cache.values
+        return saved.values
             .filter { ($0.hourly.time.last ?? 0) >= now.timeIntervalSince1970 }
             .map { ($0, here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude))) }
             .filter { $0.1 <= nearbyDistance }
@@ -98,11 +72,11 @@ final class WeatherStore {
             isLoading = false
             currentKey = key
             error = nil
-            let cache = readCache()
-            if let own = cache[key] {
+            let saved = cache.all()
+            if let own = saved[key] {
                 apply(own, now: now)
             } else {
-                let nearby = nearbyForecast(latitude, longitude, in: cache, now: now)
+                let nearby = nearbyForecast(latitude, longitude, in: saved, now: now)
                 apply(nearby?.forecast, borrowedFrom: nearby?.distance, now: now)
             }
         } else {
@@ -125,7 +99,7 @@ final class WeatherStore {
             return
         }
         let age = now.timeIntervalSince(lastUpdated)
-        isStale = borrowedFrom != nil || age < 0 || age >= cacheTTL
+        isStale = borrowedFrom != nil || age < 0 || age >= WeatherForecast.refreshAge
         // Without a zone the screens use the device's, so a borrowed forecast is grouped in that one.
         let zone = resolvedZone ?? (borrowedFrom == nil ? forecast.timeZone : .current)
         let hour = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
@@ -141,7 +115,7 @@ final class WeatherStore {
     func nextCheck(after now: Date, timeZone: TimeZone) -> TimeInterval {
         let calendar = AstroDateHelper.calendar(for: timeZone)
         let untilHour = calendar.dateInterval(of: .hour, for: now)?.end.timeIntervalSince(now) ?? 3600
-        let remaining = (lastUpdated?.addingTimeInterval(cacheTTL).timeIntervalSince(now) ?? 0)
+        let remaining = (lastUpdated?.addingTimeInterval(WeatherForecast.refreshAge).timeIntervalSince(now) ?? 0)
         let delay = remaining > 0 && !isStale && error == nil ? remaining : 30 * 60
         return max(1, min(untilHour, delay))
     }
@@ -185,7 +159,7 @@ final class WeatherStore {
         switch result {
         case .success(let value):
             apply(value, now: Date())
-            writeCache(value)
+            cache.save(value)
         case .failure(let failure):
             rescore(now: Date())
             guard !(failure is CancellationError) else { return }
