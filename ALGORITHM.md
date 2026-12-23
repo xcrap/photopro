@@ -463,7 +463,7 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 4. iOS draws it again only when its content goes stale: at the start of the golden hour, and at the end if the app ran in between.
 5. Plan again when the app opens and when the place or a setting changes. iOS accepts new ones only while the app is open. Starts less than 1 minute apart count as the same one, so a small move of the GPS position changes nothing. Until a new place's time zone is known, keep those already planned.
 6. Remove one that is over when the app opens or iOS runs it in the background, which the app asks for at the end of the golden hour. Until then a finished one can stay on screen.
-7. One that the user swiped away does not come back, unless the countdown is turned off and on.
+7. One that the user swiped away does not come back, unless the countdown is turned off and on. One that made way for another place comes back when its place is shown again.
 
 ## Widgets
 

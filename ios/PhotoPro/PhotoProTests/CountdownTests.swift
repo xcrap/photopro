@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import PhotoPro
 
@@ -105,6 +106,33 @@ struct CountdownTests {
         }
     }
 
+    @Test func aRunningCountdownComesBackWithItsPlace() async throws {
+        try await withStore { store, center in
+            store.update { $0.countdown = true }
+            await store.refreshCountdown(context(newYork), now: morning)
+            let first = try #require(center.planned.first)
+            let running = first.appears.addingTimeInterval(300)
+            // A look at a place far away, left at once so that the app is already in the background.
+            let azores = SavedLocation(id: "a", name: "Ponta Delgada", latitude: 37.741, longitude: -25.67, timeZoneIdentifier: "Atlantic/Azores")
+            await store.refreshCountdown(context(azores), inBackground: true, now: running)
+            #expect(center.planned.isEmpty)
+            await store.refreshCountdown(context(newYork), now: running)
+            #expect(center.planned.contains { $0.isSame(as: first) })
+            // A place nearby, where golden hour starts within the same minute, takes over the running one.
+            var hoboken = newYork
+            hoboken.name = "Hoboken"
+            hoboken.longitude -= 0.02
+            await store.refreshCountdown(context(hoboken), now: running)
+            #expect(center.planned.count == 3)
+            #expect(center.planned.allSatisfy { $0.attributes.placeName == "Hoboken" })
+            // Swiped away, it stays away also after a look at another place.
+            await center.remove(try #require(center.planned.min { $0.golden.start < $1.golden.start }))
+            await store.refreshCountdown(context(azores), now: running)
+            await store.refreshCountdown(context(hoboken), now: running)
+            #expect(center.planned.allSatisfy { $0.appears > running })
+        }
+    }
+
     @Test func aRunningCountdownIsFollowedToItsEndAndThenRemoved() async throws {
         try await withStore { store, center in
             store.update { $0.countdown = true }
@@ -151,5 +179,66 @@ struct CountdownTests {
             #expect(store.isCountdownAllowed)
             #expect(center.planned.count == 3)
         }
+    }
+}
+
+/// Leaves iOS's notifications alone.
+private struct NoAlertCenter: AlertCenter {
+    func isAllowed() async -> Bool? { nil }
+    func askPermission() async -> Bool { false }
+    func schedule(_ alerts: [PlannedAlert]) async {}
+}
+
+/// A saved forecast gives a new place its time zone in the same frame, as `WeatherSync` does.
+private struct SameFrameZone: ViewModifier {
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: location.coordinateKey) { settings.timeFormat = .twelveHour }
+            .onChange(of: settings.timeFormat) {
+                location.applyForecastTimeZone("America/Chicago", latitude: location.latitude, longitude: location.longitude)
+            }
+    }
+}
+
+@MainActor
+struct AlertSyncTests {
+    /// SwiftUI leaves out changes that follow each other in one frame.
+    @Test func aPlaceWhoseZoneArrivesInTheSameFrameIsPlanned() async throws {
+        let suite = "AlertSyncTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let location = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+        location.setLocation(lat: 40.713, lon: -74.006, name: "New York", timeZoneIdentifier: "America/New_York")
+        let settings = SettingsStore(defaults: defaults)
+        settings.timeFormat = .twentyFourHour
+        let center = FakeCountdownCenter()
+        let alerts = AlertStore(defaults: defaults, center: NoAlertCenter(), countdowns: center) { _, _ in throw CancellationError() }
+        alerts.update { $0.countdown = true }
+        let weather = WeatherStore(latitude: location.latitude, longitude: location.longitude, timeZone: location.timeZone, defaults: defaults)
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: Color.clear
+                .modifier(SameFrameZone())
+                .modifier(AlertSync(widgetData: nil))
+                .environment(location).environment(settings).environment(weather).environment(alerts)
+                .environment(\.scenePhase, .active)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        func isPlanned(_ name: String) async throws -> Bool {
+            for _ in 0..<100 where !center.planned.contains(where: { $0.attributes.placeName == name }) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return center.planned.contains { $0.attributes.placeName == name }
+        }
+        #expect(try await isPlanned("New York"))
+        location.setLocation(lat: 39.1, lon: -94.579, name: "Kansas City")
+        #expect(try await isPlanned("Kansas City"))
     }
 }

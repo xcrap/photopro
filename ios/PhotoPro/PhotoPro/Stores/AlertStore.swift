@@ -173,18 +173,20 @@ final class AlertStore {
             )
         }
         let planned = countdowns.planned
-        for countdown in planned {
-            if !wanted.contains(where: countdown.isSame) {
-                await countdowns.remove(countdown)
-            } else if countdown.golden.start <= now {
-                await countdowns.followToEnd(countdown)
-            }
+        let outdated = planned.filter { !wanted.contains(where: $0.isSame) }
+        // One that is gone although its time has not passed was swiped away: it does not come back. One
+        // taken away here does, when its place is shown again.
+        var starts = settings.countdown ? defaults.array(forKey: Self.countdownKey) as? [Date] ?? [] : []
+        starts.removeAll { start in
+            start < now.addingTimeInterval(-86_400) || outdated.contains { abs($0.golden.start.timeIntervalSince(start)) < 60 }
+        }
+        defaults.set(starts, forKey: Self.countdownKey)
+        for countdown in outdated { await countdowns.remove(countdown) }
+        for countdown in planned where countdown.golden.start <= now && !outdated.contains(countdown) {
+            await countdowns.followToEnd(countdown)
         }
         guard !inBackground, !Task.isCancelled else { return }
 
-        // One that is gone although its time has not passed was swiped away: it does not come back.
-        var starts = settings.countdown ? defaults.array(forKey: Self.countdownKey) as? [Date] ?? [] : []
-        starts.removeAll { $0 < now.addingTimeInterval(-86_400) }
         for countdown in wanted where !planned.contains(where: countdown.isSame) {
             let known = starts.contains { abs($0.timeIntervalSince(countdown.golden.start)) < 60 }
             guard !known || countdown.appears > now else { continue }

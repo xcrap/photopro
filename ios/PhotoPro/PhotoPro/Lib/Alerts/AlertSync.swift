@@ -29,11 +29,14 @@ struct AlertSync: ViewModifier {
     /// A forecast borrowed from a nearby spot is not this place's.
     private var ownForecast: WeatherForecast? { weather.borrowedFrom == nil ? weather.forecast : nil }
 
-    func body(content: Content) -> some View {
-        let input = Input(
+    private var input: Input {
+        Input(
             context: .init(location: location, settings: settings), settings: alerts.settings,
             forecastDate: ownForecast?.fetchedAt
         )
+    }
+
+    func body(content: Content) -> some View {
         content
             .task(id: Trigger(input: input, phase: scenePhase)) {
                 if scenePhase == .active {
@@ -45,6 +48,9 @@ struct AlertSync: ViewModifier {
                     // A last change made just before leaving the app still counts.
                     guard hasBeenActive, applied != input else { return }
                 }
+                // Read only now: a place with a saved forecast changes several times in one frame, and
+                // SwiftUI leaves out the last of those changes.
+                let input = input
                 updateWidgets()
                 await alerts.refreshCountdown(input.context, inBackground: scenePhase == .background)
                 await alerts.refresh(input.context)
