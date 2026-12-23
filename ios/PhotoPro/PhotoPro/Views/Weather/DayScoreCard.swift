@@ -31,7 +31,7 @@ struct DayScoreCard: View {
                 }
             }
 
-            if day.alternate == nil {
+            if day.windows.count == 1 {
                 timeLabel(selected)
             } else {
                 let layout = typeSize >= .xxLarge
@@ -54,7 +54,7 @@ struct DayScoreCard: View {
 
             metrics(conditions)
 
-            NavigationLink(value: ShotMap(time: selected.bestTime, body: selected.profile == .sunset ? .sun : .moon)) {
+            NavigationLink(value: ShotMap(time: selected.bestTime, body: selected.profile.isSunEvent ? .sun : .moon)) {
                 Label("Plan on map", systemImage: "map")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -80,7 +80,7 @@ struct DayScoreCard: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    /// Keep the evening grouping, but show the actual date of a shoot after midnight.
+    /// Keep the night with its evening, but show the actual date of a shoot after midnight.
     private func timeText(_ option: PhotoWindow) -> String {
         if AstroDateHelper.isSameDay(day.displayDate, option.bestTime, in: zone) {
             return Formatting.formatForecastTime(option.bestTime, format: settings.timeFormat, timeZone: zone)
@@ -89,25 +89,22 @@ struct DayScoreCard: View {
     }
 
     private func timeLabel(_ option: PhotoWindow) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
-            : AnyLayout(HStackLayout(spacing: Theme.spacingXS))
-        return VStack(alignment: .leading, spacing: Theme.spacingXS) {
-            layout {
-                Label(option.profile.rawValue.capitalized, systemImage: option.profile == .sunset ? "sunset.fill" : "moon.stars.fill")
-                    .foregroundStyle(option.profile == .sunset ? Theme.sunAccent : Theme.moonAccent)
-                if day.alternate != nil {
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    HStack(spacing: Theme.spacingXS) {
-                        if day.bestProfile == option.profile {
-                            Image(systemName: "star.fill").foregroundStyle(Theme.sunAccent)
-                                .accessibilityLabel("Best of the day")
-                        }
-                        Text("\(option.score)").monospacedDigit()
+        VStack(alignment: .leading, spacing: Theme.spacingXS) {
+            HStack(spacing: Theme.spacingXS) {
+                Image(systemName: option.profile.symbol)
+                Text(option.profile.label)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.accent(for: option.profile))
+            if day.windows.count > 1 {
+                HStack(spacing: Theme.spacingXS) {
+                    Text("\(option.score)").font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
+                    if day.bestProfile == option.profile {
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.sunAccent)
+                            .accessibilityLabel("Best of the day")
                     }
                 }
             }
-            .font(.caption.weight(.semibold))
             Text(timeText(option))
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .multilineTextAlignment(.leading)
@@ -117,7 +114,7 @@ struct DayScoreCard: View {
     }
 
     private func windowButton(_ option: PhotoWindow, selected: Bool) -> some View {
-        let accent = option.profile == .sunset ? Theme.sunAccent : Theme.moonAccent
+        let accent = Theme.accent(for: option.profile)
         let shape = RoundedRectangle(cornerRadius: Theme.radiusMD)
         return Button {
             selectedProfile = option.profile
@@ -130,7 +127,7 @@ struct DayScoreCard: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(option.profile.rawValue.capitalized), \(timeText(option))")
+        .accessibilityLabel("\(option.profile.label), \(timeText(option))")
         .accessibilityValue("\(option.score) out of 100, \(option.conditions.rating)\(option.profile == day.bestProfile ? ", best of the day" : "")")
         .accessibilityHint("Shows these conditions and updates the map link")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -140,7 +137,11 @@ struct DayScoreCard: View {
     private func trendLabel(_ option: PhotoWindow) -> some View {
         if let trend = option.trend, let delta = option.trendDelta {
             let change = delta > 0 ? "+\(delta)" : "\(delta)"
-            let next = option.profile == .sunset ? "the next evening" : "the next night"
+            let next = switch option.profile {
+            case .sunrise: "the next morning"
+            case .sunset: "the next evening"
+            default: "the next night"
+            }
             let points = abs(delta) == 1 ? "1 point" : "\(abs(delta)) points"
             let spokenChange = delta == 0 ? "no change" : "\(points) \(delta > 0 ? "higher" : "lower")"
             Text("\(trend.label) \(next) (\(change))")

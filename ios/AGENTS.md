@@ -15,11 +15,11 @@
 - Lib: `PhotoPro/PhotoPro/Lib/`
   - `Astronomy/`, `Terrain/` and `Weather/` — calculations (must match `ALGORITHM.md`), plus the tile download and cache (`TerrainTiles.swift`) and the Open-Meteo client (`WeatherService.swift`)
   - `Location/` — MapKit place search; `Formatting/` — dates, times and units
-  - `Alerts/` — `AlertPlanner` decides what to send (pure, matches `ALGORITHM.md`), `AlertCenter` talks to iOS, `AlertSync` plans again on changes; `Widgets/` — what the app hands to its widgets and what a widget shows
+  - `Alerts/` — `AlertPlanner` decides what to send (pure, matches `ALGORITHM.md`), `AlertCenter` talks to iOS, `GoldenHourCountdown` plans the Live Activity, `AlertSync` plans again on changes; `Widgets/` — what the app hands to its widgets and what a widget shows
 - Components: `PhotoPro/PhotoPro/Components/` — views shared by the screens
 - Views: `PhotoPro/PhotoPro/Views/` — feature screens (Home, Weather, Sun, Moon, Night, Map, Settings)
 - Theme: `PhotoPro/PhotoPro/Theme/` — colors, fonts, spacing, surface modifiers
-- Widgets: `PhotoPro/PhotoProWidgets/` — the widget extension. It shares single files of the app through their target membership, so a type it uses must not depend on the stores, MapKit or the terrain
+- Widgets: `PhotoPro/PhotoProWidgets/` — the widget extension, with the widgets and the golden hour Live Activity. It shares single files of the app through their target membership, so a type it uses must not depend on the stores, MapKit or the terrain
 - Data: `PhotoPro/PhotoPro/Data/` — bundled JSON (eclipses, meteors, comets). Supermoons are computed (Meeus ephemeris), not bundled
 
 ## ⚠️ Time Zones & SunCalc Date Normalization (CRITICAL)
@@ -63,4 +63,4 @@ Open `PhotoPro/PhotoPro.xcodeproj` with the shared PhotoPro scheme. Its synchron
 
 UI tests start the app with `launchApp()`, which passes `-uiTesting`. That mode (`UITestLaunch.swift`, DEBUG builds only) starts empty in New York with GPS off and a canned forecast and skyline, so the simulator's location and stored data do not matter. `LiveForecastTests` alone uses the network and is skipped without it.
 
-Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Alerts never reach iOS in UI tests, and `-openAlert` starts the app as a tap on one does. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download.
+Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Alerts and golden hour countdowns never reach iOS in UI tests, and `-openAlert` starts the app as a tap on one does. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download.

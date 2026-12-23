@@ -132,12 +132,7 @@ enum MeteorCalculator {
         guard shower.maxRadiantAltitude != nil else {
             return Formatting.formatDateShort(shower.peakDate, timeZone: timeZone)
         }
-        let (evening, morning) = nightNearPeak(of: shower, longitude: longitude)
-        let first = Formatting.formatDateShort(evening, timeZone: timeZone)
-        let last = Formatting.formatDateShort(morning, timeZone: timeZone)
-        // "Aug 12–13", but "Jul 31 – Aug 1".
-        guard first.prefix(3) == last.prefix(3) else { return "\(first) – \(last)" }
-        return "\(first)–\(Formatting.string(from: morning, pattern: "d", timeZone: timeZone))"
+        return Formatting.formatNight(from: nightNearPeak(of: shower, longitude: longitude).evening, timeZone: timeZone)
     }
 
     /// Get ZHR rating (1-3 stars).

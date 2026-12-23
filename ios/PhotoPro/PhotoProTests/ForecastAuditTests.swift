@@ -29,7 +29,8 @@ struct ForecastAuditTests {
         let hour = try Date(instant, strategy: .iso8601)
         let data = forecast([hour], latitude: lat, longitude: lon, zone: zoneID, clearAt: hour)
         #expect(SunCalculator.getSunPosition(date: hour, lat: lat, lon: lon).altitude > 0)
-        #expect(WeatherScoring.buildDailyPhotoScores(data, now: hour).isEmpty)
+        // Reykjavik is still in the golden hour after its sunrise, which is no night either.
+        #expect(!WeatherScoring.buildDailyPhotoScores(data, now: hour).contains { $0.windows.contains { $0.profile == .night } })
         #expect(WeatherScoring.getScoreForTime(forecast: data, time: hour, profile: .night) == nil)
     }
 
@@ -41,8 +42,10 @@ struct ForecastAuditTests {
                             zone: "Atlantic/Reykjavik", clearAt: daylight)
         let days = WeatherScoring.buildDailyPhotoScores(data, now: dark)
         let day = try #require(days.first)
-        #expect(days.count == 1)
-        #expect(day.date == "2027-05-18")
+        // The clear hour is just after the sunrise of the 19th, which is a window of that day.
+        #expect(days.map(\.date) == ["2027-05-18", "2027-05-19"])
+        #expect(days.last?.windows.map(\.profile) == [.sunrise])
+        #expect(day.windows.map(\.profile) == [.night])
         #expect(day.bestTime == dark)
         #expect(day.bestProfile == .night)
         #expect(day.trendDelta == nil)

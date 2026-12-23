@@ -1,6 +1,6 @@
 import Foundation
 
-/// Each row is an evening, even when its best night hour falls after midnight.
+/// Each row is a local day, even when its best night hour falls after midnight.
 struct WeekComparison {
     struct Row: Identifiable {
         let day: DailyPhotoScore
@@ -23,8 +23,8 @@ struct WeekComparison {
         }
 
         if let selectedDate {
-            let matchingEvening = days.first { AstroDateHelper.isSameDay($0.displayDate, selectedDate, in: zone) }
-            let match = matchingEvening ?? days.first { day in
+            let matchingDay = days.first { AstroDateHelper.isSameDay($0.displayDate, selectedDate, in: zone) }
+            let match = matchingDay ?? days.first { day in
                 day.windows.contains { AstroDateHelper.isSameDay($0.bestTime, selectedDate, in: zone) }
             }
             selectedID = match?.id

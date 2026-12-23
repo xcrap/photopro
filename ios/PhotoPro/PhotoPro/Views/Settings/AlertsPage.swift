@@ -3,6 +3,7 @@ import SwiftUI
 struct AlertsPage: View {
     @Environment(AlertStore.self) private var alerts
     @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -42,7 +43,7 @@ struct AlertsPage: View {
                 }
             } footer: {
                 if !alerts.isActive {
-                    Text("Be told about a good sunset or night, eclipses, meteor peaks and supermoons, also while PhotoPro is closed.")
+                    Text("Be told about a good sunrise, sunset or night, eclipses, meteor peaks and supermoons, also while PhotoPro is closed.")
                 }
             }
 
@@ -59,6 +60,7 @@ struct AlertsPage: View {
                     Text("For \(location.displayName), the place PhotoPro shows. GPS updates it only while the app is open.")
                 }
             }
+            countdown
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
@@ -67,12 +69,39 @@ struct AlertsPage: View {
         .task(id: scenePhase) { await alerts.checkPermission() }
     }
 
+    private var countdown: some View {
+        Section {
+            Toggle(isOn: setting(\.countdown)) {
+                title("Golden hour countdown", "On the Lock Screen and in the Dynamic Island, from 1 hour before until it ends")
+            }
+            .accessibilityIdentifier("countdownSwitch")
+            if alerts.settings.countdown {
+                if alerts.isCountdownAllowed {
+                    Toggle("Mornings too", isOn: setting(\.morningCountdown))
+                } else {
+                    Text("Live Activities for PhotoPro are off in the iPhone's Settings.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.scoreFair)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
+            }
+        } footer: {
+            Text("PhotoPro plans it up to \(GoldenHourCountdown.days) days ahead each time you open the app, for \(location.displayName). iOS may leave a finished one on screen for a while. Swipe it away to remove it.")
+        }
+    }
+
     private var goodLight: some View {
         Section {
             Toggle(isOn: setting(\.goodLight)) {
                 title("Good light", "About 3 hours before the best sunset or night, once a day at most")
             }
             if alerts.settings.goodLight {
+                Toggle(isOn: setting(\.sunrises)) {
+                    title("Sunrises too", "The evening before a good one, by \(settings.timeFormat == .twelveHour ? "8 PM" : "20:00")")
+                }
+                .accessibilityIdentifier("sunriseAlerts")
                 Stepper(value: setting(\.minimumScore), in: AlertSettings.scoreRange, step: 5) {
                     LabeledContent("Lowest score", value: "\(alerts.settings.minimumScore)")
                 }

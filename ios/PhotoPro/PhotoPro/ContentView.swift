@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var compact = false
     @State private var page = Page.home
     @State private var homePath = NavigationPath()
+    @State private var nightSection = NightPage.Section.milkyWay
     @State private var opportunities = OpportunityStore()
     @Environment(LocationStore.self) private var location
     @Environment(AlertRouter.self) private var alertRouter
@@ -32,7 +33,7 @@ struct ContentView: View {
                 NavigationStack { MoonPage() }
             }
             Tab("Night", systemImage: "star.fill", value: .night) {
-                NavigationStack { NightPage() }
+                NavigationStack { NightPage(section: $nightSection) }
             }
         }
         .tint(Theme.primary)
@@ -69,6 +70,7 @@ struct ContentView: View {
             page = .home
             homePath = NavigationPath([ShotMap(time: target.time, body: target.page == .sun ? .sun : .moon)])
         case .night:
+            nightSection = .meteors
             page = .night
         }
     }

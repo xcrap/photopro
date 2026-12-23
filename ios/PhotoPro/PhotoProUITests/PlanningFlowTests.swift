@@ -68,6 +68,7 @@ final class PlanningFlowTests: XCTestCase {
         let sunset = app.buttons["homeForecast.sunset"]
         XCTAssertTrue(sunset.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["homeForecast.night"].exists)
+        XCTAssertTrue(app.buttons["homeForecast.sunrise"].exists)
         checkVisibleRows(app, identifier: "lightEventMap", upTo: 4)
         sunset.tap()
         XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
@@ -88,6 +89,12 @@ final class PlanningFlowTests: XCTestCase {
             }
         }
         checkVisibleRows(app, identifier: "weekRow", upTo: 7)
+        let sunrises = app.segmentedControls.buttons["Sunrise"]
+        XCTAssertTrue(sunrises.waitForExistence(timeout: 5))
+        sunrises.tap()
+        XCTAssertTrue(sunrises.isSelected)
+        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
+        capture("WeekSunrise")
         let segment = app.segmentedControls.buttons["Night"]
         XCTAssertTrue(segment.waitForExistence(timeout: 5))
         segment.tap()
@@ -130,6 +137,28 @@ final class PlanningFlowTests: XCTestCase {
         let noComets = app.staticTexts["No comets listed for this location and date"]
         XCTAssertNotNil(first(of: [peak, noComets], timeout: 5))
         capture("NightComets")
+    }
+
+    func testAMilkyWayPeriodOpensItsBestNight() {
+        let app = launchApp()
+        app.buttons["Night"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Milky Way"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls.buttons["Milky Way"].isSelected)
+        // Seen from New York the core has its season every year, so there is always a next window.
+        let window = app.descendants(matching: .any)["milkyWayWindow"].firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 15))
+        capture("NightMilkyWay")
+        let date = app.buttons["planningDate"].firstMatch
+        let today = date.label
+        // The last one listed cannot start tonight.
+        let period = app.buttons.matching(identifier: "milkyWayPeriod").element(boundBy: 2)
+        for _ in 0..<4 where !(period.exists && period.isHittable) { app.swipeUp() }
+        XCTAssertTrue(period.isHittable)
+        period.tap()
+        for _ in 0..<4 where !date.isHittable { app.swipeDown() }
+        XCTAssertNotEqual(date.label, today)
+        XCTAssertTrue(window.label.hasPrefix("Milky Way core"), window.label)
+        capture("NightMilkyWayPeriod")
     }
 
     func testSharedDayAndEventPreview() {

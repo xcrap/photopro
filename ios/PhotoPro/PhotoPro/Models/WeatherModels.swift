@@ -89,6 +89,7 @@ struct HourlyWeather: Sendable {
 }
 
 enum WeatherProfile: String, Sendable {
+    case sunrise
     case sunset
     case night
     /// Eclipses and full moons: any cloud hurts and the Moon's brightness does not count.
@@ -96,11 +97,24 @@ enum WeatherProfile: String, Sendable {
 
     var label: String {
         switch self {
+        case .sunrise: return "Sunrise"
         case .sunset: return "Sunset"
         case .night: return "Night"
         case .clearSky: return "Clear sky"
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .sunrise: return "sunrise.fill"
+        case .sunset: return "sunset.fill"
+        case .night: return "moon.stars.fill"
+        case .clearSky: return "eye.fill"
+        }
+    }
+
+    /// Scored at the instant of the rise or set, for its color.
+    var isSunEvent: Bool { self == .sunrise || self == .sunset }
 }
 
 struct ScoredConditions: Sendable {
@@ -112,7 +126,7 @@ struct ScoredConditions: Sendable {
     var moonScore: Int
     var rating: String
     var summary: String
-    /// Sub-scores in display order (e.g. "Wind", "High clouds", "Low/mid clear").
+    /// Sub-scores in display order (e.g. "Low/mid clear", "High clouds", "Wind").
     var breakdown: [ScoreComponent]
     // Raw weather values for display
     var windSpeed: Double
@@ -127,7 +141,7 @@ struct ScoreComponent: Hashable, Sendable {
     var value: Int
 }
 
-/// The highest scoring remaining hour for a single profile.
+/// The sunrise, the sunset, or the highest scoring remaining hour of a night.
 struct PhotoWindow: Identifiable, Sendable {
     var id: WeatherProfile { profile }
     let bestTime: Date
@@ -147,16 +161,13 @@ struct PhotoWindow: Identifiable, Sendable {
 
 struct DailyPhotoScore: Identifiable, Sendable {
     var id: String { date }
-    /// Local evening date. A night window may be on the following calendar date.
+    /// Local date of the sunrise, the sunset and the start of the night. The best hour of that night may
+    /// be on the following date.
     let date: String
     let displayDate: Date
+    /// What is left of the sunrise, the sunset and the night, in that order.
+    let windows: [PhotoWindow]
     let best: PhotoWindow
-    let alternate: PhotoWindow?
-
-    var windows: [PhotoWindow] {
-        guard let alternate else { return [best] }
-        return best.profile == .sunset ? [best, alternate] : [alternate, best]
-    }
 
     var bestTime: Date { best.bestTime }
     var bestProfile: WeatherProfile { best.profile }

@@ -35,25 +35,32 @@ final class AlertStore {
     /// Whether iOS may show the alerts; `nil` until the user has been asked.
     private(set) var isAllowed: Bool?
 
+    /// Whether iOS may show the golden hour countdown, which has a permission of its own.
+    private(set) var isCountdownAllowed = true
+
     /// The alerts are on and iOS shows them.
     var isActive: Bool { settings.isOn && isAllowed == true }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let cache: ForecastCache
     @ObservationIgnored private let center: any AlertCenter
+    @ObservationIgnored private let countdowns: any CountdownCenter
     @ObservationIgnored private let load: WeatherStore.Loader
-    /// When each evening's good light alert is sent, to send no second one after it.
+    /// When each evening's and morning's good light alert is sent, to send no second one after it.
     @ObservationIgnored private var goodLightDates: [String: Date]
 
     private static let settingsKey = "photopro-alerts"
     private static let goodLightKey = "photopro-alerts-good-light"
+    private static let countdownKey = "photopro-countdowns"
 
     init(
         defaults: UserDefaults = .standard, center: any AlertCenter = SystemAlertCenter(),
+        countdowns: any CountdownCenter = SystemCountdownCenter(),
         load: @escaping WeatherStore.Loader = { try await WeatherService.fetchForecast(latitude: $0, longitude: $1) }
     ) {
         self.defaults = defaults
         self.center = center
+        self.countdowns = countdowns
         self.load = load
         cache = ForecastCache(defaults: defaults)
         settings = defaults.data(forKey: Self.settingsKey)
@@ -82,6 +89,7 @@ final class AlertStore {
     /// The user can change the permission in iPhone Settings at any time.
     func checkPermission() async {
         isAllowed = await center.isAllowed()
+        isCountdownAllowed = countdowns.isAvailable
     }
 
     // MARK: - Planning
@@ -131,7 +139,8 @@ final class AlertStore {
         format: TimeFormat, now: Date
     ) async -> (goodLight: [PlannedAlert], others: [PlannedAlert]) {
         let goodLight = AlertPlanner.goodLight(
-            places: watched, minimumScore: settings.minimumScore, sentDays: sentDays, catchUp: catchUp, format: format, now: now
+            places: watched, minimumScore: settings.minimumScore, sunrises: settings.sunrises, sentDays: sentDays,
+            catchUp: catchUp, format: format, now: now
         )
         var others: [PlannedAlert] = []
         if settings.rareEvents { others += AlertPlanner.rareEvents(at: current, format: format, now: now) }
@@ -144,6 +153,45 @@ final class AlertStore {
         let planned = goodLight.map { ($0.id.replacingOccurrences(of: "goodLight-", with: ""), $0.fireDate) }
         goodLightDates = sent.merging(planned) { $1 }
         defaults.set(goodLightDates, forKey: Self.goodLightKey)
+    }
+
+    // MARK: - Golden hour countdown
+
+    /// When the countdown on screen, or the next one, ends.
+    var nextCountdownEnd: Date? { countdowns.planned.map(\.golden.end).min() }
+
+    /// Plans the countdowns of the coming days and removes those that are over or of another place.
+    /// - Parameter inBackground: iOS does not let the app plan new ones then.
+    func refreshCountdown(_ context: Context, inBackground: Bool = false, now: Date = Date()) async {
+        isCountdownAllowed = countdowns.isAvailable
+        var wanted: [GoldenHourCountdown] = []
+        if settings.countdown {
+            // Until the new place's time zone is known, the countdowns already waiting stay.
+            guard let shown = context.current else { return }
+            wanted = GoldenHourCountdown.upcoming(
+                at: place(shown, savedID: nil), mornings: settings.morningCountdown, format: context.timeFormat, now: now
+            )
+        }
+        let planned = countdowns.planned
+        for countdown in planned {
+            if !wanted.contains(where: countdown.isSame) {
+                await countdowns.remove(countdown)
+            } else if countdown.golden.start <= now {
+                await countdowns.followToEnd(countdown)
+            }
+        }
+        guard !inBackground, !Task.isCancelled else { return }
+
+        // One that is gone although its time has not passed was swiped away: it does not come back.
+        var starts = settings.countdown ? defaults.array(forKey: Self.countdownKey) as? [Date] ?? [] : []
+        starts.removeAll { $0 < now.addingTimeInterval(-86_400) }
+        for countdown in wanted where !planned.contains(where: countdown.isSame) {
+            let known = starts.contains { abs($0.timeIntervalSince(countdown.golden.start)) < 60 }
+            guard !known || countdown.appears > now else { continue }
+            guard countdowns.plan(countdown, now: now) else { break }
+            if !known { starts.append(countdown.golden.start) }
+        }
+        defaults.set(starts, forKey: Self.countdownKey)
     }
 
     // MARK: - Forecasts

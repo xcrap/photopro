@@ -248,13 +248,13 @@ Round each sub-score to a whole number. The night profile **always** includes th
 
 ### Cloud limit and rain
 
-A weighted sum alone lets calm, dry air outvote a blocked sky, so every profile also has a cloud limit. Rain and snow then reduce what is left:
+In the night and clear-sky profiles a weighted sum alone lets calm, dry air outvote a blocked sky, so they also have a cloud limit. The weights for a sunrise or sunset keep a blocked sky low by themselves, so their limit is 100. Rain and snow then reduce what is left:
 
 **Total** = `min(weighted sum, cloud limit) × rainFactor`, rounded
 
 | Profile | Cloud limit | Below Good when |
 |---------|-------------|-----------------|
-| Sunset | `40 + 0.65 × blockingCloud` | Blocking cloud score ≤ 45 |
+| Sunrise, sunset | None | Blocking cloud score ≤ 49 |
 | Night | `20 + 0.9 × clearSky` | Clear sky score ≤ 54 |
 | Clear sky | `30 + 0.7 × min(clearSky, allLayersClear)` | The lower of the two ≤ 56 |
 
@@ -263,17 +263,27 @@ A weighted sum alone lets calm, dry air outvote a blocked sky, so every profile 
 - A missing gust or precipitation value changes nothing. Saved forecasts from before they were requested have neither.
 - The limits are slopes: 1% more cloud, 0.1 km/h more wind or 1 km/h more gust, or 0.1 mm more rain costs at most 4 points.
 
-### Sunset profile
+### Sunrise and sunset profiles
+
+Both use the same formula. Only the texts differ.
 
 | Component | Weight | Thresholds |
 |-----------|--------|------------|
-| Wind | 40% | Ideal ≤ 9 km/h, max ≥ 14 km/h |
+| Blocking clouds | 60% | — |
 | High clouds | 30% | Best at ~55% |
-| Blocking clouds | 30% | — |
+| Wind | 10% | Ideal ≤ 10 km/h, max ≥ 40 km/h |
 
-**Weighted sum** = `0.4 × wind + 0.3 × highCloud + 0.3 × blockingCloud`
+**Weighted sum** = `0.6 × blockingCloud + 0.3 × highCloud + 0.1 × wind`
 
-A calm sunset with 55% high cloud scores 100, a cloudless one 70, and one behind full low cloud 40. A cloudless sunset stays Good on purpose: this profile also scores Moon alignments, where a clear horizon matters more than color.
+The sky decides. Wind makes a long lens harder to hold still but does not change the light, so it costs at most 10 points and no overcast evening beats a clear one for being calm. A calm sunset with 55% high cloud scores 100, a cloudless one 70, and one behind full low cloud at most 40. A cloudless sunset stays Good on purpose: these profiles also score Moon alignments, where a clear horizon matters more than color.
+
+#### Weather at a sunrise or sunset
+
+Score a sunrise or sunset at its own time, not at a whole hour near it. The same rule gives the weather of a Moon alignment at its Sun event.
+
+- Wind, clouds and humidity: linear between the forecast hours on either side, clouds and humidity rounded to whole percents.
+- Gusts and precipitation: Open-Meteo gives the highest gust and the total of the hour **before** each time. Use the values at the first forecast hour after the event, which cover the hour that contains it.
+- If one of the two hours is missing, use the closest forecast hour, and only within 2 hours.
 
 ### Night profile
 
@@ -315,29 +325,31 @@ Summary, first match: 1 mm of rain or more → "Rain or snow may spoil the shoot
 The summary names the main condition, not the numeric score. Every profile first warns about rain or snow from 1 mm.
 
 - **Night:** prioritize warnings for clear sky or wind scores below 55 and humidity scores below 50. Then mention light rain or snow from 0.2 mm, and gaps in the clouds for clear sky scores below 80.
-- **Sunset:** first warn about lower clouds when the blocking cloud score is below 45. Then mention favorable high clouds only when the high cloud score is at least 75, both wind and blocking cloud scores are at least 70 and precipitation is below 0.2 mm. Otherwise warn about wind when the wind score is below 50, then mention light rain or snow from 0.2 mm. With at most 15% high cloud and a blocking cloud score of at least 85, say "Clear sky with little sunset color".
+- **Sunrise and sunset:** first warn about lower clouds when the blocking cloud score is below 45. Then mention favorable high clouds only when the high cloud score is at least 75, both wind (19 km/h or less) and blocking cloud scores are at least 70 and precipitation is below 0.2 mm. Otherwise warn about wind when the wind score is below 50 (over 25 km/h), then mention light rain or snow from 0.2 mm. With at most 15% high cloud and a blocking cloud score of at least 85, say "Clear sky with little sunset color" ("sunrise" for a sunrise).
 
 ### Daily photo score
 
 Each local date D in the forecast is scored from the **real sun times of D**, as computed by the Sun Times rules with the forecast's coordinates and the location time zone. Hours after midnight belong to the *previous* evening's night ("tonight").
 
-| Profile | Candidate hours (forecast points `h`) | When absent |
+| Profile | What is scored | When absent |
 |---------|----------------------------------------|-------------|
-| **Sunset** | `sunset(D) − 90 min ≤ h ≤ sunset(D) + 60 min`, with the Sun at or above −6° at `h` | No sunset that day (polar) → no sunset candidates |
-| **Night** | `dusk(D) ≤ h < dawn(D + 1)` (civil twilight, sun at −6°) | `dusk(D)` absent: if the Sun at solar noon is below −6° (deep polar night), start at 18:00 D local; otherwise (white night) there are no night candidates. `dawn(D + 1)` absent: end at 06:00 D+1 local |
+| **Sunrise** | `sunrise(D)` itself (see Weather at a sunrise or sunset), until the morning golden hour ends or 60 min after it, whichever is first | No sunrise that day (polar) → no sunrise score |
+| **Sunset** | `sunset(D)` itself, until `dusk(D)` or 60 min after it, whichever is first | No sunset that day (polar) → no sunset score |
+| **Night** | The best forecast hour `h` with `dusk(D) ≤ h < dawn(D + 1)` (civil twilight, sun at −6°) | `dusk(D)` absent: if the Sun at solar noon is below −6° (deep polar night), start at 18:00 D local; otherwise (white night) there are no night candidates. `dawn(D + 1)` absent: end at 06:00 D+1 local |
 
 - Night windows bound the search. Every candidate must also have geometric solar altitude ≤ −6° at the forecast instant. Omit the night option if none qualifies.
 - The best night uses only the darkest hours left: those with the Sun at or below −18° if there are any, otherwise at or below −12°, otherwise at or below −6°.
 - For a repeated local time show the UTC offset at the exact forecast instant, including the spoken label and map preview.
-- Skip candidate hours that are already in the past (before the start of the current hour).
+- Skip night hours that are already in the past (before the start of the current hour). The app works the scores out again at each local hour.
 - Also evaluate the date *before* the first forecast date. That way the rest of tonight is scored when the forecast starts after midnight.
-- Daily score = the highest-scoring candidate. Keep its hour as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
+- Daily score = the highest of the three, and the earliest on a tie. Keep its time as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
 - A date with no remaining candidates is omitted.
+- Home shows the next sunrise, sunset and night in the order they come, which can belong to different days. A pinned date keeps to its own.
 - Show at most 7 days, in date order.
 
 ### Trend indicator
 
-- Delta = the **next local day's best score for the same profile** minus this day's. Omit the trend if that day has no candidate for the profile, or if the forecast ends before that day's candidate window does. The forecast's eighth day gives the seventh row a sunset trend. Its night is cut off at midnight, so the seventh night has none.
+- Delta = the **next local day's best score for the same profile** minus this day's. Omit the trend if that day has no score for the profile, or for a night if the forecast ends before the night does. The forecast's eighth day gives the seventh row a sunrise and a sunset trend. Its night is cut off at midnight, so the seventh night has none.
 - Delta ≥ +10 → `↗ improving`. Delta ≤ −10 → `↘ getting worse`. Otherwise `→ steady`.
 
 ### Opportunity ranking (combined score)
@@ -346,8 +358,8 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
   - azimuthAlignment = `100 − (azimuthDiff / 30) × 100`, clamped
   - timingAlignment = `100 − (timeDiffMinutes / 30) × 100`, clamped
 - Combined score = `0.5 × astronomy + 0.5 × weather` (astronomy only if no forecast covers the event)
-- Weather for an opportunity = sunset profile at the Sun event time. Label a score without weather as astronomy only.
-- Event weather for opportunities (at the Sun event) and eclipses (at the local best moment, see Eclipse Visibility) uses the forecast hour nearest that instant, and only within 2 hours of it. Otherwise the event has no weather score. Full moons are scored at the 22:00 local nearest them (see Listing full and special moons), and meteor showers and comets at the nearest dark hour within 12 hours of the peak (see Meteor Showers and Comets).
+- Weather for an opportunity = the sunrise or sunset profile at the Sun event time. Label a score without weather as astronomy only.
+- Event weather for opportunities follows Weather at a sunrise or sunset, at the Sun event. Eclipses (at the local best moment, see Eclipse Visibility) use the forecast hour nearest that instant, and only within 2 hours of it. Otherwise the event has no weather score. Full moons are scored at the 22:00 local nearest them (see Listing full and special moons), and meteor showers and comets at the nearest dark hour within 12 hours of the peak (see Meteor Showers and Comets).
 
 ## Proximity Finder (Moon/Sun Photo Opportunities)
 
@@ -419,13 +431,13 @@ The app plans local notifications and iOS sends them. Every plan replaces the on
 
 ### Good light
 
-1. Take the daily photo scores of the current place and of each saved place the user chose, with their sunset and night windows.
+1. Take the daily photo scores of the current place and of each saved place the user chose, with their sunrise, sunset and night windows. Leave the sunrises out when the user turned them off.
 2. Keep the windows with at least the lowest score chosen (80 at first, 50 to 95).
-3. For each evening keep only the best window of all places, the earlier one on a tie. Never send a second alert for the same evening.
-4. A sunset counts from the start of the evening golden hour, or from its best hour when there is none. A night counts from its best hour.
-5. Send it 3 hours before. For a night, no later than 20:00 on its evening.
+3. For each evening keep only the best sunset or night of all places, the earlier one on a tie, and for each morning the best sunrise. Never send a second alert for the same evening or morning.
+4. A sunrise or sunset counts from the start of its golden hour, or from the event itself when there is none. A night counts from its best hour.
+5. Send it 3 hours before. For a night, no later than 20:00 on its evening. For a sunrise, no later than 20:00 on the evening before.
 6. Do not plan an alert whose forecast would be more than 24 hours old when it is sent.
-7. When a background refresh finds good light after its time has passed, send the alert at once if at least 1 hour is left (for a night, until 21:00). With the app open the score is already on screen, so send nothing.
+7. When a background refresh finds good light after its time has passed, send the alert at once if at least 1 hour is left (for a night or a sunrise, until 21:00). With the app open the score is already on screen, so send nothing.
 
 ### Rare events
 
@@ -441,11 +453,23 @@ For the current place, over the next 12 months, at most the next 30 alerts. Each
 
 30 minutes before the evening golden hour of each of the next 30 days, at the current place. Days without one are skipped.
 
+## Golden hour countdown
+
+A Live Activity on the Lock Screen and in the Dynamic Island, for the current place. It is off until the user turns it on, needs no notification permission, and has a separate switch for the mornings.
+
+1. Plan the evening golden hours of today and the next 2 days, and the morning ones if chosen. Include one of yesterday's that still runs after midnight. Skip golden hours without a start or an end.
+2. Show each from 1 hour before its start, or at once when that has passed. iOS plays its alert then.
+3. Count down to the start, then to the end. The bar runs from 1 hour before to the end, with the golden hour as its brighter part.
+4. iOS draws it again only when its content goes stale: at the start of the golden hour, and at the end if the app ran in between.
+5. Plan again when the app opens and when the place or a setting changes. iOS accepts new ones only while the app is open. Starts less than 1 minute apart count as the same one, so a small move of the GPS position changes nothing. Until a new place's time zone is known, keep those already planned.
+6. Remove one that is over when the app opens or iOS runs it in the background, which the app asks for at the end of the golden hour. Until then a finished one can stay on screen.
+7. One that the user swiped away does not come back, unless the countdown is turned off and on.
+
 ## Widgets
 
 - Show the place the app showed last. The app hands it over with its forecast; a widget loads a forecast itself when that one is more than 3 hours old.
 - The changes of light are those of the Home timeline, today's and then tomorrow's.
-- The scores are the daily photo scores of today's evening, or of last evening until its night ends. Show none from a forecast more than 24 hours old.
+- The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three. Show none from a forecast more than 24 hours old.
 - Draw again at each change of light, when a golden hour ends and at each of the next 12 hours, as the scores drop the hours gone by.
 
 ## Visibility Rating (Altitude-Based)
@@ -460,6 +484,43 @@ The rating is used for meteor-shower radiants, at their highest altitude in the 
 | Good | ≥ 25° |
 | Poor | ≥ 10° |
 | Not visible | < 10° |
+
+## Milky Way Core
+
+When the bright core of the Milky Way can be photographed from a place: high enough, clear of the real skyline, in a dark sky and without moonlight.
+
+### Position of the core
+
+1. Start from Sagittarius A*: right ascension 266.4168°, declination −29.0078° (J2000.0).
+2. Precess it to the date with the angles ζ, z and θ (Meeus 21.2 to 21.4). It moves about 0.014° a year.
+3. Take the mean sidereal time at Greenwich (Meeus 12.4) and the hour angle, then the altitude and azimuth.
+4. Add refraction (Meeus 16.4) above −1°.
+
+Nutation and aberration are left out: together they are at most about 0.01°.
+
+### The window of a night
+
+A night runs from local noon to local noon and is named after its evening. Check it every 5 minutes. The core can be photographed while all of these hold:
+
+| Condition | Rule |
+|---|---|
+| High enough | Apparent altitude ≥ 5° |
+| Dark | Sun at or below −18°. When it stays there less than 1 hour that night, at or below −12°, and say "in twilight" |
+| Clear of the skyline | Above the terrain skyline at its azimuth, measured from the level-ground horizon (see First and last light). A level horizon until the terrain is loaded |
+| No moonlight | `illumination % × moonlightShare ≤ 20` (see Sub-scores for the share) |
+
+- The window is the longest unbroken stretch, if it lasts at least 30 minutes, with its ends to within 10 seconds. Without one, drop the moonlight rule and say "with moonlight".
+- The best view is when the core stands highest inside the window: on the meridian, or at one of its ends.
+- Say what starts and ends the window: the core's altitude, the Sun, the skyline or the Moon.
+- In live mode keep last night's window until it ends.
+
+Without a window give the reason, first match: the core never gets 5° up at this latitude; the Sun does not get 12° down; the skyline hides the core while it is high and dark; or it is not up long enough in the dark.
+
+### The nights ahead
+
+List the next 3 periods of consecutive nights with a window without moonlight, searching up to 366 nights. Show the longest window of each. When tonight has none, feature the longest window of the first period.
+
+The night score at the best view comes from the night profile, within the forecast.
 
 ## Meteor Showers
 

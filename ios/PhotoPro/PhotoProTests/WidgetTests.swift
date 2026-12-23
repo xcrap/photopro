@@ -39,6 +39,26 @@ struct WidgetTests {
         #expect(snapshot.best?.score == day.score)
     }
 
+    @Test func theSunriseIsTheNextOne() throws {
+        // Overcast, but for a cloudless morning from 06:00 to 12:00 on December 22.
+        let fiveAM = morning.addingTimeInterval(-4 * 3600)
+        var forecast = try forecast(fetchedAt: fiveAM)
+        let clear = fiveAM.timeIntervalSince1970 + 3600 ... fiveAM.timeIntervalSince1970 + 7 * 3600
+        let clouds = forecast.hourly.time.map { clear.contains($0) ? 0 : 100 }
+        forecast.hourly.cloudCover = clouds
+        forecast.hourly.cloudCoverLow = clouds
+        let early = LightSnapshot(place: place, forecast: forecast, at: fiveAM)
+        #expect(early.sunrise == 70)
+        #expect(early.sunset == nil)
+        #expect(early.night != nil)
+        #expect(early.best?.profile == .sunrise)
+        // At 09:00 the golden hour is over, so it is tomorrow's.
+        let later = LightSnapshot(place: place, forecast: forecast, at: morning)
+        #expect(later.sunrise == 10)
+        #expect(later.sunset == 10)
+        #expect(LightSnapshot(place: place, forecast: nil, at: morning).sunrise == nil)
+    }
+
     @Test func anOldForecastShowsNoScore() throws {
         let forecast = try forecast(fetchedAt: morning)
         #expect(LightSnapshot(place: place, forecast: forecast, at: morning.addingTimeInterval(23 * 3600)).best != nil)
@@ -64,7 +84,7 @@ struct WidgetTests {
     @Test func theGoldenHourCountsToItsStartAndThenToItsEnd() throws {
         let sun = SunCalculator.getSunTimes(date: morning, lat: place.latitude, lon: place.longitude, timeZone: zone)
         let start = try #require(sun.goldenHourStart), end = try #require(sun.goldenHourEnd)
-        let evening = GoldenHour(start: start, end: end)
+        let evening = GoldenHour(start: start, end: end, crossing: sun.sunset, isMorning: false)
         #expect(LightSnapshot(place: place, forecast: nil, at: start.addingTimeInterval(-60)).golden == evening)
         #expect(LightSnapshot(place: place, forecast: nil, at: start.addingTimeInterval(60)).golden == evening)
         #expect(try #require(LightSnapshot(place: place, forecast: nil, at: end).golden).start > end)

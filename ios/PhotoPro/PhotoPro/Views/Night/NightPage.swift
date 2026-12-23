@@ -1,13 +1,19 @@
 import SwiftUI
 
 struct NightPage: View {
-    @State private var selectedTab = 0
+    enum Section: Int {
+        case milkyWay, meteors, comets
+    }
+
+    @Binding var section: Section
 
     var body: some View {
-        SkyPage(title: "Night", sections: ["Meteors", "Comets"], mapBody: .moon, selection: $selectedTab) {
-            switch selectedTab {
-            case 1: NightCometsTab()
-            default: NightMeteorsTab()
+        let selection = Binding { section.rawValue } set: { section = Section(rawValue: $0) ?? .milkyWay }
+        SkyPage(title: "Night", sections: ["Milky Way", "Meteors", "Comets"], mapBody: .moon, selection: selection) {
+            switch section {
+            case .milkyWay: NightMilkyWayTab()
+            case .meteors: NightMeteorsTab()
+            case .comets: NightCometsTab()
             }
         }
     }

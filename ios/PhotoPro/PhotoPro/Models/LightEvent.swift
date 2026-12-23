@@ -50,19 +50,33 @@ struct LightEvent: Sendable {
 }
 
 /// A morning or evening golden hour with both of its ends (ALGORITHM.md → "Photographer hours").
-struct GoldenHour: Equatable, Sendable {
+struct GoldenHour: Codable, Hashable, Sendable {
     let start: Date
     let end: Date
+    /// The sunrise or sunset inside it.
+    let crossing: Date?
+    let isMorning: Bool
+
+    var title: String { isMorning ? "Morning golden hour" : "Golden hour" }
+
+    /// Those of one day that have both ends.
+    static func both(on times: SunTimes) -> [GoldenHour] {
+        func make(_ start: Date?, _ end: Date?, _ crossing: Date?, isMorning: Bool) -> GoldenHour? {
+            guard let start, let end else { return nil }
+            return GoldenHour(start: start, end: end, crossing: crossing, isMorning: isMorning)
+        }
+        return [
+            make(times.goldenHourMorningStart, times.goldenHourMorningEnd, times.sunrise, isMorning: true),
+            make(times.goldenHourStart, times.goldenHourEnd, times.sunset, isMorning: false)
+        ].compactMap { $0 }
+    }
 
     /// The one in progress at `date`, or the next one today or tomorrow. Nil when the Sun does not
     /// cross both altitudes, as in a polar summer or winter.
     static func next(_ sun: LocalSunDay, after date: Date) -> GoldenHour? {
         (sun.samples + sun.tomorrow.samples)
-            .flatMap { [($0.goldenHourMorningStart, $0.goldenHourMorningEnd), ($0.goldenHourStart, $0.goldenHourEnd)] }
-            .compactMap { start, end in
-                guard let start, let end, end > date else { return nil }
-                return GoldenHour(start: start, end: end)
-            }
+            .flatMap(both)
+            .filter { $0.end > date }
             .min { $0.start < $1.start }
     }
 }

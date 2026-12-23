@@ -69,6 +69,10 @@ enum Theme {
     static let radiusLG: CGFloat = 16
     static let radiusXL: CGFloat = 20
 
+    static func accent(for profile: WeatherProfile) -> Color {
+        profile.isSunEvent ? sunAccent : moonAccent
+    }
+
     // MARK: - Score Helpers
     static func scoreColor(for score: Int) -> Color {
         switch score {

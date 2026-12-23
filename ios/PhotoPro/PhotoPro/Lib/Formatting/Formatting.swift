@@ -83,6 +83,15 @@ enum Formatting {
         string(from: date, pattern: "MMM d", timeZone: timeZone)
     }
 
+    /// The evening and morning dates of the night that starts on the local date of `evening`: "Aug 12–13",
+    /// but "Jul 31 – Aug 1".
+    static func formatNight(from evening: Date, timeZone: TimeZone) -> String {
+        let morning = AstroDateHelper.addDays(1, to: evening, in: timeZone)
+        let first = formatDateShort(evening, timeZone: timeZone), last = formatDateShort(morning, timeZone: timeZone)
+        guard first.prefix(3) == last.prefix(3) else { return "\(first) – \(last)" }
+        return "\(first)–\(string(from: morning, pattern: "d", timeZone: timeZone))"
+    }
+
     static func formatWeekdayDate(_ date: Date, timeZone: TimeZone) -> String {
         string(from: date, pattern: "EEEE, MMM d", timeZone: timeZone)
     }

@@ -75,7 +75,7 @@ struct TerrainLightSummary: Sendable {
     }
 }
 
-private struct TerrainRetryButton: View {
+struct TerrainRetryButton: View {
     @Environment(HorizonStore.self) private var horizonStore
     @Environment(LocationStore.self) private var locationStore
 

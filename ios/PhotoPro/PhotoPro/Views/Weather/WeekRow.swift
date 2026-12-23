@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WeekRow: View {
     let row: WeekComparison.Row
+    let profile: WeatherProfile
     let accent: Color
     let isBest: Bool
 
@@ -73,14 +74,13 @@ struct WeekRow: View {
                 .accessibilityLabel("\(window.profile.rawValue.capitalized), \(dateTime)")
                 .accessibilityValue("\(window.score) out of 100, \(window.conditions.rating)\(isBest ? ", best of the week" : "")")
             } else {
-                let alternative = row.day.bestProfile.rawValue.capitalized
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
                     : AnyLayout(HStackLayout(spacing: Theme.spacingMD))
                 layout {
                     day
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    Text("\(alternative) only")
+                    Text(missing)
                         .font(.footnote)
                         .foregroundStyle(Theme.mutedForeground)
                 }
@@ -91,6 +91,13 @@ struct WeekRow: View {
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, minHeight: compact ? 44 : 49, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    /// Why the day has no score here: its sunrise or sunset is behind us, or there is none to score.
+    private var missing: String {
+        let sun = SunCalculator.getSunTimes(date: row.day.displayDate, lat: location.latitude, lon: location.longitude, timeZone: zone)
+        let time = profile == .sunrise ? sun.sunrise : profile == .sunset ? sun.sunset : nil
+        return time.map { $0 < plan.now } == true ? "Already over" : "No \(profile.rawValue) score"
     }
 
     private func scoreBar(_ score: Int) -> some View {

@@ -27,6 +27,16 @@ final class AlertFlowTests: XCTestCase {
         XCTAssertEqual(increment.value as? String, "85")
         capture("Alerts")
 
+        // The countdown has a switch of its own, and the mornings come with it.
+        let countdown = app.switches["countdownSwitch"].firstMatch
+        for _ in 0..<4 where !(countdown.exists && countdown.isHittable) { app.swipeUp() }
+        XCTAssertEqual(countdown.value as? String, "0")
+        XCTAssertFalse(app.switches["Mornings too"].exists)
+        countdown.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(app.switches["Mornings too"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(countdown.value as? String, "1")
+        capture("Countdown")
+
         goBack(app)
         XCTAssertTrue(alerts.waitForExistence(timeout: 5))
         capture("SettingsWithAlerts")

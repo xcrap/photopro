@@ -50,9 +50,9 @@ enum UITestLaunch {
         }
     }
 
-    /// Alerts are always allowed and never reach iOS, so no test meets its permission dialog.
+    /// Alerts and countdowns are always allowed and never reach iOS, so no test meets its permission dialog.
     static func alertStore() -> AlertStore {
-        AlertStore(defaults: defaults, center: SilentAlertCenter()) { latitude, longitude in
+        AlertStore(defaults: defaults, center: SilentAlertCenter(), countdowns: SilentCountdownCenter()) { latitude, longitude in
             forecast(latitude: latitude, longitude: longitude, now: Date())
         }
     }
@@ -61,6 +61,14 @@ enum UITestLaunch {
         func isAllowed() async -> Bool? { true }
         func askPermission() async -> Bool { true }
         func schedule(_ alerts: [PlannedAlert]) async {}
+    }
+
+    private struct SilentCountdownCenter: CountdownCenter {
+        let isAvailable = true
+        let planned: [GoldenHourCountdown] = []
+        func plan(_ countdown: GoldenHourCountdown, now: Date) -> Bool { true }
+        func followToEnd(_ countdown: GoldenHourCountdown) async {}
+        func remove(_ countdown: GoldenHourCountdown) async {}
     }
 
     /// Adding `-openAlert` starts the app as the tap on an alert for 18:00 New York time does.

@@ -1,17 +1,22 @@
 import Foundation
 
-/// What the user wants to be told about. Nothing is sent until `isOn`, which asks iOS for permission.
+/// What the user wants to be told about. No notification is sent until `isOn`, which asks iOS for permission.
 struct AlertSettings: Codable, Equatable, Sendable {
     static let scoreRange = 50...95
 
     var isOn = false
     var goodLight = true
+    /// Whether good light includes sunrises, announced the evening before.
+    var sunrises = true
     var minimumScore = 80
     /// Whether good light counts for the place the app shows, besides the chosen saved places.
     var currentPlace = true
     var savedPlaceIDs: Set<String> = []
     var rareEvents = true
     var goldenHour = false
+    /// The countdown on the Lock Screen. It is a Live Activity, not a notification, so it does not need `isOn`.
+    var countdown = false
+    var morningCountdown = false
 }
 
 /// Lenient, like the app's other stored data: a missing or unreadable value keeps its default.
@@ -24,11 +29,14 @@ extension AlertSettings {
         self.init()
         isOn = value(.isOn, or: isOn)
         goodLight = value(.goodLight, or: goodLight)
+        sunrises = value(.sunrises, or: sunrises)
         minimumScore = min(Self.scoreRange.upperBound, max(Self.scoreRange.lowerBound, value(.minimumScore, or: minimumScore)))
         currentPlace = value(.currentPlace, or: currentPlace)
         savedPlaceIDs = value(.savedPlaceIDs, or: savedPlaceIDs)
         rareEvents = value(.rareEvents, or: rareEvents)
         goldenHour = value(.goldenHour, or: goldenHour)
+        countdown = value(.countdown, or: countdown)
+        morningCountdown = value(.morningCountdown, or: morningCountdown)
     }
 }
 

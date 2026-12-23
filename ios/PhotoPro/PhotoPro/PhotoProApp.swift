@@ -68,10 +68,12 @@ struct PhotoProApp: App {
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { await refreshInBackground() }
     }
 
-    /// iOS decides when this runs. It loads the forecasts and plans the alerts again.
+    /// iOS decides when this runs. It ends old countdowns, loads the forecasts and plans the alerts again.
     private func refreshInBackground() async {
+        let context = AlertStore.Context(location: locationStore, settings: settingsStore)
+        await alertStore.refreshCountdown(context, inBackground: true)
         BackgroundRefresh.schedule(for: alertStore)
-        await alertStore.refresh(.init(location: locationStore, settings: settingsStore), inBackground: true)
+        await alertStore.refresh(context, inBackground: true)
     }
 }
 

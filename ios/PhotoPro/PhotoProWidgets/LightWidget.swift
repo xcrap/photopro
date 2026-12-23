@@ -2,6 +2,13 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct PhotoProWidgets: WidgetBundle {
+    var body: some Widget {
+        LightWidget()
+        GoldenHourActivity()
+    }
+}
+
 struct LightWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetData.widgetKind, provider: LightProvider()) { entry in

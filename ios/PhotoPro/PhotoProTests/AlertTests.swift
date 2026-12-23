@@ -103,6 +103,33 @@ struct GoodLightAlertTests {
         #expect(alert.id == "goodLight-2026-12-22")
     }
 
+    @Test func aGoodSunriseIsAnnouncedTheEveningBefore() throws {
+        let zone = TimeZone(identifier: newYork.zone)!
+        func hour(_ date: Date) -> Int { AstroDateHelper.calendar(for: zone).component(.hour, from: date) }
+        let spot = try place { (6...9).contains(hour($0)) || isAfternoon($0) ? .colourful : .overcast }
+        let alerts = plan([spot])
+        let sunrise = try #require(alerts.first { $0.id == "goodLight-sunrise-2026-12-23" })
+        let golden = try #require(SunCalculator.getSunTimes(
+            date: morning.addingTimeInterval(86_400), lat: spot.latitude, lon: spot.longitude, timeZone: zone).goldenHourMorningStart)
+        #expect(sunrise.fireDate == ISODate.parse("2026-12-23T01:00:00Z")) // 20:00 on the 22nd
+        #expect(sunrise.title.hasPrefix("Tomorrow's sunrise scores "))
+        #expect(sunrise.body.hasPrefix("Golden hour starts at \(Formatting.formatTime(golden, format: .twentyFourHour, timeZone: zone)) in New York."))
+        #expect(sunrise.target == AlertTarget(page: .sun, time: golden))
+        // The sunset of the 22nd keeps its own alert, and each is sent once.
+        #expect(alerts.contains { $0.id == "goodLight-2026-12-22" })
+        #expect(!plan([spot], sent: ["sunrise-2026-12-23"]).contains { $0.id == sunrise.id })
+        #expect(plan([spot], sent: ["2026-12-22"]).contains { $0.id == sunrise.id })
+
+        let without = AlertPlanner.goodLight(places: [spot], minimumScore: 80, sunrises: false, format: .twentyFourHour, now: morning)
+        #expect(without.map(\.id) == alerts.map(\.id).filter { !$0.contains("sunrise") })
+
+        // A forecast that turns good in the evening is still announced until 21:00, not in the night.
+        let half = sunrise.fireDate.addingTimeInterval(1800)
+        let fresh = try place({ (6...9).contains(hour($0)) ? .colourful : .overcast }, fetchedAt: half)
+        #expect(plan([fresh], catchUp: true, now: half).first?.fireDate == half)
+        #expect(!plan([fresh], catchUp: true, now: half.addingTimeInterval(3600)).contains { $0.id == sunrise.id })
+    }
+
     @Test func anOldForecastIsNotTrusted() throws {
         let fresh = try place { isAfternoon($0) ? .colourful : .overcast }
         // The alert is due at about 12:50, when a forecast from 12:00 the day before is over a day old.
@@ -372,6 +399,7 @@ struct AlertStoreTests {
         #expect(settings.isOn && settings.goldenHour && settings.rareEvents && settings.goodLight)
         #expect(settings.minimumScore == 95)
         #expect(settings.savedPlaceIDs.isEmpty)
+        #expect(settings.sunrises && !settings.countdown)
     }
 
     @Test func aTargetSurvivesTheTripThroughANotification() {

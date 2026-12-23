@@ -24,41 +24,43 @@ enum AlertPlanner {
     static let shortestLead: TimeInterval = 3600
     static let eventLead: TimeInterval = 3600
     static let goldenHourLead: TimeInterval = 30 * 60
-    /// The best hour of a night can be long after bedtime: its alert is sent in the evening.
-    private static let nightAlertHour = 20
+    /// The best hour of a night can be long after bedtime, and a sunrise is planned before it: both are
+    /// announced in the evening.
+    private static let eveningHour = 20
     private static let dayBeforeHour = 10
     private static let minimumMeteorRate = 50
-    /// iOS keeps at most 64 alerts of an app: 30 golden hours, two evenings and these.
+    /// iOS keeps at most 64 alerts of an app: 30 golden hours, two evenings, two mornings and these.
     static let rareEventLimit = 30
     static let goldenHourDays = 30
 
     // MARK: - Good light
 
-    /// At most one alert for each evening, for the best moment of all places. The forecast must be
-    /// at most a day old when the alert is sent.
+    /// At most one alert for each evening, and with `sunrises` one for each morning, for the best moment
+    /// of all places. The forecast must be at most a day old when the alert is sent.
     /// - Parameters:
-    ///   - sentDays: evenings ("2026-12-22") that already had their alert.
+    ///   - sentDays: evenings ("2026-12-22") and mornings ("sunrise-2026-12-23") that already had their alert.
     ///   - catchUp: send an alert whose time has just passed now, while there is still time to go. Only
     ///     for a refresh in the background: with the app open, the score is on the screen.
     static func goodLight(
-        places: [AlertPlace], minimumScore: Int, sentDays: Set<String> = [], catchUp: Bool = false,
+        places: [AlertPlace], minimumScore: Int, sunrises: Bool = true, sentDays: Set<String> = [], catchUp: Bool = false,
         format: TimeFormat, now: Date
     ) -> [PlannedAlert] {
         var best: [String: (score: Int, moment: Date, alert: PlannedAlert)] = [:]
         for place in places {
             guard let forecast = place.forecast else { continue }
-            for day in WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: place.timeZone)
-            where !sentDays.contains(day.date) {
-                for window in day.windows where window.score >= minimumScore {
+            for day in WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: place.timeZone) {
+                for window in day.windows where window.score >= minimumScore && (sunrises || window.profile != .sunrise) {
+                    let key = window.profile == .sunrise ? "sunrise-\(day.date)" : day.date
+                    guard !sentDays.contains(key) else { continue }
                     let moment = moment(of: window, on: day, at: place)
                     guard let fireDate = fireDate(for: window, moment: moment, on: day, at: place, catchUp: catchUp, now: now),
                           forecast.isWithin(WeatherForecast.trustedAge, at: fireDate) else { continue }
                     // The earlier moment wins a tie, as on the Week tab.
-                    if let other = best[day.date],
+                    if let other = best[key],
                        (other.score, -other.moment.timeIntervalSince1970) >= (window.score, -moment.timeIntervalSince1970) { continue }
-                    best[day.date] = (window.score, moment, PlannedAlert(
-                        id: "goodLight-\(day.date)", fireDate: fireDate,
-                        title: "\(window.profile == .sunset ? "Sunset" : "Night sky") scores \(window.score)",
+                    best[key] = (window.score, moment, PlannedAlert(
+                        id: "goodLight-\(key)", fireDate: fireDate,
+                        title: "\(goodLightTitle(window.profile)) scores \(window.score)",
                         body: goodLightText(window, moment: moment, at: place, format: format),
                         target: AlertTarget(page: .sun, time: moment, savedPlaceID: place.savedPlaceID)
                     ))
@@ -68,12 +70,21 @@ enum AlertPlanner {
         return best.values.map(\.alert).sorted { $0.fireDate < $1.fireDate }
     }
 
-    /// A sunset shoot starts with the evening golden hour, a night one at its best hour.
+    private static func goodLightTitle(_ profile: WeatherProfile) -> String {
+        switch profile {
+        case .sunrise: "Tomorrow's sunrise"
+        case .sunset: "Sunset"
+        default: "Night sky"
+        }
+    }
+
+    /// A sunrise or sunset shoot starts with its golden hour, a night one at its best hour.
     private static func moment(of window: PhotoWindow, on day: DailyPhotoScore, at place: AlertPlace) -> Date {
-        guard window.profile == .sunset else { return window.bestTime }
-        return SunCalculator.getSunTimes(
+        guard window.profile.isSunEvent else { return window.bestTime }
+        let sun = SunCalculator.getSunTimes(
             date: day.displayDate, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone
-        ).goldenHourStart ?? window.bestTime
+        )
+        return (window.profile == .sunrise ? sun.goldenHourMorningStart : sun.goldenHourStart) ?? window.bestTime
     }
 
     private static func fireDate(
@@ -81,7 +92,9 @@ enum AlertPlanner {
     ) -> Date? {
         var fireDate = moment.addingTimeInterval(-goodLightLead)
         var latest = moment.addingTimeInterval(-shortestLead)
-        if window.profile == .night, let evening = clock(nightAlertHour, on: day.displayDate, in: place.timeZone) {
+        // The evening the night starts, or the one before the sunrise.
+        let eveningDay = window.profile == .sunrise ? AstroDateHelper.addDays(-1, to: day.displayDate, in: place.timeZone) : day.displayDate
+        if window.profile != .sunset, let evening = clock(eveningHour, on: eveningDay, in: place.timeZone) {
             fireDate = min(fireDate, evening)
             latest = min(latest, evening.addingTimeInterval(3600))
         }
@@ -91,7 +104,7 @@ enum AlertPlanner {
 
     private static func goodLightText(_ window: PhotoWindow, moment: Date, at place: AlertPlace, format: TimeFormat) -> String {
         let time = Formatting.formatTime(moment, format: format, timeZone: place.timeZone)
-        let start = window.profile == .sunset ? "Golden hour starts at \(time)" : "Best around \(time)"
+        let start = window.profile.isSunEvent ? "Golden hour starts at \(time)" : "Best around \(time)"
         return "\(start) in \(place.name). \(window.conditions.summary)."
     }
 

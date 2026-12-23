@@ -78,9 +78,9 @@ struct ObservatoryDivider: View {
 }
 
 extension View {
-    func observatoryPanel() -> some View {
+    func observatoryPanel(inset: CGFloat = 17) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusXL, style: .continuous)
-        return padding(.horizontal, 17)
+        return padding(.horizontal, inset)
             .padding(.vertical, Theme.spacingXS)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card, in: shape)

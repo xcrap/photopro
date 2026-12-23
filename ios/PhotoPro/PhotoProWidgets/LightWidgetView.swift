@@ -100,7 +100,7 @@ private struct SmallLight: View {
                 Text(snapshot.emptyMessage).font(.subheadline).foregroundStyle(Theme.foreground)
             }
             Spacer(minLength: Theme.spacingXS)
-            Score(label: snapshot.best?.label ?? "Today", score: snapshot.best?.score)
+            Score(label: snapshot.best?.profile.label ?? "Today", score: snapshot.best?.score)
         }
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -134,6 +134,7 @@ private struct MediumLight: View {
             HStack(spacing: Theme.spacingLG) {
                 Score(label: "Sunset", score: snapshot.sunset)
                 Score(label: "Night", score: snapshot.night)
+                Score(label: "Sunrise", score: snapshot.sunrise)
             }
         }
         .minimumScaleFactor(0.7)
@@ -195,13 +196,13 @@ private struct ScoreGauge: View {
     var body: some View {
         let best = snapshot.best
         Gauge(value: Double(best?.score ?? 0), in: 0...100) {
-            Image(systemName: best?.label == "Night" ? "moon.stars.fill" : "sunset.fill")
+            Image(systemName: (best?.profile ?? .sunset).symbol)
         } currentValueLabel: {
             Text(best.map { String($0.score) } ?? "–")
         }
         .gaugeStyle(.accessoryCircular)
         .widgetAccentable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(best.map { "\($0.label) score \($0.score)" } ?? "Score not available")
+        .accessibilityLabel(best.map { "\($0.profile.label) score \($0.score)" } ?? "Score not available")
     }
 }

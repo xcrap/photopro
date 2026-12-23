@@ -24,14 +24,6 @@ struct WeatherBadge: View {
     private var score: Int { conditions.score }
     private var color: Color { Theme.scoreColor(for: score) }
 
-    private var icon: String {
-        switch conditions.profile {
-        case .sunset: return "sunset.fill"
-        case .night: return "moon.stars.fill"
-        case .clearSky: return "eye.fill"
-        }
-    }
-
     var body: some View {
         let layout = showRating && typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.spacingXS))
@@ -42,7 +34,7 @@ struct WeatherBadge: View {
             layout {
                 if !compact {
                     HStack(spacing: Theme.spacingXS) {
-                        Image(systemName: icon)
+                        Image(systemName: conditions.profile.symbol)
                         if showRating { Text(conditions.rating) }
                     }
                 }
@@ -122,7 +114,7 @@ private struct WeatherScoreBreakdown: View {
 
     private var explanation: String {
         switch conditions.profile {
-        case .sunset: return "Sunset scores favor light wind, colorful high clouds and a clear horizon below them. Lower clouds limit the whole score, and rain or snow reduces it."
+        case .sunrise, .sunset: return "\(conditions.profile.label) scores favor a sky free of lower clouds, with some high cloud to catch the color. Wind counts a little. Rain or snow reduces the whole score."
         case .night: return "Night scores favor clear skies, light wind, low humidity and little light from a Moon above the horizon. Clouds limit the whole score, and rain or snow reduces it."
         case .clearSky: return "Clear-sky scores favor no cloud in any layer, light wind and low humidity. The Moon's brightness does not count. Clouds limit the whole score, and rain or snow reduces it."
         }

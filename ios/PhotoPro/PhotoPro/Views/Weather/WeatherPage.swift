@@ -12,11 +12,14 @@ struct WeatherPage: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(PlanningStore.self) private var plan
     @Environment(\.compactPhone) private var compact
-    @State private var section = 0
+    @State private var profile = WeatherProfile.sunset
 
     private var zone: TimeZone { location.timeZone }
-    private var profile: WeatherProfile { section == 0 ? .sunset : .night }
-    private var accent: Color { profile == .sunset ? Theme.sunAccent : Theme.moonAccent }
+    private var accent: Color { Theme.accent(for: profile) }
+    private static let profiles = [WeatherProfile.sunrise, .sunset, .night]
+    private var section: Binding<Int> {
+        Binding { Self.profiles.firstIndex(of: profile) ?? 0 } set: { profile = Self.profiles[$0] }
+    }
 
     var body: some View {
         ScrollView {
@@ -43,7 +46,7 @@ struct WeatherPage: View {
         .navigationDestination(for: WeekDetail.self) { target in
             ForecastDetailPage(target: target)
         }
-        .observatoryPage("Week", mapBody: profile == .sunset ? .sun : .moon)
+        .observatoryPage("Week", mapBody: profile.isSunEvent ? .sun : .moon)
     }
 
     @ViewBuilder
@@ -63,10 +66,10 @@ struct WeatherPage: View {
             let detail = Formatting.repeatedTimeOffset(at: window.bestTime, in: zone) == nil
                 ? "\(day) at \(time)"
                 : Formatting.formatDateTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
-            let title = profile == .sunset ? "Best sunset" : "Best night"
+            let title = "Best \(profile.rawValue)"
             NavigationLink(value: destination(for: best)) {
                 ObservatoryDial(
-                    title: title, symbol: profile == .sunset ? "sunset.fill" : "moon.stars.fill",
+                    title: title, symbol: profile.symbol,
                     value: "\(window.score)", suffix: "/100", detail: detail,
                     progress: Double(window.score) / 100, accent: accent, isScore: true
                 )
@@ -76,20 +79,20 @@ struct WeatherPage: View {
             .accessibilityValue("\(window.score) out of 100, \(window.conditions.rating)")
             .accessibilityHint("Shows conditions and map planning")
         } else {
-            Label("No upcoming \(profile.rawValue) hours", systemImage: "calendar.badge.clock")
+            Label(profile.isSunEvent ? "No upcoming \(profile.rawValue)s" : "No upcoming night hours", systemImage: "calendar.badge.clock")
                 .font(.headline)
                 .foregroundStyle(Theme.mutedForeground)
                 .padding(.vertical, Theme.spacingXL)
         }
 
-        SectionPicker(titles: ["Sunset", "Night"], selection: $section)
+        SectionPicker(titles: Self.profiles.map(\.label), selection: section)
             .padding(.top, compact ? 12 : 21)
             .padding(.bottom, compact ? 4 : 11)
 
         ForEach(week.rows) { row in
             let selected = row.id == week.selectedID
             NavigationLink(value: destination(for: row)) {
-                WeekRow(row: row, accent: accent, isBest: row.id == week.best?.id)
+                WeekRow(row: row, profile: profile, accent: accent, isBest: row.id == week.best?.id)
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: Theme.radiusSM)
@@ -130,7 +133,7 @@ struct WeatherPage: View {
         } else {
             ContentUnavailableView(
                 "No remaining windows", systemImage: "calendar.badge.clock",
-                description: Text("This forecast has no upcoming sunset or night hours for this location.")
+                description: Text("This forecast has no upcoming sunrise, sunset or night hours for this location.")
             )
         }
     }

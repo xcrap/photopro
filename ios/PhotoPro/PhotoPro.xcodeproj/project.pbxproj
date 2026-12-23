@@ -78,6 +78,7 @@
 				Lib/Formatting/Formatting.swift,
 				Lib/Weather/WeatherScoring.swift,
 				Lib/Weather/WeatherService.swift,
+				Lib/Widgets/GoldenHourAttributes.swift,
 				Lib/Widgets/LightSnapshot.swift,
 				Lib/Widgets/WidgetData.swift,
 				Models/CometEvent.swift,

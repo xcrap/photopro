@@ -117,6 +117,7 @@ struct PolarNotice: View {
 
 private struct HomeTimeline: View {
     let date: Date
+    @Environment(AlertStore.self) private var alerts
     @Environment(LocationStore.self) private var location
     @Environment(PlanningStore.self) private var plan
 
@@ -128,6 +129,18 @@ private struct HomeTimeline: View {
             PolarNotice(message: message).padding(.top, Theme.spacingLG)
         }
         LightTimeline(events: block)
+        if plan.isLive, alerts.isCountdownAllowed, GoldenHour.next(sun, after: date) != nil {
+            Toggle(isOn: Binding { alerts.settings.countdown } set: { on in alerts.update { $0.countdown = on } }) {
+                Label("Golden hour on the Lock Screen", systemImage: "timer")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.primary)
+            }
+            .tint(Theme.sunAccent)
+            .frame(minHeight: 44)
+            .padding(.horizontal, Theme.spacingXS)
+            .accessibilityHint("Counts down from 1 hour before")
+            .accessibilityIdentifier("homeCountdown")
+        }
     }
 }
 

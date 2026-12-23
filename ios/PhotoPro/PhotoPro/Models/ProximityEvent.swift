@@ -29,6 +29,13 @@ enum ProximityType: String, Codable, Sendable {
         }
     }
 
+    var sunProfile: WeatherProfile {
+        switch self {
+        case .moonriseSunrise, .moonsetSunrise: return .sunrise
+        case .moonriseSunset, .moonsetSunset: return .sunset
+        }
+    }
+
     /// Cross pairs (moonrise+sunset, moonset+sunrise): the moon is opposite the Sun.
     var isCrossPair: Bool {
         switch self {

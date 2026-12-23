@@ -51,7 +51,7 @@ struct RankedOpportunity: Identifiable {
     @MainActor
     init(event: ProximityEvent, weather: WeatherStore) {
         self.event = event
-        conditions = weather.getScoreForTime(event.sunTime, profile: .sunset, moonIllumination: event.moonIllumination)
+        conditions = weather.getScoreForTime(event.sunTime, profile: event.type.sunProfile)
     }
 }
 

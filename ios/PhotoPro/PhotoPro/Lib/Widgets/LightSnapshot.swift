@@ -10,17 +10,16 @@ struct LightSnapshot: Sendable {
     let golden: GoldenHour?
     /// Why there are no changes of light, on a polar day or night.
     let polarMessage: String?
-    /// The best scores left this evening, or none without a forecast from the last 24 hours.
+    /// The best scores left this evening and the next sunrise's, today or tomorrow. None without a
+    /// forecast from the last 24 hours.
     private(set) var sunset: Int?
     private(set) var night: Int?
+    private(set) var sunrise: Int?
 
-    var best: (label: String, score: Int)? {
-        switch (sunset, night) {
-        case let (sunset?, night?): sunset >= night ? ("Sunset", sunset) : ("Night", night)
-        case let (sunset?, nil): ("Sunset", sunset)
-        case let (nil, night?): ("Night", night)
-        case (nil, nil): nil
-        }
+    /// The highest of them, the sunset and then the night on a tie.
+    var best: (profile: WeatherProfile, score: Int)? {
+        let scores: [(profile: WeatherProfile, score: Int?)] = [(.sunrise, sunrise), (.night, night), (.sunset, sunset)]
+        return scores.compactMap { option in option.score.map { (option.profile, $0) } }.max { $0.1 < $1.1 }
     }
 
     init(place: WidgetPlace, forecast: WeatherForecast?, at date: Date) {
@@ -32,9 +31,15 @@ struct LightSnapshot: Sendable {
         events = Array(LightEvent.upcoming(sun, after: date).prefix(4))
         golden = GoldenHour.next(sun, after: date)
         polarMessage = sun.polarState.message
-        let evening = Self.evening(forecast, at: date, zone: zone)
-        sunset = evening?.windows.first { $0.profile == .sunset }?.score
-        night = evening?.windows.first { $0.profile == .night }?.score
+        let days = Self.days(forecast, at: date, zone: zone)
+        func score(_ profile: WeatherProfile, in days: [DailyPhotoScore]) -> Int? {
+            days.lazy.compactMap { $0.windows.first { $0.profile == profile } }.first?.score
+        }
+        // In a white night the first evening with a score can be days ahead, which is not today's score.
+        let evening = days.prefix(1).filter { AstroDateHelper.dayDifference(from: date, to: $0.displayDate, in: zone) <= 0 }
+        sunset = score(.sunset, in: evening)
+        night = score(.night, in: evening)
+        sunrise = score(.sunrise, in: days)
     }
 
     /// For the widget gallery before the app was ever opened.
@@ -45,16 +50,15 @@ struct LightSnapshot: Sendable {
         var snapshot = LightSnapshot(place: place, forecast: nil, at: date)
         snapshot.sunset = 86
         snapshot.night = 72
+        snapshot.sunrise = 64
         return snapshot
     }
 
-    /// The evening in progress or still to come today. In a white night the first evening with a score
-    /// can be days ahead, which is not today's score.
-    private static func evening(_ forecast: WeatherForecast?, at date: Date, zone: TimeZone) -> DailyPhotoScore? {
-        guard let forecast, forecast.isWithin(WeatherForecast.trustedAge, at: date),
-              let first = WeatherScoring.buildDailyPhotoScores(forecast, now: date, timeZone: zone).first,
-              AstroDateHelper.dayDifference(from: date, to: first.displayDate, in: zone) <= 0 else { return nil }
-        return first
+    /// What is left of last night, today and tomorrow.
+    private static func days(_ forecast: WeatherForecast?, at date: Date, zone: TimeZone) -> [DailyPhotoScore] {
+        guard let forecast, forecast.isWithin(WeatherForecast.trustedAge, at: date) else { return [] }
+        return WeatherScoring.buildDailyPhotoScores(forecast, now: date, timeZone: zone)
+            .filter { AstroDateHelper.dayDifference(from: date, to: $0.displayDate, in: zone) <= 1 }
     }
 
     private static func zone(of place: WidgetPlace, forecast: WeatherForecast?) -> TimeZone {
