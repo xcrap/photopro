@@ -85,7 +85,7 @@ enum AlertPlanner {
         }
     }
 
-    /// A sunrise or sunset shoot starts with its golden hour, a night one at its best hour.
+    /// A sunrise or sunset shoot starts with its golden hour, a night one with its best hours.
     private static func moment(of window: PhotoWindow, on day: DailyPhotoScore, at place: AlertPlace) -> Date {
         guard window.profile.isSunEvent else { return window.bestTime }
         let sun = SunCalculator.getSunTimes(
@@ -112,7 +112,7 @@ enum AlertPlanner {
     private static func goodLightText(_ window: PhotoWindow, moment: Date, at place: AlertPlace, format: TimeFormat) -> String {
         let time = Formatting.formatTime(moment, format: format, timeZone: place.timeZone)
         let start = if !window.profile.isSunEvent {
-            "Best around"
+            "Best from"
         } else if moment == window.bestTime {
             // The golden hour has no start: it lasts all day or all night.
             "\(window.profile.label) is at"

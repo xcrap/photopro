@@ -117,10 +117,10 @@ struct ScreenTests {
         #expect(polar.unscored(at: try utc("2026-12-24T10:30:00Z")) == "This night is almost over")
     }
 
-    /// A clear full moon night can score 85, but it is no night for stars.
+    /// The score takes the Moon into account, but not a sky that never gets dark.
     @Test func aGoodNightForStarsNeedsDarkHours() throws {
         let full = try #require(try night("2026-12-23T17:00:00Z", lat: newYork.lat, lon: newYork.lon, zone: newYork.zone))
-        #expect(full.title(for: conditions(.night, 85)) == "Excellent weather, bright sky")
+        #expect(full.title(for: conditions(.night, 50)) == "Fair night for stars")
         #expect(full.title(for: conditions(.night, 49)) == "Poor night for stars")
         let new = try #require(try night("2027-01-07T17:00:00Z", lat: newYork.lat, lon: newYork.lon, zone: newYork.zone))
         #expect(new.title(for: conditions(.night, 85)) == "Excellent night for stars")
@@ -140,14 +140,27 @@ struct ScreenTests {
         #expect(longyearbyen.moonSummary(format: .twentyFourHour, timeZone: zone).contains(", then from "))
     }
 
-    @Test func tonightLastsUntilSunrise() throws {
+    /// Home, Week and Night change to the next night at the same moment.
+    @Test func tonightLastsUntilCivilDawn() throws {
         func evening(_ now: String) throws -> Date {
             NightSky.evening(at: try utc(now), latitude: newYork.lat, longitude: newYork.lon, timeZone: newYork.zone)
         }
-        // Sunrise in New York on December 24 is at 12:17 UTC.
-        #expect(try evening("2026-12-24T12:00:00Z") == utc("2026-12-23T17:00:00Z"))
-        #expect(try evening("2026-12-24T12:30:00Z") == utc("2026-12-24T17:00:00Z"))
+        // Civil dawn in New York on December 24 is at 11:47 UTC and sunrise at 12:17.
+        #expect(try evening("2026-12-24T11:40:00Z") == utc("2026-12-23T17:00:00Z"))
+        #expect(try evening("2026-12-24T12:00:00Z") == utc("2026-12-24T17:00:00Z"))
         #expect(try evening("2026-12-25T03:00:00Z") == utc("2026-12-24T17:00:00Z"))
+
+        for (lat, lon, zoneID, day) in [
+            (40.713, -74.006, "America/New_York", "2026-12-24T17:00:00Z"), (78.22, 15.65, "Arctic/Longyearbyen", "2026-12-24T11:00:00Z"),
+            (63.43, 10.4, "Europe/Oslo", "2027-06-21T10:00:00Z"), (-54.8, -68.3, "America/Argentina/Ushuaia", "2026-12-24T15:00:00Z")
+        ] {
+            let zone = try #require(TimeZone(identifier: zoneID)), noon = AstroDateHelper.localNoon(for: try utc(day), in: zone)
+            let times = SunCalculator.getSunTimes(date: noon, lat: lat, lon: lon, timeZone: zone)
+            let end = try #require(SunCalculator.nightEnd(times, on: noon, timeZone: zone))
+            func evening(_ now: Date) -> Date { NightSky.evening(at: now, latitude: lat, longitude: lon, timeZone: zone) }
+            #expect(evening(end - 1) == AstroDateHelper.addDays(-1, to: noon, in: zone), "\(zoneID)")
+            #expect(evening(end) == noon, "\(zoneID)")
+        }
     }
 
     // MARK: - The Moon
@@ -253,9 +266,18 @@ struct ScreenTests {
             let sunset = SunCalculator.getSunTimes(date: date, lat: newYork.lat, lon: newYork.lon, timeZone: newYork.zone).sunset
             return FullMoonNight.riseAgainstSunset(moon(date), sunset: sunset, now: live ? date : nil)
         }
-        #expect(try gap("2026-12-23T14:00:00Z") == "Rises 35 min before sunset")
-        #expect(try gap("2026-12-24T02:00:00Z") == "Rose 35 min before sunset")
-        #expect(try gap("2026-12-24T02:00:00Z", live: false) == "Rises 35 min before sunset")
+        // As many minutes as between the two times on screen.
+        func minute(_ time: Date) -> Int {
+            let parts = AstroDateHelper.calendar(for: newYork.zone).dateComponents([.hour, .minute], from: time)
+            return parts.hour! * 60 + parts.minute!
+        }
+        let day = try utc("2026-12-23T14:00:00Z"), rise = try #require(moon(day).moonrises.first)
+        let sunset = try #require(SunCalculator.getSunTimes(date: day, lat: newYork.lat, lon: newYork.lon, timeZone: newYork.zone).sunset)
+        let minutes = minute(sunset) - minute(rise)
+        #expect((34...36).contains(minutes))
+        #expect(try gap("2026-12-23T14:00:00Z") == "Rises \(minutes) min before sunset")
+        #expect(try gap("2026-12-24T02:00:00Z") == "Rose \(minutes) min before sunset")
+        #expect(try gap("2026-12-24T02:00:00Z", live: false) == "Rises \(minutes) min before sunset")
         #expect(try gap("2026-12-16T17:00:00Z") == nil)
         // At 3:00 the Moon of the evening before is still up, and the next rise is not its own.
         #expect(try gap("2026-12-24T08:00:00Z") == nil)
@@ -322,6 +344,21 @@ struct ScreenTests {
         #expect(try headline([day(2, [(.sunset, 80), (.night, 20)])], now: morning, live: false) == "Good light at sunset")
         #expect(try headline([day(2, [(.sunset, 20), (.night, 60)])], now: morning, live: false) == "Fair sky that night")
         #expect(try headline([day(2, [(.sunset, 20), (.night, 20)])], now: morning, live: false) == "Poor light on this day")
+    }
+
+    /// "Poor light today" is about the sunrise and sunset, so the reason is too.
+    @MainActor
+    @Test func theReasonIsThatOfTheLightInTheHeadline() throws {
+        func reason(_ days: [DailyPhotoScore], now: String, live: Bool = true) throws -> WeatherProfile? {
+            let pinned = live ? nil : days.first?.displayDate
+            return Verdict.reason(ShootingForecast.windows(in: days, pinnedDate: pinned, zone: newYork.zone),
+                                  live: live, now: try utc(now), zone: newYork.zone)?.window.profile
+        }
+        let morning = "2026-12-23T14:00:00Z", evening = "2026-12-24T02:00:00Z"
+        #expect(try reason([day(0, [(.sunset, 10), (.night, 40)])], now: morning) == .sunset)
+        #expect(try reason([day(0, [(.sunset, 10), (.night, 72)])], now: morning) == .night)
+        #expect(try reason([day(0, [(.night, 20)])], now: evening) == .night)
+        #expect(try reason([day(2, [(.sunset, 10), (.night, 40)])], now: morning, live: false) == .night)
     }
 
     @MainActor

@@ -78,7 +78,8 @@ final class PlaceSearchModel: NSObject {
     private func activeCompleter() -> MKLocalSearchCompleter {
         if let completer { return completer }
         let completer = MKLocalSearchCompleter()
-        completer.resultTypes = [.address, .pointOfInterest]
+        // Mountains, lakes and capes are neither an address nor a point of interest.
+        completer.resultTypes = [.address, .pointOfInterest, .physicalFeature]
         if let region { completer.region = region }
         completer.delegate = self
         self.completer = completer

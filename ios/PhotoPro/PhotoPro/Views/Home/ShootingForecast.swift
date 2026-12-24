@@ -35,7 +35,11 @@ struct ShootingForecast: View {
         } else if weather.isLoading || weather.forecast == nil && weather.error == nil {
             ProgressView("Checking conditions").frame(maxWidth: .infinity, minHeight: 88)
         } else {
-            let message = Self.emptyMessage(hasForecast: weather.forecast != nil, hasScores: !weather.dailyScores.isEmpty, error: weather.error)
+            let end = weather.forecast?.hourly.time.last ?? 0
+            let message = Self.emptyMessage(
+                hasForecast: weather.forecast != nil, hasScores: !weather.dailyScores.isEmpty,
+                hasEnded: end < Date().timeIntervalSince1970, error: weather.error
+            )
             VStack(alignment: .leading, spacing: Theme.spacingSM) {
                 Label("Shooting conditions", systemImage: "cloud.sun").font(.headline)
                 Text(message.text)
@@ -57,7 +61,8 @@ struct ShootingForecast: View {
     }
 
     /// With a saved forecast, the missing date is the news and a failed refresh comes second.
-    static func emptyMessage(hasForecast: Bool, hasScores: Bool = true, error: String?) -> (text: String, detail: String?) {
+    static func emptyMessage(hasForecast: Bool, hasScores: Bool = true, hasEnded: Bool = false, error: String?) -> (text: String, detail: String?) {
+        if hasForecast, hasEnded { return ("The saved forecast has run out. Connect to the internet for a new one.", nil) }
         guard !hasForecast, let error else {
             return (hasScores ? "No forecast for this date. Check Week for available hours."
                         : "This forecast has no sunrise, sunset or night hours here.", error)

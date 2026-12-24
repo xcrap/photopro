@@ -180,7 +180,7 @@ private struct GoldenHourCountdown: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("No golden hour").font(.subheadline.weight(.semibold))
+                Text(snapshot.isGoldenAllDay ? "Golden hour all day" : "No golden hour").font(.subheadline.weight(.semibold))
                 Text(snapshot.emptyMessage).font(.caption).foregroundStyle(.secondary)
             }
         }

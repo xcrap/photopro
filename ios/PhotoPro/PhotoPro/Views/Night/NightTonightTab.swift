@@ -27,7 +27,7 @@ struct NightTonightTab: View {
             if let night = nights.value(for: key, make: NightSky.init) {
                 let hours = (weather.forecast?.points ?? []).filter { night.sky.contains($0.time) }
                 verdict(night, window, hasForecast: !hours.isEmpty)
-                NightChart(night: night, hours: hours, best: window?.bestTime)
+                NightChart(night: night, hours: hours, best: window.map { $0.bestTime..<$0.end })
                     .padding(.top, Theme.spacingLG)
                 if !hours.isEmpty { ForecastCredit() }
             } else {
@@ -89,8 +89,8 @@ private struct NightChart: View {
     let night: NightSky
     /// The forecast hours of the night, if any.
     let hours: [HourlyWeather]
-    /// The hour behind the night's score.
-    let best: Date?
+    /// The hours behind the night's score.
+    let best: Range<Date>?
     @Environment(LocationStore.self) private var location
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -139,25 +139,29 @@ private struct NightChart: View {
 
     // MARK: - Clouds
 
+    private func time(_ date: Date) -> String {
+        Formatting.formatForecastTime(date, format: settings.timeFormat, timeZone: zone)
+    }
+
     private var clouds: some View {
         VStack(alignment: .leading, spacing: 6) {
-            heading("Clouds, %", aside: best.map { "Best near \(Formatting.formatForecastTime($0, format: settings.timeFormat, timeZone: zone))" } ?? "")
+            heading("Clouds, %", aside: best.map { "Best \(time($0.lowerBound)) to \(time($0.upperBound))" } ?? "")
             Canvas { [labelSize, best] context, size in
                 let hour = 3600 / sky.end.timeIntervalSince(sky.start) * size.width
                 let width = min(max(hour - 4, 3), 26)
                 let top = size.height - Self.barHeight
                 func label(_ point: HourlyWeather) -> GraphicsContext.ResolvedText {
                     context.resolve(Text("\(point.cloudCover)").font(.system(size: labelSize, weight: .medium).monospacedDigit())
-                        .foregroundStyle(point.time == best ? Theme.foreground : Theme.mutedForeground))
+                        .foregroundStyle(best?.contains(point.time) == true ? Theme.foreground : Theme.mutedForeground))
                 }
-                // Name as many hours as there is room for, and always the best one.
+                // Name as many hours as there is room for, and always the first of the best ones.
                 let widest = hours.map { label($0).measure(in: size).width }.max() ?? 0
                 let every = max(1, Int(((widest + 4) / hour).rounded(.up)))
-                let first = hours.firstIndex { $0.time == best } ?? 0
+                let first = hours.firstIndex { $0.time == best?.lowerBound } ?? 0
                 for point in hours {
                     let left = max(sky.share(point.time) * size.width - width / 2, 0)
                     let right = min(sky.share(point.time) * size.width + width / 2, size.width)
-                    let color = point.time == best ? Theme.moonAccent : Theme.primary.opacity(0.62)
+                    let color = best?.contains(point.time) == true ? Theme.moonAccent : Theme.primary.opacity(0.62)
                     let height = max(2, Self.barHeight * Double(point.cloudCover) / 100)
                     context.fill(Path(roundedRect: CGRect(x: left, y: top, width: right - left, height: Self.barHeight), cornerRadius: 4),
                                  with: .color(.white.opacity(0.05)))

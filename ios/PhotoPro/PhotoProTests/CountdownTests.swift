@@ -8,12 +8,14 @@ import Testing
 private final class FakeCountdownCenter: CountdownCenter {
     var isAvailable = true
     var accepts = true
+    /// How many iOS allows at once.
+    var limit = Int.max
     private(set) var planned: [GoldenHourCountdown] = []
     private(set) var followed: [GoldenHourCountdown] = []
     private(set) var requests = 0
 
     func plan(_ countdown: GoldenHourCountdown, now: Date) -> Bool {
-        guard accepts else { return false }
+        guard accepts, planned.count < limit else { return false }
         requests += 1
         planned.append(countdown)
         return true
@@ -29,8 +31,8 @@ struct CountdownTests {
     private let morning = ISODate.parse("2026-12-22T14:00:00Z")!
     private let newYork = SavedLocation(id: "current", name: "New York", latitude: 40.713, longitude: -74.006, timeZoneIdentifier: "America/New_York")
 
-    private func context(_ place: SavedLocation?) -> AlertStore.Context {
-        .init(current: place, saved: [], timeFormat: .twentyFourHour)
+    private func context(_ place: SavedLocation?, isNaming: Bool = false) -> AlertStore.Context {
+        .init(current: place, saved: [], timeFormat: .twentyFourHour, isNaming: isNaming)
     }
 
     private func withStore(_ body: @MainActor (AlertStore, FakeCountdownCenter) async throws -> Void) async throws {
@@ -163,6 +165,44 @@ struct CountdownTests {
             await store.refreshCountdown(context(azores), now: morning)
             #expect(center.planned.count == 3)
             #expect(center.planned.allSatisfy { $0.attributes.placeName == "Ponta Delgada" })
+        }
+    }
+
+    /// After a short move the new spot has no name for a second or two, and the user may lock the iPhone
+    /// before it does: iOS then lets the app remove countdowns but plan none.
+    @Test func aShortMoveNeverLosesTheCountdown() async throws {
+        var unnamed = newYork
+        unnamed.latitude += 0.05
+        unnamed.name = "40.7630°, −74.0060°"
+        var yonkers = unnamed
+        yonkers.name = "Yonkers"
+        try await withStore { store, center in
+            store.update { $0.countdown = true }
+            await store.refreshCountdown(context(newYork), now: morning)
+            await store.refreshCountdown(context(unnamed, isNaming: true), now: morning)
+            #expect(center.requests == 3)
+            #expect(center.planned.allSatisfy { $0.attributes.placeName == "New York" })
+            await store.refreshCountdown(context(yonkers), inBackground: true, now: morning)
+            #expect(center.planned.count == 3)
+
+            // Locked while they were being replaced: iOS refuses the new ones.
+            center.accepts = false
+            let locked = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                await store.refreshCountdown(context(yonkers), now: morning)
+            }
+            await locked.value
+            #expect(center.planned.map(\.attributes.placeName) == ["New York", "New York", "New York"])
+
+            // Back in the app the new name takes over, also with no room for one more.
+            center.accepts = true
+            center.limit = 3
+            await store.refreshCountdown(context(yonkers), now: morning)
+            #expect(center.planned.map(\.attributes.placeName) == ["Yonkers", "Yonkers", "Yonkers"])
+            // In the background one that is over still goes.
+            let end = try #require(center.planned.map(\.golden.end).min())
+            await store.refreshCountdown(context(yonkers), inBackground: true, now: end)
+            #expect(center.planned.count == 2)
         }
     }
 

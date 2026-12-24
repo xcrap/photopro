@@ -128,12 +128,38 @@ struct WidgetTests {
         #expect(try #require(LightSnapshot(place: place, forecast: nil, at: end).golden).start > end)
     }
 
+    /// Far north one golden hour runs all day in winter and through the night in summer.
+    @Test func aLongGoldenHourIsNotMissing() throws {
+        let reykjavik = WidgetPlace(name: "Reykjavik", latitude: 64.146, longitude: -21.942, timeZoneIdentifier: "Atlantic/Reykjavik", timeFormat: .twentyFourHour)
+        let utc = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        func golden(_ instant: String) throws -> [String] {
+            let hour = try #require(LightSnapshot(place: reykjavik, forecast: nil, at: Date(instant, strategy: .iso8601)).golden)
+            return [hour.start, hour.end].map { Formatting.formatDateTime($0, format: .twentyFourHour, timeZone: utc) }
+        }
+        #expect(try golden("2026-12-21T08:00:00Z") == ["Dec 21, 10:30", "Dec 21, 16:21"])
+        #expect(try golden("2026-12-21T13:00:00Z") == ["Dec 21, 10:30", "Dec 21, 16:21"])
+        #expect(try golden("2026-12-21T17:00:00Z").first?.hasPrefix("Dec 22, 10:3") == true)
+        // Asked during the day, in the evening and after midnight, it is the same one.
+        let summer = try golden("2026-06-21T12:00:00Z")
+        #expect(summer.first == "Jun 21, 22:06" && summer.last?.hasPrefix("Jun 22, 04:5") == true)
+        #expect(try golden("2026-06-21T23:00:00Z") == summer)
+        #expect(try golden("2026-06-22T02:00:00Z") == summer)
+        // No countdown runs that long.
+        #expect(GoldenHourCountdown.upcoming(
+            at: AlertPlace(name: "Reykjavik", latitude: 64.146, longitude: -21.942, timeZoneIdentifier: "Atlantic/Reykjavik"),
+            mornings: true, format: .twentyFourHour, now: try Date("2026-12-21T08:00:00Z", strategy: .iso8601)
+        ).isEmpty)
+    }
+
     @Test func aPolarNightSaysSo() {
         let pole = WidgetPlace(name: "Pole", latitude: 89, longitude: 0, timeZoneIdentifier: "UTC", timeFormat: .twentyFourHour)
         let snapshot = LightSnapshot(place: pole, forecast: nil, at: morning)
         #expect(snapshot.events.isEmpty)
-        #expect(snapshot.golden == nil)
+        #expect(snapshot.golden == nil && !snapshot.isGoldenAllDay)
         #expect(snapshot.polarMessage == "Sun stays below the horizon")
+        // At the pole the Sun is 0° to −4° high around the clock for a few days.
+        let equinox = LightSnapshot(place: pole, forecast: nil, at: ISODate.parse("2027-03-20T12:00:00Z")!)
+        #expect(equinox.golden == nil && equinox.isGoldenAllDay)
     }
 
     @Test func aDayOfDrawingsIsQuick() throws {

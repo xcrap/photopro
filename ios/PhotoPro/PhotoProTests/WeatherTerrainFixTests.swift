@@ -552,5 +552,8 @@ struct WeatherWarningTests {
         #expect(none.text == "The Internet connection appears to be offline.")
         #expect(none.detail == nil)
         #expect(ShootingForecast.emptyMessage(hasForecast: true, error: nil).detail == nil)
+        // After a week without a connection every hour of the forecast has passed.
+        let over = ShootingForecast.emptyMessage(hasForecast: true, hasScores: false, hasEnded: true, error: failed)
+        #expect(over.text == "The saved forecast has run out. Connect to the internet for a new one." && over.detail == nil)
     }
 }

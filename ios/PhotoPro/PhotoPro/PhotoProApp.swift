@@ -75,10 +75,15 @@ struct PhotoProApp: App {
             return BackgroundRefresh.schedule(for: alertStore)
         }
         let context = AlertStore.Context(location: locationStore, settings: settingsStore)
+        // The widgets and the alerts go by the same forecast, whichever of them loaded it.
+        let place = WidgetPlace(location: locationStore, settings: settingsStore)
+        let forecasts = ForecastCache(defaults: .standard)
+        forecasts.adopt(widgetData?.forecast(for: place))
         await alertStore.checkPermission()
         await alertStore.refreshCountdown(context, inBackground: true)
         BackgroundRefresh.schedule(for: alertStore)
         await alertStore.refresh(context, inBackground: true)
+        widgetData?.update(place, forecast: forecasts.all()[place.key])
     }
 }
 

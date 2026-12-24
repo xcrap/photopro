@@ -14,6 +14,8 @@ struct SavedLocation: Codable, Identifiable, Equatable, Sendable {
     /// IANA time zone found from the coordinates (a searched place or reverse geocoding), never the
     /// forecast's; `nil` until known.
     var timeZoneIdentifier: String?
+
+    var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
 }
 
 struct CityPreset: Codable, Identifiable, Sendable {

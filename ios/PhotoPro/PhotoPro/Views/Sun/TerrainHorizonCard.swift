@@ -65,13 +65,13 @@ struct TerrainLightSummary: Sendable {
     /// Minutes first light comes after sunrise (negative: before).
     var riseDelayMinutes: Int? {
         guard let first = sun.first, let rise = sunrise else { return nil }
-        return Int((first.timeIntervalSince(rise) / 60).rounded())
+        return Formatting.minutes(from: rise, to: first)
     }
 
     /// Minutes last light comes before sunset (negative: after).
     var setLeadMinutes: Int? {
         guard let last = sun.last, let set = sunset else { return nil }
-        return Int((set.timeIntervalSince(last) / 60).rounded())
+        return Formatting.minutes(from: last, to: set)
     }
 }
 
@@ -88,6 +88,31 @@ struct TerrainRetryButton: View {
         .font(Theme.captionFont.weight(.semibold))
         .frame(minHeight: 44)
         .disabled(horizonStore.isRetrying)
+    }
+}
+
+/// On steep ground the elevation data cannot tell the top of a cliff from its foot. The app picks the
+/// likely one and the user can correct it.
+struct StandingPicker: View {
+    let profile: HorizonProfile
+    @Environment(HorizonStore.self) private var horizonStore
+
+    var body: some View {
+        if let standing = profile.standing, let other = profile.alternatives.first {
+            let high = standing == .high ? profile : other, low = standing == .high ? other : profile
+            VStack(alignment: .leading, spacing: Theme.spacingSM) {
+                Text("The ground is steep here. Where do you stand?")
+                    .font(Theme.captionFont)
+                    .foregroundStyle(Theme.primary)
+                Picker("Where you stand", selection: Binding { standing } set: { horizonStore.stand($0) }) {
+                    Text("Top, \(Int(high.elevation.rounded())) m").tag(HorizonProfile.Standing.high)
+                    Text("Bottom, \(Int(low.elevation.rounded())) m").tag(HorizonProfile.Standing.low)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("standing")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -135,6 +160,7 @@ struct TerrainDayRows: View {
                 ProgressView("Calculating light…")
                     .font(Theme.captionFont)
             }
+            StandingPicker(profile: profile)
             if locationStore.isApproximate {
                 Text("Your location is approximate, so light times are estimates. Place the pin on the map for exact times.")
                     .font(Theme.captionFont)

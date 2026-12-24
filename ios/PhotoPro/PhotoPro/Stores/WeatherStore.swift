@@ -189,9 +189,9 @@ final class WeatherStore {
         return "\(prefix)Saved forecast from \(timestamp)\(place)"
     }
 
-    func getScoreForTime(_ time: Date, profile: WeatherProfile, moonIllumination: Double? = nil) -> ScoredConditions? {
+    func getScoreForTime(_ time: Date, profile: WeatherProfile) -> ScoredConditions? {
         guard let forecast else { return nil }
-        return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile, moonIllumination: moonIllumination)
+        return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile)
     }
 
     func getTopDays(count: Int) -> [DailyPhotoScore] {

@@ -48,6 +48,15 @@ enum SunCalculator {
         )
     }
 
+    /// When the night before the day of `morning` is over for stars, and "tonight" becomes the next one
+    /// (ALGORITHM.md → "Tonight"): civil dawn, or the sunrise of a white night. While the Sun stays more
+    /// than 6° down all day it is 06:00. Nil when the Sun stays up.
+    static func nightEnd(_ morning: SunTimes, on day: Date, timeZone: TimeZone) -> Date? {
+        if let end = morning.dawn ?? morning.sunrise { return end }
+        guard morning.polarState == .alwaysDown else { return nil }
+        return AstroDateHelper.calendar(for: timeZone).date(bySettingHour: 6, minute: 0, second: 0, of: day)
+    }
+
     /// How a window between two altitudes runs (ALGORITHM.md → "Photographer hours"), from either
     /// crossing of each: on the day a spell begins or ends the Sun crosses an altitude only once.
     private static func span(lower: (altitude: Double, crossing: Date?), upper: (altitude: Double, crossing: Date?),

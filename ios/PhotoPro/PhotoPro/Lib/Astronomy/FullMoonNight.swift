@@ -45,7 +45,7 @@ enum FullMoonNight {
     static func riseAgainstSunset(_ moon: MoonData, sunset: Date?, now: Date?) -> String? {
         guard moon.isNearFull, let sunset,
               let rise = moon.moonrises.min(by: { abs($0.timeIntervalSince(sunset)) < abs($1.timeIntervalSince(sunset)) }) else { return nil }
-        let minutes = Int((rise.timeIntervalSince(sunset) / 60).rounded())
+        let minutes = Formatting.minutes(from: sunset, to: rise)
         guard abs(minutes) <= 60 else { return nil }
         let isAhead = now.map { $0 < rise } ?? true
         if now != nil, isAhead, moon.altitude > 0 { return nil }

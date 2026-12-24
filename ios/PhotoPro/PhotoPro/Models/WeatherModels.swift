@@ -97,7 +97,7 @@ enum WeatherProfile: String, Sendable {
     case sunrise
     case sunset
     case night
-    /// Eclipses and full moons: any cloud hurts and the Moon's brightness does not count.
+    /// Eclipses, full moons and Moon alignments: any cloud hurts and the Moon's brightness does not count.
     case clearSky = "clear-sky"
 
     var label: String {
@@ -146,11 +146,12 @@ struct ScoreComponent: Hashable, Sendable {
     var value: Int
 }
 
-/// The sunrise, the sunset, or the highest scoring remaining hour of a night.
+/// The sunrise, the sunset, or the best hours in a row that remain of a night.
 struct PhotoWindow: Identifiable, Sendable {
     var id: WeatherProfile { profile }
+    /// The rise or set itself, or the start of the best hours of a night.
     let bestTime: Date
-    /// When there is nothing left of it to shoot, or of its best hour for a night.
+    /// When there is nothing left of it to shoot, or of its best hours for a night.
     var end = Date.distantFuture
     let conditions: ScoredConditions
     /// The next day's best score for the same profile minus this one. `nil` when that day has none,
@@ -168,7 +169,7 @@ struct PhotoWindow: Identifiable, Sendable {
 
 struct DailyPhotoScore: Identifiable, Sendable {
     var id: String { date }
-    /// Local date of the sunrise, the sunset and the start of the night. The best hour of that night may
+    /// Local date of the sunrise, the sunset and the start of the night. The best hours of that night may
     /// be on the following date.
     let date: String
     let displayDate: Date

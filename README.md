@@ -6,7 +6,7 @@ PhotoPro helps photographers plan shoots around light, weather and celestial eve
 
 1. **Home** shows the next event over the Sun's path for the day, then whether the coming light is worth going out for, why, and when it gets better. The next sunrise, sunset and night scores and a light timeline follow. Tap the next event or a light event to see it on the map. Expand the Moon row for rise, set and full moon times.
 2. **Week** shows the sunrise, sunset and night scores of every day side by side, with the best of the week on top. Tap a score for conditions, trends and a map preview. Overnight windows show the actual date of the shoot.
-3. **Sun** shows remaining daylight or time to sunrise, golden and blue hours, twilight, terrain clearance and solar eclipses.
+3. **Sun** shows remaining daylight or time to sunrise, golden and blue hours, twilight, terrain clearance and solar eclipses. On a cliff or a steep slope, choose whether you stand at the top or the bottom.
 4. **Moon** shows the Moon as it stands in the sky, its next rise and set with their directions, the coming nights, position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
 5. **Night** opens on tonight: clouds hour by hour, darkness and moonlight, and the moonless dark hours of the next two weeks. The other sections show when the Milky Way core clears your skyline in a dark sky without moonlight, meteor showers and comets.
 

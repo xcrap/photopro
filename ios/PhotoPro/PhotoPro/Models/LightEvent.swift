@@ -71,12 +71,28 @@ struct GoldenHour: Codable, Hashable, Sendable {
         ].compactMap { $0 }
     }
 
-    /// The one in progress at `date`, or the next one today or tomorrow. Nil when the Sun does not
-    /// cross both altitudes, as in a polar summer or winter.
+    /// The one in progress at `date`, or the next one today or tomorrow. Nil when there is none, as in a
+    /// polar summer or winter, or when it never ends.
     static func next(_ sun: LocalSunDay, after date: Date) -> GoldenHour? {
-        (sun.samples + sun.tomorrow.samples)
-            .flatMap(both)
+        let days = sun.samples + sun.tomorrow.samples
+        return (days.flatMap(both) + days.compactMap { long(on: $0, among: days) })
             .filter { $0.end > date }
             .min { $0.start < $1.start }
+    }
+
+    /// Far north or south one window can run all day, or through the night until the next morning.
+    private static func long(on times: SunTimes, among days: [SunTimes]) -> GoldenHour? {
+        switch times.goldenHourSpan {
+        case .allDay:
+            guard let start = times.goldenHourMorningStart, let end = times.goldenHourEnd else { return nil }
+            return GoldenHour(start: start, end: end, crossing: times.sunset, isMorning: false)
+        case .throughTheNight:
+            guard let start = times.goldenHourStart,
+                  let end = days.compactMap(\.goldenHourMorningEnd).filter({ $0 > start }).min(),
+                  end.timeIntervalSince(start) < 86_400 else { return nil }
+            return GoldenHour(start: start, end: end, crossing: times.sunset, isMorning: false)
+        case .morningAndEvening, .allDayAndNight, .none:
+            return nil
+        }
     }
 }

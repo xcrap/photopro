@@ -40,6 +40,11 @@ enum Formatting {
         }
     }
 
+    /// Whole minutes between two times as `formatTime` shows them, which leaves the seconds out.
+    static func minutes(from start: Date, to end: Date) -> Int {
+        Int((end.timeIntervalSince1970 / 60).rounded(.down) - (start.timeIntervalSince1970 / 60).rounded(.down))
+    }
+
     /// Only show an offset if a second instant has the same local date and clock.
     /// Check the actual offset change, since some clocks turn back by half an hour.
     static func repeatedTimeOffset(at date: Date, in timeZone: TimeZone) -> String? {

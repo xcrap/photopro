@@ -12,11 +12,14 @@ final class AlertStore {
         var current: SavedLocation?
         var saved: [SavedLocation]
         var timeFormat: TimeFormat
+        /// The name of `current` is about to be replaced: it is still being looked up.
+        var isNaming = false
 
-        init(current: SavedLocation?, saved: [SavedLocation], timeFormat: TimeFormat) {
+        init(current: SavedLocation?, saved: [SavedLocation], timeFormat: TimeFormat, isNaming: Bool = false) {
             self.current = current
             self.saved = saved
             self.timeFormat = timeFormat
+            self.isNaming = isNaming
         }
 
         @MainActor
@@ -26,7 +29,7 @@ final class AlertStore {
                     id: "current", name: location.displayName, latitude: location.latitude, longitude: location.longitude,
                     timeZoneIdentifier: location.timeZoneIdentifier
                 ),
-                saved: location.savedLocations, timeFormat: settings.timeFormat
+                saved: location.savedLocations, timeFormat: settings.timeFormat, isNaming: location.isResolvingName
             )
         }
     }
@@ -155,6 +158,19 @@ final class AlertStore {
         guard isActive, let shown = context.current else { return }
         let settings = settings
         let current = place(shown, savedID: nil)
+        /// Plans with the forecasts at hand and hands the plan to iOS.
+        func apply(_ watched: [AlertPlace], catchUp: Bool) async {
+            let planned = now()
+            let plan = await Self.plan(
+                settings: settings, watched: watched, current: current, sent: sendDates.filter { $0.value <= planned },
+                catchUp: catchUp, format: context.timeFormat, now: planned
+            )
+            guard !isOutdated() else { return }
+            // iOS has just sent those that came due meanwhile, from the plan before.
+            let late = now()
+            let alerts = plan.filter { $0.fireDate > late || sendDates[Self.key($0)].map { $0 > late } ?? true }
+            remember(alerts, taken: await center.schedule(alerts), now: now())
+        }
         var watched: [AlertPlace] = []
         if settings.goodLight {
             if settings.currentPlace { watched.append(current) }
@@ -164,20 +180,15 @@ final class AlertStore {
                 guard !watched.contains(where: { Self.key($0) == Self.key(place) }) else { continue }
                 watched.append(place)
             }
-            await loadForecasts(of: &watched, currentToo: inBackground, now: now())
-            guard !isOutdated() else { return }
+            if needsForecasts(watched, currentToo: inBackground, now: now()) {
+                // Loading can take a while, and an alert that was just switched off must not come meanwhile.
+                await apply(watched, catchUp: false)
+                guard !isOutdated() else { return }
+                await loadForecasts(of: &watched, currentToo: inBackground, now: now())
+                guard !isOutdated() else { return }
+            }
         }
-
-        let planned = now()
-        let plan = await Self.plan(
-            settings: settings, watched: watched, current: current, sent: sendDates.filter { $0.value <= planned },
-            catchUp: inBackground, format: context.timeFormat, now: planned
-        )
-        guard !isOutdated() else { return }
-        // iOS has just sent those that came due meanwhile, from the plan before.
-        let late = now()
-        let alerts = plan.filter { $0.fireDate > late || sendDates[Self.key($0)].map { $0 > late } ?? true }
-        remember(alerts, taken: await center.schedule(alerts), now: now())
+        await apply(watched, catchUp: inBackground)
     }
 
     /// The soonest first. A year of eclipses and moonrises takes a moment, so it is worked out off the main
@@ -234,7 +245,13 @@ final class AlertStore {
             )
         }
         let planned = countdowns.planned
-        let outdated = planned.filter { !wanted.contains(where: $0.isSame) }
+        // In the background iOS lets the app plan none, and a name still being looked up is replaced in a
+        // moment. Until then the countdown of a place nearby stays: an old name is better than no countdown.
+        let isSettled = !inBackground && !context.isNaming
+        func covers(_ old: GoldenHourCountdown, _ new: GoldenHourCountdown) -> Bool {
+            isSettled ? old.isSame(as: new) : old.isNear(new)
+        }
+        let outdated = planned.filter { old in !wanted.contains { covers(old, $0) } }
         // One that is gone although its time has not passed was swiped away: it does not come back. One
         // taken away here does, when its place is shown again.
         var starts = settings.countdown ? (try? StoredData.value(forKey: Self.countdownKey, in: defaults, file: file)) as? [Date] ?? [] : []
@@ -242,18 +259,33 @@ final class AlertStore {
             start < now.addingTimeInterval(-86_400) || outdated.contains { abs($0.golden.start.timeIntervalSince(start)) < 60 }
         }
         defaults.set(starts, forKey: Self.countdownKey)
-        for countdown in outdated { await countdowns.remove(countdown) }
+        // Those with a successor go once that is planned.
+        var replaced = outdated.filter { old in wanted.contains(where: old.isNear) }
+        for countdown in outdated where !replaced.contains(countdown) { await countdowns.remove(countdown) }
         for countdown in planned where countdown.golden.start <= now && !outdated.contains(countdown) {
             await countdowns.followToEnd(countdown)
         }
-        guard !inBackground, !Task.isCancelled else { return }
+        guard !inBackground else { return }
 
-        for countdown in wanted where !planned.contains(where: countdown.isSame) {
+        for countdown in wanted where !planned.contains(where: { covers($0, countdown) }) {
             let known = starts.contains { abs($0.timeIntervalSince(countdown.golden.start)) < 60 }
             guard !known || countdown.appears > now else { continue }
-            guard countdowns.plan(countdown, now: now) else { break }
+            let old = replaced.first(where: countdown.isNear)
+            var isPlanned = countdowns.plan(countdown, now: now)
+            if !isPlanned, !Task.isCancelled, let old {
+                // iOS allows only so many at once.
+                await countdowns.remove(old)
+                isPlanned = countdowns.plan(countdown, now: now)
+            }
+            guard isPlanned else { break }
             if !known { starts.append(countdown.golden.start) }
+            if let old {
+                await countdowns.remove(old)
+                replaced.removeAll { $0 == old }
+            }
         }
+        // The user has just left the app: the next return replaces what is left.
+        starts += replaced.map(\.golden.start)
         defaults.set(starts, forKey: Self.countdownKey)
     }
 
@@ -271,13 +303,16 @@ final class AlertStore {
         )
     }
 
+    private func needsForecasts(_ places: [AlertPlace], currentToo: Bool, now: Date) -> Bool {
+        places.contains { place in
+            (currentToo || place.savedPlaceID != nil) && place.forecast?.isWithin(WeatherForecast.refreshAge, at: now) != true
+        }
+    }
+
     /// Loads the forecasts that are more than three hours old, a few at once. A saved one whose load fails
     /// or takes too long still counts until it is a day old.
     private func loadForecasts(of places: inout [AlertPlace], currentToo: Bool, now: Date) async {
-        var stale = places.enumerated().filter { _, place in
-            (currentToo || place.savedPlaceID != nil) && place.forecast?.isWithin(WeatherForecast.refreshAge, at: now) != true
-        }[...]
-        guard !stale.isEmpty else { return }
+        var stale = places.enumerated().filter { needsForecasts([$0.element], currentToo: currentToo, now: now) }[...]
         let load = load, limit = loadingLimit
         var loaded: [Int: WeatherForecast] = [:]
         await withTaskGroup(of: (index: Int, forecast: WeatherForecast?)?.self) { group in

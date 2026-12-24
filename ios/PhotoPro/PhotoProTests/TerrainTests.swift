@@ -30,6 +30,70 @@ struct TerrainTests {
         #expect(abs(profile.skyline(atAzimuth: 0) + 0.039) < 0.001)
     }
 
+    /// Ground that falls 100 m to a flat plain within one step of the zoom 12 grid, running north to south.
+    private func cliff() -> [ElevationMosaic] {
+        [12, 10, 8].map { zoom in
+            let flat = mosaic(zoom: zoom, metres: 100), width = flat.cols * 256
+            return ElevationMosaic(
+                zoom: zoom, x0: flat.x0, y0: flat.y0, cols: flat.cols, rows: flat.rows,
+                data: flat.data.indices.map { $0 % width < width / 2 ? 100 : 0 }, loadedTiles: flat.loadedTiles
+            )
+        }
+    }
+
+    /// The height data of a viewpoint at the edge of a cliff can be that of its face, with the top as a wall.
+    @Test func aViewpointOnACliffStandsOnItsEdge() throws {
+        let pixel = 360.0 / Double((1 << 12) * 256)
+        // Halfway between a sample on top and one at the foot.
+        let face = TerrainHorizon.skyline(latitude: 0.01, longitude: 0, mosaics: cliff())
+        #expect(face.elevation > 30 && face.elevation < 70)
+        #expect(face.skyline(atAzimuth: 270) > 30)
+        let view = TerrainHorizon.standingSkyline(latitude: 0.01, longitude: 0, mosaics: cliff())
+        #expect(view.standing == .high)
+        #expect(view.elevation == 100)
+        #expect(view.skyline(atAzimuth: 270) < 0.1)
+        // The foot is one tap away, and back.
+        let foot = view.seen(from: .low)
+        #expect(foot.standing == .low && foot.elevation == 0)
+        #expect(foot.skyline(atAzimuth: 270) > 30)
+        #expect(foot.seen(from: .high).elevation == 100)
+        #expect(foot.seen(from: .high).seen(from: .low).standing == .low)
+
+        // On the plain below, as on a beach, the cliff is a wall.
+        let beach = TerrainHorizon.standingSkyline(latitude: 0.01, longitude: 1.2 * pixel, mosaics: cliff())
+        #expect(beach.standing == .low)
+        #expect(beach.skyline(atAzimuth: 270) > 30)
+        // Away from it there is only one level to stand on.
+        for offset in [-6.0, 6] {
+            let flat = TerrainHorizon.standingSkyline(latitude: 0.01, longitude: offset * pixel, mosaics: cliff())
+            #expect(flat.standing == nil && flat.alternatives.isEmpty)
+        }
+    }
+
+    @MainActor
+    @Test func theChosenLevelIsKeptForItsPin() async throws {
+        let suite = "TerrainTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let view = TerrainHorizon.standingSkyline(latitude: 0.01, longitude: 0, mosaics: cliff())
+        let store = HorizonStore(defaults: defaults) { _, _ in view }
+        await store.load(latitude: 0.01, longitude: 0)
+        let key = TerrainKey(latitude: 0.01, longitude: 0)
+        #expect(store.profile(for: key)?.standing == .high)
+        store.stand(.low)
+        #expect(store.profile(for: key)?.standing == .low)
+        #expect(store.profile(for: key)?.elevation == 0)
+
+        let reopened = HorizonStore(defaults: defaults) { _, _ in view }
+        await reopened.load(latitude: 0.01, longitude: 0)
+        #expect(reopened.profile(for: key)?.standing == .low)
+        reopened.stand(.high)
+        #expect(reopened.profile(for: key)?.elevation == 100)
+        // Another pin starts at its own level.
+        await reopened.load(latitude: 0.02, longitude: 0)
+        #expect(reopened.profile(for: TerrainKey(latitude: 0.02, longitude: 0))?.standing == .high)
+    }
+
     /// Open sea from the ray march is the level-ground horizon, so its light is the listed rise and set.
     @Test func openSeaGivesTheListedMoonriseAndMoonset() throws {
         let sea = TerrainHorizon.skyline(latitude: 0, longitude: 0, mosaics: [

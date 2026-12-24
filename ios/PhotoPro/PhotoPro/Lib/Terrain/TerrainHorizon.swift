@@ -23,7 +23,26 @@ struct HorizonProfile: Sendable {
     /// Tiles that could not be read; a retry can fill them.
     var missingTiles = 0
     var hasMissingTiles: Bool { missingTiles > 0 }
+    /// Set on steep ground, where the elevation data cannot tell which level the pin is on.
+    var standing: Standing?
+    /// The same place from the other level.
+    var alternatives: [HorizonProfile] = []
     let id = UUID()
+
+    /// Where someone at the pin stands on steep ground.
+    enum Standing: String, Codable, Sendable {
+        case high
+        case low
+    }
+
+    /// This place seen from `standing`: itself, or the other level.
+    func seen(from standing: Standing?) -> HorizonProfile {
+        guard let standing, standing != self.standing, var other = alternatives.first(where: { $0.standing == standing }) else { return self }
+        var own = self
+        own.alternatives = []
+        other.alternatives = [own]
+        return other
+    }
 
     static func unavailable(latitude: Double, longitude: Double) -> Self {
         Self(latitude: latitude, longitude: longitude, elevation: 0,
@@ -74,7 +93,50 @@ enum TerrainHorizon {
                 wait: &wait
             ))
         }
-        return skyline(latitude: latitude, longitude: longitude, mosaics: mosaics)
+        return standingSkyline(latitude: latitude, longitude: longitude, mosaics: mosaics)
+    }
+
+    /// How far around the pin the ground may be the one it means: about two cells of the elevation data.
+    private static let standingRadius = 75.0
+    /// The skyline has to drop this much (degrees) somewhere from the higher ground.
+    private static let standingDrop: Float = 6
+    /// A pin in the lowest part of the height range around it is at the foot, as on a beach.
+    private static let footShare = 0.3
+
+    /// The skyline from the ground the pin most likely means (ALGORITHM.md → "Standing on steep ground").
+    /// The data has one height every 20 to 40 m, so a viewpoint at the edge of a cliff can come out
+    /// halfway down its face, with the top of the cliff as a wall.
+    static func standingSkyline(latitude: Double, longitude: Double, mosaics: [ElevationMosaic]) -> HorizonProfile {
+        var pin = skyline(latitude: latitude, longitude: longitude, mosaics: mosaics)
+        guard pin.hasElevationData, let fine = mosaics.first else { return pin }
+        typealias Ground = (latitude: Double, longitude: Double, height: Double)
+        var highest: Ground = (latitude, longitude, pin.elevation), lowest = highest
+        for distance in stride(from: 5.0, through: standingRadius, by: 5) {
+            for bearing in stride(from: 0.0, to: 360, by: 15) {
+                let point = Geodesy.destination(from: .init(latitude: latitude, longitude: longitude), bearing: bearing, meters: distance)
+                // Continuous across the date line, as the mosaics are.
+                let east = point.longitude + ((longitude - point.longitude) / 360).rounded() * 360
+                let height = fine.sample(latitude: point.latitude, longitude: east)
+                guard height.isFinite else { continue }
+                if height > highest.height { highest = (point.latitude, east, height) }
+                if height < lowest.height { lowest = (point.latitude, east, height) }
+            }
+        }
+        guard highest.height - pin.elevation >= 4 else { return pin }
+        var high = skyline(latitude: highest.latitude, longitude: highest.longitude, mosaics: mosaics)
+        guard high.hasElevationData, zip(pin.angles, high.angles).contains(where: { $0 - $1 >= standingDrop }) else { return pin }
+
+        high.standing = .high
+        if pin.elevation - lowest.height < footShare * (highest.height - lowest.height) {
+            pin.standing = .low
+            pin.alternatives = [high]
+            return pin
+        }
+        var low = skyline(latitude: lowest.latitude, longitude: lowest.longitude, mosaics: mosaics)
+        guard low.hasElevationData else { return high }
+        low.standing = .low
+        high.alternatives = [low]
+        return high
     }
 
     /// The ray march itself (pure; `mosaics` are zoom 12, 10 and 8).

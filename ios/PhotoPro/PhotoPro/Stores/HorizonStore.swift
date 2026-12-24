@@ -32,6 +32,17 @@ final class HorizonStore {
     private static let maxProfiles = 12
     /// Missing tiles are requested again on Retry, or on a later visit after this pause.
     static let retryInterval: TimeInterval = 5 * 60
+    /// The level the user chose for a pin on steep ground, the latest last.
+    @ObservationIgnored private var standings: [ChosenStanding]
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let standingsKey = "photopro-standings"
+    private static let maxStandings = 50
+
+    private struct ChosenStanding: Codable {
+        let latitude: Double
+        let longitude: Double
+        let standing: HorizonProfile.Standing
+    }
 
     private struct Entry {
         var profile: HorizonProfile
@@ -39,8 +50,23 @@ final class HorizonStore {
         var requested: Date
     }
 
-    init(compute: @escaping Compute = { await TerrainHorizon.compute(latitude: $0, longitude: $1) }) {
+    init(defaults: UserDefaults = .standard, compute: @escaping Compute = { await TerrainHorizon.compute(latitude: $0, longitude: $1) }) {
         self.compute = compute
+        self.defaults = defaults
+        standings = defaults.data(forKey: Self.standingsKey).flatMap { try? JSONDecoder().decode([ChosenStanding].self, from: $0) } ?? []
+    }
+
+    /// The user says which level of steep ground the current pin is on. It stays so for this pin.
+    func stand(_ standing: HorizonProfile.Standing) {
+        guard let key = currentKey, let entry = cache[key], entry.profile.standing != standing else { return }
+        let profile = entry.profile.seen(from: standing)
+        guard profile.standing == standing else { return }
+        standings.removeAll { $0.latitude == key.latitude && $0.longitude == key.longitude }
+        standings.append(ChosenStanding(latitude: key.latitude, longitude: key.longitude, standing: standing))
+        standings = standings.suffix(Self.maxStandings)
+        defaults.set(try? JSONEncoder().encode(standings), forKey: Self.standingsKey)
+        cache[key]?.profile = profile
+        state = .loaded(profile)
     }
 
     /// Avoid displaying another location's result or failure while switching pins.
@@ -114,6 +140,7 @@ final class HorizonStore {
     }
 
     private func apply(_ profile: HorizonProfile, for key: TerrainKey, requested: Date) {
+        let profile = profile.seen(from: standings.last { $0.latitude == key.latitude && $0.longitude == key.longitude }?.standing)
         let cached = cache[key]
         guard profile.hasElevationData else {
             state = cached.map { .loaded($0.profile) } ?? .failed

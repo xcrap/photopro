@@ -16,7 +16,7 @@ struct Verdict: View {
                     Text(Self.headline(choices, live: plan.isLive, now: plan.now, zone: zone))
                         .font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(best.window.conditions.summary)
+                    Text(Self.reason(choices, live: plan.isLive, now: plan.now, zone: zone)?.window.conditions.summary ?? "")
                         .font(.subheadline)
                         .foregroundStyle(Theme.primary)
                 }
@@ -88,6 +88,15 @@ struct Verdict: View {
         let hasNight = choices.contains { $0.window.profile == .night }
         if sunDays.contains(1) { return hasNight ? "Poor light tonight and tomorrow" : "Poor light tomorrow" }
         return hasNight ? "Poor sky tonight" : "Poor light in the next days"
+    }
+
+    /// The score whose summary explains the headline: the highest one that the headline is about.
+    static func reason(_ choices: [ShootingForecast.Choice], live: Bool, now: Date, zone: TimeZone) -> ShootingForecast.Choice? {
+        guard let best = best(of: choices), live, best.window.score < 50 else { return best(of: choices) }
+        let today = choices.filter {
+            $0.window.profile.isSunEvent && AstroDateHelper.dayDifference(from: now, to: $0.window.bestTime, in: zone) == 0
+        }
+        return self.best(of: today) ?? best
     }
 
     /// The best moment of one of `days`. While last evening's night still runs, it is the one called

@@ -378,10 +378,95 @@ struct LocationStoreTests {
             #expect(location.displayName == "Lake cabin")
             #expect(makeStore(defaults).displayName == "Lake cabin")
 
-            // Moved elsewhere, it is no longer the place on screen.
+            // The app goes along when its coordinates are corrected.
             location.updateSavedLocation(id: cabin.id, name: "Old cabin", latitude: 46.7, longitude: 8.1)
-            #expect(location.displayName == "Lake cabin")
-            #expect(location.latitude == 46.6242)
+            #expect(location.displayName == "Old cabin")
+            #expect(location.latitude == 46.7 && location.longitude == 8.1)
+            #expect(makeStore(defaults).latitude == 46.7)
+
+            // A GPS position stays where the iPhone is.
+            location.setGpsEnabled(true)
+            location.updateSavedLocation(id: cabin.id, name: "New cabin", latitude: 46.8, longitude: 8.2)
+            #expect(location.latitude == 46.7)
+        }
+    }
+
+    @Test func aSpotSavedWhileInUseShowsItsNewName() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            location.setGpsEnabled(false)
+            location.setLocation(lat: 38.78, lon: -9.5, name: "Colares", timeZoneIdentifier: "Europe/Lisbon")
+            location.addSavedLocation(name: "Beach", latitude: 38.7, longitude: -9.4)
+            #expect(location.displayName == "Colares")
+            location.addSavedLocation(name: "Lighthouse", latitude: 38.78, longitude: -9.5)
+            #expect(location.displayName == "Lighthouse")
+            #expect(makeStore(defaults).displayName == "Lighthouse")
+        }
+    }
+
+    // MARK: - Names and rough positions
+
+    @Test func theFirstNameThatSaysSomethingCounts() {
+        // Far from any town MapKit answers with an empty city.
+        #expect(LocationStore.placeName(in: ["", "", "Sossusvlei"]) == "Sossusvlei")
+        #expect(LocationStore.placeName(in: [nil, " ", "Sossusvlei"]) == "Sossusvlei")
+        #expect(LocationStore.placeName(in: ["Lisbon, Portugal", "Lisbon", "Rua Augusta"]) == "Lisbon, Portugal")
+        #expect(LocationStore.placeName(in: ["", nil]) == nil)
+    }
+
+    @Test func aGpsMoveWithoutASignalKeepsTheNameOfTheArea() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Europe/Lisbon", placeName: "Sintra"))
+            location.handleLocationUpdate(latitude: 38.79, longitude: -9.39, accuracy: 10, takenAt: Date(), approximate: false)
+            await waitUntil { location.displayName == "Sintra" }
+            #expect(!location.isResolvingName)
+
+            // Offline from here on: the next launch finds no names.
+            let offline = makeStore(defaults)
+            offline.handleLocationUpdate(latitude: 38.78, longitude: -9.49, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(offline.displayName == "Sintra")
+            #expect(offline.isResolvingName)
+            await waitUntil { !offline.isResolvingName }
+            #expect(offline.displayName == "Sintra")
+
+            // Too far to be called Sintra, or somewhere the user picked.
+            let far = makeStore(defaults)
+            far.handleLocationUpdate(latitude: 38.45, longitude: -9.1, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(far.displayName == "38.4500°, -9.1000°")
+            let picked = makeStore(defaults)
+            picked.useMapPoint(latitude: 38.75, longitude: -9.47)
+            #expect(picked.displayName.hasPrefix("38.7"))
+
+            // With a signal the spot gets its own name.
+            let online = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Europe/Lisbon", placeName: "Colares"))
+            online.handleLocationUpdate(latitude: 38.80, longitude: -9.45, accuracy: 10, takenAt: Date(), approximate: false)
+            await waitUntil { online.displayName == "Colares" }
+            #expect(online.displayName == "Colares")
+        }
+    }
+
+    @Test func aRoughFixSaysItIsApproximate() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let now = Date()
+            @MainActor func fix(_ latitude: Double, _ accuracy: Double) {
+                location.handleLocationUpdate(latitude: latitude, longitude: 8.0414, accuracy: accuracy, takenAt: now, approximate: false)
+            }
+            fix(46.6242, 2_000)
+            #expect(location.isApproximate)
+            // The next return asks for a better one.
+            #expect(location.isFixStale(now: now))
+            fix(46.6250, 1_500)
+            #expect(location.isApproximate)
+            fix(46.6243, 20)
+            #expect(!location.isApproximate)
+            #expect(!location.isFixStale(now: now))
+            // A rough one beside a good position does not make that worse.
+            fix(46.6250, 2_000)
+            #expect(!location.isApproximate)
+            #expect(location.latitude == 46.6242 || location.latitude == 46.6243)
+            fix(46.8, 2_000)
+            #expect(location.isApproximate)
         }
     }
 

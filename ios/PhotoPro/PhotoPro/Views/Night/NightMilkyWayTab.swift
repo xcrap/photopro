@@ -256,6 +256,7 @@ private struct SkylineNote: View {
                 Text("Times are for a level horizon.")
                 TerrainUnavailableView()
             case .loaded(let profile):
+                StandingPicker(profile: profile)
                 Text("The skyline comes from elevation data, without trees and buildings.")
                 if location.isApproximate {
                     Text("Your location is approximate, so the skyline is an estimate.")

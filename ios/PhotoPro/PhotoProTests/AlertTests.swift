@@ -95,12 +95,21 @@ struct GoodLightAlertTests {
     @Test func aNightIsAnnouncedInTheEveningNotAfterBedtime() throws {
         // Clear only from 02:00 to 04:59, so the best hour is deep in the night.
         let zone = TimeZone(identifier: newYork.zone)!
-        let place = try place { (2...4).contains(AstroDateHelper.calendar(for: zone).component(.hour, from: $0)) ? .clear : .overcast }
-        let alert = try #require(plan([place]).first)
+        func isDeepNight(_ date: Date) -> Bool { (2...4).contains(AstroDateHelper.calendar(for: zone).component(.hour, from: date)) }
+        // Near new moon. The same sky two weeks earlier is moonlit, which is no good night.
+        let now = morning.addingTimeInterval(14 * 86_400)
+        var dark = try place { _ in .overcast }
+        dark.forecast = try makeForecast(
+            latitude: newYork.latitude, longitude: newYork.longitude, zone: newYork.zone, from: midnight.addingTimeInterval(14 * 86_400),
+            fetchedAt: now
+        ) { isDeepNight($0) ? .clear : .overcast }
+        let alert = try #require(plan([dark], now: now).first)
         #expect(alert.title.hasPrefix("Night sky scores "))
-        #expect(alert.fireDate == ISODate.parse("2026-12-23T01:00:00Z")) // 20:00
+        #expect(alert.body.contains("Best from 02:00"))
+        #expect(alert.fireDate == ISODate.parse("2027-01-06T01:00:00Z")) // 20:00
         #expect(alert.target.time > alert.fireDate.addingTimeInterval(5 * 3600))
-        #expect(alert.id == "goodLight-2026-12-22")
+        #expect(alert.id == "goodLight-2027-01-05")
+        #expect(try plan([place { isDeepNight($0) ? .clear : .overcast }]).isEmpty)
     }
 
     @Test func aGoodSunriseIsAnnouncedTheEveningBefore() throws {
@@ -523,6 +532,26 @@ struct AlertStoreTests {
         }
     }
 
+    /// On a slow connection the forecasts can take 20 seconds.
+    @Test func whatIsSwitchedOffIsTakenBackBeforeTheForecastsLoad() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter(), loads = Loads()
+            let store = slowStore(defaults, center, loads, now: morning, takes: .milliseconds(1500))
+            await store.setOn(true)
+            store.update { $0.goldenHour = true }
+            await store.refresh(context(nil), now: morning)
+            await store.refresh(context(here), now: morning)
+            #expect(center.waiting.contains { $0.id.hasPrefix("goldenHour") })
+            store.update { $0.goldenHour = false }
+            let refresh = Task { await store.refresh(context(here), inBackground: true, now: morning) }
+            for _ in 0..<100 where await loads.latitudes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(!center.waiting.contains { $0.id.hasPrefix("goldenHour") })
+            #expect(!center.waiting.contains { $0.id.hasPrefix("goodLight") })
+            await refresh.value
+            #expect(center.waiting.contains { $0.id.hasPrefix("goodLight") })
+        }
+    }
+
     @Test func theNewerOfTwoOverlappingPlansCounts() async throws {
         try await withDefaults { defaults in
             let center = FakeCenter()
@@ -533,7 +562,8 @@ struct AlertStoreTests {
             store.update { $0.goodLight = false }
             await store.refresh(context(beach), now: morning)
             await older.value
-            #expect(center.schedules == 1)
+            // Once by each before its forecasts, and never by the older one after them.
+            #expect(center.schedules == 2)
             #expect(!center.waiting.isEmpty && center.waiting.allSatisfy { $0.target.place?.name == "Beach" })
         }
     }
@@ -600,7 +630,8 @@ struct AlertStoreTests {
             let stalled = slowStore(defaults, center, stalledLoads, now: later, takes: .seconds(60), limit: .milliseconds(200))
             await stalled.refresh(context(here, saved: places), inBackground: true, now: later)
             #expect(await stalledLoads.latitudes.count == 4)
-            #expect(center.schedules == 2)
+            // Both times once with the forecasts at hand and once after loading.
+            #expect(center.schedules == 4)
             #expect(ContinuousClock.now - start < .seconds(20))
             #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
         }

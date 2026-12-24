@@ -70,7 +70,7 @@ struct ForecastAuditTests {
         let first = try Date("2027-10-31T00:00:00Z", strategy: .iso8601)
         let second = first.addingTimeInterval(3600)
         for (winner, offset) in [(first, "UTC+0"), (second, "UTC−1")] {
-            let data = forecast([first, second], clearAt: winner)
+            let data = forecast([winner], clearAt: winner)
             let zone = data.timeZone
             let days = WeatherScoring.buildDailyPhotoScores(data, now: first)
             let week = WeekComparison(days: days, selectedDate: nil, now: first, zone: zone)

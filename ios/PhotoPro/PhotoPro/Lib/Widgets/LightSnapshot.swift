@@ -8,6 +8,8 @@ struct LightSnapshot: Sendable {
     /// The next changes of light, today's and then tomorrow's. Empty when there are none.
     let events: [LightEvent]
     let golden: GoldenHour?
+    /// Near the poles the Sun can stay in the golden hour around the clock.
+    let isGoldenAllDay: Bool
     /// Why there are no changes of light, on a polar day or night.
     let polarMessage: String?
     /// The best scores left this evening and the next sunrise's, today or tomorrow. None without a
@@ -31,6 +33,7 @@ struct LightSnapshot: Sendable {
         self.zone = zone
         events = Array(LightEvent.upcoming(sun, after: date).prefix(4))
         golden = GoldenHour.next(sun, after: date)
+        isGoldenAllDay = golden == nil && sun.solar.goldenHourSpan == .allDayAndNight
         polarMessage = sun.polarState.message
         let days = Self.days(forecast, at: date, zone: zone)
         func score(_ profile: WeatherProfile, in days: [DailyPhotoScore]) -> Int? {

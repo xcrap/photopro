@@ -40,7 +40,7 @@ enum UITestLaunch {
     }
 
     static func horizonStore() -> HorizonStore {
-        HorizonStore { latitude, longitude in
+        HorizonStore(defaults: defaults) { latitude, longitude in
             let rays = HorizonProfile.rayCount
             return HorizonProfile(
                 latitude: latitude, longitude: longitude, elevation: 10,

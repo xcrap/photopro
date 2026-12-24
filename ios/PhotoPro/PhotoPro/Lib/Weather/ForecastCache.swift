@@ -15,6 +15,12 @@ struct ForecastCache {
         return saved
     }
 
+    /// The widgets load forecasts too. The scores and alerts then use the same one.
+    func adopt(_ forecast: WeatherForecast?) {
+        guard let forecast, forecast.fetchedAt > all()[forecast.cacheKey]?.fetchedAt ?? 0 else { return }
+        save(forecast)
+    }
+
     func save(_ forecast: WeatherForecast, now: Date = Date()) {
         var saved = all()
         saved[forecast.cacheKey] = forecast

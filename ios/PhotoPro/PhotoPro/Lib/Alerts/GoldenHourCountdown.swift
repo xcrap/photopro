@@ -33,6 +33,11 @@ struct GoldenHourCountdown: Equatable, Sendable {
         attributes == other.attributes && golden.isMorning == other.golden.isMorning
             && abs(golden.start.timeIntervalSince(other.golden.start)) < 60
     }
+
+    /// The same golden hour as seen from a place nearby, or under another name.
+    func isNear(_ other: Self) -> Bool {
+        golden.isMorning == other.golden.isMorning && abs(golden.start.timeIntervalSince(other.golden.start)) < 300
+    }
 }
 
 /// iOS's Live Activities, as `AlertStore` needs them. The tests use one of their own.

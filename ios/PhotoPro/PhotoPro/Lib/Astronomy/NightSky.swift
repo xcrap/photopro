@@ -42,28 +42,33 @@ struct NightSky: Sendable {
         .filter { $0.time > start && $0.time < end }
     }
 
-    /// Local noon of the evening that counts at `now`: yesterday's until the Sun is up.
+    /// Local noon of the evening that counts at `now`: yesterday's until its night is over for stars, as
+    /// for the scores on Home and in Week.
     static func evening(at now: Date, latitude: Double, longitude: Double, timeZone: TimeZone) -> Date {
         let noon = AstroDateHelper.localNoon(for: now, in: timeZone)
         let today = SunCalculator.getSunTimes(date: noon, lat: latitude, lon: longitude, timeZone: timeZone)
-        guard let end = today.sunrise ?? (today.polarState == .alwaysDown ? noon : nil), now < end else { return noon }
+        guard let end = SunCalculator.nightEnd(today, on: noon, timeZone: timeZone), now < end else { return noon }
         return AstroDateHelper.addDays(-1, to: noon, in: timeZone)
     }
 
     /// "5h 12m fully dark without the Moon", or why there is none.
     var darkSummary: String {
-        let dark = sky.bands.filter { $0.light == .night }.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
         guard dark >= Self.shortestDark else { return "The sky does not get fully dark" }
         let free = sky.darkWithoutMoon
         guard free >= Self.shortestDark else { return "The Moon is up through the dark hours" }
         return "\(Formatting.formatDuration(minutes: free / 60)) fully dark without the Moon"
     }
 
-    /// The night in a few words. The score gives the Moon little weight and twilight none, so high
-    /// points alone do not make a night for stars.
+    /// The night in a few words. The score counts the Moon but not twilight, so high points alone do not
+    /// make a night for stars.
     func title(for conditions: ScoredConditions) -> String {
-        conditions.score >= 50 && sky.darkWithoutMoon < Self.shortestDark
+        conditions.score >= 50 && dark < Self.shortestDark
             ? "\(conditions.rating) weather, bright sky" : "\(conditions.rating) night for stars"
+    }
+
+    /// The time with the Sun at least 18° down.
+    private var dark: TimeInterval {
+        sky.bands.filter { $0.light == .night }.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
     }
 
     /// Why a night with a forecast has no score. Scores need a whole hour with the Sun 6° down that is

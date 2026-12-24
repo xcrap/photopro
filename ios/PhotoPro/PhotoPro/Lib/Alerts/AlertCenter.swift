@@ -34,6 +34,7 @@ struct SystemAlertCenter: AlertCenter {
     func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] {
         Self.plans += 1
         let plan = Self.plans
+        await removeOldOnes()
         let wanted = Set(alerts.map(\.id))
         let waiting = await center.pendingNotificationRequests().map(\.identifier)
         guard plan == Self.plans else { return [] }
@@ -56,6 +57,14 @@ struct SystemAlertCenter: AlertCenter {
             }
         }
         return taken
+    }
+
+    /// Takes sent alerts out of Notification Center once there is nothing left to go out for.
+    private func removeOldOnes() async {
+        let old = await center.deliveredNotifications().filter {
+            AlertRouter.target(in: $0.request.content.userInfo).map { $0.time < Date(timeIntervalSinceNow: -6 * 3600) } ?? false
+        }
+        center.removeDeliveredNotifications(withIdentifiers: old.map(\.request.identifier))
     }
 }
 

@@ -22,7 +22,8 @@ struct HomePage: View {
         let reference = plan.eventsStart(in: zone)
         let query = OpportunityQuery(location: location, plan: plan)
         let next = opportunities.upcoming(for: query, from: reference, live: plan.isLive)?.first
-        let full = FullMoonFinder.findFullMoons(startDate: plan.moonsStart(in: zone), months: 2, timeZone: zone).first
+        let fullMoons = FullMoonFinder.findFullMoons(startDate: plan.moonsStart(in: zone), months: 3, timeZone: zone)
+        let full = fullMoons.first
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -50,7 +51,7 @@ struct HomePage: View {
                     ObservatoryHeading("Next alignment")
                     OpportunityCard(item: RankedOpportunity(event: next, weather: weather))
                 }
-                UpcomingEventsList(reference: reference, full: full)
+                UpcomingEventsList(reference: reference, fullMoons: fullMoons)
                     .padding(.top, Theme.spacingXL)
                 if !weather.getTopDays(count: 1).isEmpty {
                     BestDays().padding(.top, Theme.spacingLG)
@@ -89,7 +90,7 @@ private struct HomeTimeline: View {
             PolarNotice(message: message).padding(.top, Theme.spacingLG)
         }
         LightTimeline(events: block)
-        if plan.isLive, alerts.isCountdownAllowed, GoldenHour.next(sun, after: date) != nil {
+        if plan.isLive, alerts.isCountdownAllowed, (sun.samples + sun.tomorrow.samples).contains(where: { !GoldenHour.both(on: $0).isEmpty }) {
             Toggle(isOn: Binding { alerts.settings.countdown } set: { on in alerts.update { $0.countdown = on } }) {
                 Label("Golden hour on the Lock Screen", systemImage: "timer")
                     .font(.subheadline)
@@ -180,35 +181,52 @@ private struct MoonRow: View {
 
 private struct UpcomingEventsList: View {
     let reference: Date
-    let full: FullMoonEvent?
+    let fullMoons: [FullMoonEvent]
     @Environment(LocationStore.self) private var location
     @Environment(PlanningStore.self) private var plan
 
-    private var events: [NextEvent] {
-        var items: [NextEvent] = []
-        if let full {
-            items.append(NextEvent(date: full.date, title: full.folkName, type: full.isSupermoon ? "Supermoon" : "Full moon",
-                                   icon: "moon.circle.fill", eventType: .fullMoon(full)))
+    /// The evening of the night that counts as tonight.
+    private var tonight: Date {
+        NightSky.evening(at: reference, latitude: location.latitude, longitude: location.longitude, timeZone: location.timeZone)
+    }
+
+    /// The next of each, leaving out a full moon or shower whose night is over.
+    private func events(from tonight: Date) -> [NextEvent] {
+        let zone = location.timeZone
+        func isAhead(_ evening: Date) -> Bool {
+            !plan.isLive || AstroDateHelper.dayDifference(from: tonight, to: evening, in: zone) >= 0
         }
-        if let meteor = MeteorCalculator.getNextMeteorShower(fromDate: reference, userLatitude: location.latitude, timeZone: location.timeZone, includingRecentPeaks: true) {
+        var items: [NextEvent] = []
+        if let full = fullMoons.first(where: { isAhead(FullMoonNight.evening(of: $0.date, in: zone)) }) {
+            items.append(NextEvent(date: full.date, title: full.folkName, type: full.isSupermoon ? "Supermoon" : "Full moon",
+                                   icon: "moon.circle.fill", eventType: .fullMoon(full), evening: FullMoonNight.evening(of: full.date, in: zone)))
+        }
+        let showers = MeteorCalculator.getUpcomingMeteorShowers(
+            fromDate: reference, months: 12, userLatitude: location.latitude, timeZone: zone, includingRecentPeaks: true
+        ).filter { $0.maxRadiantAltitude != nil }
+        for meteor in showers {
+            let evening = MeteorCalculator.nightNearPeak(of: meteor, longitude: location.longitude).evening
+            guard isAhead(evening) else { continue }
             items.append(NextEvent(date: meteor.peakDate, title: meteor.name, type: "Meteor shower, ZHR \(meteor.zhr)",
-                                   icon: "sparkles", eventType: .meteorShower(meteor)))
+                                   icon: "sparkles", eventType: .meteorShower(meteor), evening: evening))
+            break
         }
         if let comet = CometCalculator.getComets(userLatitude: location.latitude, now: reference).first {
             items.append(NextEvent(date: comet.peakDate, title: comet.name,
                                    type: "Comet peak, magnitude \(String(format: "%.1f", comet.peakMagnitude))", icon: "wind", eventType: .comet(comet)))
         }
-        return items.sorted { $0.date < $1.date }
+        return items.sorted { ($0.evening ?? $0.date) < ($1.evening ?? $1.date) }
     }
 
     var body: some View {
+        let tonight = tonight
         VStack(alignment: .leading, spacing: Theme.spacingLG) {
             Text("Sky calendar").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(events) { event in
+            ForEach(events(from: tonight)) { event in
                 HStack(alignment: .firstTextBaseline, spacing: Theme.spacingMD) {
                     Image(systemName: event.icon).foregroundStyle(Theme.primary).frame(width: 24)
                     VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                        Text(event.dayLabel(from: reference, live: plan.isLive, timeZone: location.timeZone))
+                        Text(event.dayLabel(from: reference, tonight: tonight, live: plan.isLive, timeZone: location.timeZone))
                             .font(.caption.weight(.medium)).foregroundStyle(Theme.primary)
                         Text(event.title).font(.body.weight(.semibold))
                         Text(event.type).font(.subheadline).foregroundStyle(Theme.mutedForeground)

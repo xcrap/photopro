@@ -13,12 +13,15 @@ private let storageKey = "photopro-location"
 /// A copy of the last stored data that could not be read in full, kept before it is overwritten.
 private let backupKey = "photopro-location-backup"
 
-/// A move shorter than this keeps the previous zone until the new location's zone is known.
+/// A move shorter than this keeps the previous zone, and for GPS the previous name, until the new
+/// location's own are known.
 private let provisionalZoneDistance: CLLocationDistance = 20_000
 /// A GPS fix older than this is refreshed when the app returns to the foreground.
 private let staleFixAge: TimeInterval = 10 * 60
 /// A refreshed fix this close to the shown spot is the same place.
 private let sameSpotDistance: CLLocationDistance = 150
+/// A GPS fix less accurate than this only gives the area, as with Precise Location off.
+private let roughAccuracy: CLLocationAccuracy = 500
 
 @MainActor
 @Observable
@@ -51,8 +54,17 @@ final class LocationStore {
     private(set) var timeZoneSource: TimeZoneSource = .coordinates
     /// Reverse geocoding of the current coordinates has not finished yet.
     private var geocodePending = false
-    /// The last GPS fix came with Precise Location off.
+    /// The shown GPS spot came from a fix with Precise Location off, or from a rough one.
     private var approximateFix = false
+    /// Where the looked-up `name` was found, if it was. After a GPS move nearby it stands in until the
+    /// new spot has a name: without a signal, "Sintra" says more in an alert than coordinates.
+    private var nameSpot: Spot?
+
+    struct Spot: Codable, Sendable {
+        var latitude: Double
+        var longitude: Double
+        var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
+    }
 
     enum TimeZoneSource: String, Codable, Sendable {
         case coordinates
@@ -93,7 +105,8 @@ final class LocationStore {
         timeZoneIdentifier != nil && timeZoneSource == .unknown && !geocodePending
     }
 
-    /// The location is a GPS fix taken with Precise Location off, so it can be kilometres out.
+    /// The location is a GPS fix that can be kilometres out: Precise Location is off, or there was no
+    /// better one.
     var isApproximate: Bool {
         gpsEnabled && gpsStatus == .granted && approximateFix
     }
@@ -109,9 +122,14 @@ final class LocationStore {
         return name
     }
 
-    /// No place name was found yet. Typed coordinates ("Manual") stay as they are.
+    /// The shown name, or the coordinates in its place, is about to be replaced.
+    var isResolvingName: Bool { geocodePending && nameFromGeocoding && needsPlaceName }
+
+    /// No name was found for this spot yet: there is none, or it is that of a spot nearby. Typed
+    /// coordinates ("Manual") stay as they are.
     private var needsPlaceName: Bool {
-        realName == nil && name != "Manual"
+        guard realName != nil else { return name != "Manual" }
+        return nameSpot.map { $0.key != coordinateKey } ?? false
     }
 
     var statusDescription: String {
@@ -165,10 +183,15 @@ final class LocationStore {
               let item = (try? await request.mapItems)?.first else { return nil }
         return ReverseGeocode(
             timeZoneIdentifier: item.timeZone?.identifier,
-            placeName: item.addressRepresentations?.cityWithContext
-                ?? item.addressRepresentations?.cityName
-                ?? item.name
+            placeName: placeName(in: [
+                item.addressRepresentations?.cityWithContext, item.addressRepresentations?.cityName, item.name
+            ])
         )
+    }
+
+    /// The first that says something. Far from any town MapKit gives an empty city and a name.
+    nonisolated static func placeName(in names: [String?]) -> String? {
+        names.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
     }
 
     // MARK: - Location Management
@@ -188,16 +211,20 @@ final class LocationStore {
         move(lat: lat, lon: lon, name: name, timeZoneIdentifier: timeZoneIdentifier, resolveName: resolveName)
     }
 
-    private func move(lat: Double, lon: Double, name: String?, timeZoneIdentifier: String? = nil, resolveName: Bool) {
+    /// - Parameter nameSpot: where `name` was looked up, when that was elsewhere or earlier.
+    private func move(
+        lat: Double, lon: Double, name: String?, nameSpot: Spot? = nil, timeZoneIdentifier: String? = nil, resolveName: Bool
+    ) {
         let newKey = LocationKey.make(latitude: lat, longitude: lon)
         let coordinatesChanged = newKey != coordinateKey
-        let previousName = realName
+        let previousName = realName, previousSpot = self.nameSpot
         let distance = CLLocation(latitude: latitude, longitude: longitude)
             .distance(from: CLLocation(latitude: lat, longitude: lon))
 
         latitude = lat
         longitude = lon
         self.name = name
+        self.nameSpot = nameSpot
         if !resolveName, name != nil { nameFromGeocoding = false }
 
         if let timeZoneIdentifier, TimeZone(identifier: timeZoneIdentifier) != nil {
@@ -228,9 +255,9 @@ final class LocationStore {
             // The same spot, such as a nudged pin: keep its name, or look one up.
             if let previousName {
                 self.name = previousName
-            } else {
-                scheduleReverseGeocode(resolveName: true)
+                self.nameSpot = previousSpot
             }
+            if needsPlaceName { scheduleReverseGeocode(resolveName: true) }
         }
         saveToStorage()
     }
@@ -267,6 +294,7 @@ final class LocationStore {
             }
             if self.nameFromGeocoding, let placeName = result?.placeName {
                 self.name = placeName
+                self.nameSpot = Spot(latitude: lat, longitude: lon)
                 self.saveToStorage()
             }
         }
@@ -337,6 +365,7 @@ final class LocationStore {
         latitude = defaultLatitude
         longitude = defaultLongitude
         name = defaultName
+        nameSpot = nil
         isGpsLocation = false
         cancelReverseGeocode()
         timeZoneIdentifier = defaultZone
@@ -365,14 +394,15 @@ final class LocationStore {
             timeZoneIdentifier: timeZoneIdentifier
         )
         savedLocations.append(location)
+        // The spot on screen takes the name it was just given. A GPS position keeps the name of its place.
+        if !gpsEnabled, location.key == coordinateKey { rename(to: name) }
         saveToStorage()
     }
 
     func updateSavedLocation(id: String, name: String, latitude: Double, longitude: Double) {
         if let index = savedLocations.firstIndex(where: { $0.id == id }) {
             let old = savedLocations[index]
-            let sameCoordinates = LocationKey.make(latitude: old.latitude, longitude: old.longitude)
-                == LocationKey.make(latitude: latitude, longitude: longitude)
+            let sameCoordinates = old.key == LocationKey.make(latitude: latitude, longitude: longitude)
             savedLocations[index] = SavedLocation(
                 id: id,
                 name: name,
@@ -380,12 +410,22 @@ final class LocationStore {
                 longitude: longitude,
                 timeZoneIdentifier: sameCoordinates ? old.timeZoneIdentifier : nil
             )
-            // The place in use takes its new name along.
-            if sameCoordinates, self.name == old.name, coordinateKey == LocationKey.make(latitude: latitude, longitude: longitude) {
-                self.name = name
+            // The place in use follows the change. A GPS position only takes the new name.
+            if self.name == old.name, coordinateKey == old.key {
+                if !gpsEnabled {
+                    setLocation(lat: latitude, lon: longitude, name: name, timeZoneIdentifier: savedLocations[index].timeZoneIdentifier)
+                } else if sameCoordinates {
+                    rename(to: name)
+                }
             }
             saveToStorage()
         }
+    }
+
+    private func rename(to name: String) {
+        self.name = name
+        nameSpot = nil
+        nameFromGeocoding = false
     }
 
     func removeSavedLocation(id: String) {
@@ -471,7 +511,7 @@ final class LocationStore {
         // Core Location marks coordinates it could not determine with a negative accuracy.
         guard accuracy >= 0 else { return handleLocationError() }
         gpsStatus = .granted
-        approximateFix = approximate
+        let isRough = accuracy > roughAccuracy
         let staysOnSameSpot = isGpsLocation && !wantsExactFix
         wantsExactFix = false
 
@@ -481,18 +521,27 @@ final class LocationStore {
         let distance = CLLocation(latitude: latitude, longitude: longitude)
             .distance(from: CLLocation(latitude: lat, longitude: lon))
         if staysOnSameSpot, Self.isSameSpot(distance: distance, accuracy: accuracy) {
+            // A rough fix near the shown spot does not make that one worse, nor better.
+            if approximate || !isRough { approximateFix = approximate }
             // A coarse fix cannot tell a real move from its own error: ask again on the next return.
             if approximate || accuracy <= sameSpotDistance { lastFix = timestamp }
             if needsPlaceName, !geocodePending { scheduleReverseGeocode(resolveName: true) }
             return
         }
-        lastFix = timestamp
+        // A rough fix counts until the next return, which asks for a better one.
+        lastFix = isRough && !approximate ? nil : timestamp
+        approximateFix = approximate || isRough
         isGpsLocation = true
         if distance > 0 { gpsMoves += 1 }
 
         // Same 3-decimal key: keep the name and time zone (no reverse geocoding on jitter).
         let sameKey = LocationKey.make(latitude: lat, longitude: lon) == coordinateKey
-        move(lat: lat, lon: lon, name: sameKey ? realName : nil, resolveName: !sameKey || realName == nil)
+        let keepsName = sameKey || nameSpot.map {
+            CLLocation(latitude: $0.latitude, longitude: $0.longitude)
+                .distance(from: CLLocation(latitude: lat, longitude: lon)) < provisionalZoneDistance
+        } ?? false
+        move(lat: lat, lon: lon, name: keepsName ? realName : nil, nameSpot: keepsName ? nameSpot : nil,
+             resolveName: !sameKey || needsPlaceName)
     }
 
     /// Whether a GPS fix `distance` metres from the shown GPS spot leaves the location alone:
@@ -518,12 +567,14 @@ final class LocationStore {
         var timeZoneSource: TimeZoneSource?
         /// Missing in data from earlier builds, where a GPS spot cannot be told from a picked one.
         var isGpsLocation: Bool?
+        /// Missing in data from earlier builds and for a name that was not looked up.
+        var nameSpot: Spot?
         /// Something in the stored data could not be read, so the next save would lose it.
         var isLossy = false
 
         fileprivate enum CodingKeys: String, CodingKey {
             case latitude, longitude, name, gpsEnabled, savedLocations, timeZoneIdentifier, timeZoneSource,
-                 isGpsLocation
+                 isGpsLocation, nameSpot
         }
     }
 
@@ -537,7 +588,8 @@ final class LocationStore {
             savedLocations: savedLocations,
             timeZoneIdentifier: timeZoneIdentifier,
             timeZoneSource: timeZoneSource,
-            isGpsLocation: isGpsLocation
+            isGpsLocation: isGpsLocation,
+            nameSpot: nameSpot
         )
         if let data = try? JSONEncoder().encode(state) {
             defaults.set(data, forKey: storageKey)
@@ -567,6 +619,7 @@ final class LocationStore {
         latitude = state.latitude
         longitude = state.longitude
         name = state.name
+        nameSpot = state.nameSpot
         gpsEnabled = state.gpsEnabled
         savedLocations = state.savedLocations
         isGpsLocation = state.isGpsLocation ?? false
@@ -600,6 +653,7 @@ extension LocationStore.StoredState {
             timeZoneIdentifier = container.lenient(String.self, forKey: .timeZoneIdentifier, lossy: &lossy)
             timeZoneSource = container.lenient(LocationStore.TimeZoneSource.self, forKey: .timeZoneSource, lossy: &lossy)
             isGpsLocation = container.lenient(Bool.self, forKey: .isGpsLocation, lossy: &lossy)
+            nameSpot = container.lenient(LocationStore.Spot.self, forKey: .nameSpot, lossy: &lossy)
         } else {
             // Without its coordinates, the current location (not the saved ones) is the default.
             self.latitude = defaultLatitude

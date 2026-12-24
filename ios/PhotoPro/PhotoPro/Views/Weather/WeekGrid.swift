@@ -164,7 +164,8 @@ struct WeekGrid: View {
                             score
                             Text(time)
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(Theme.mutedForeground)
+                                // Muted text is too faint on the bar of a better score.
+                                .foregroundStyle(window.score >= 50 ? Theme.primary : Theme.mutedForeground)
                                 .minimumScaleFactor(0.6)
                         }
                         .lineLimit(1)

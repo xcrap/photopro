@@ -41,21 +41,27 @@ struct FormattingTests {
             ? .comet(CometEvent(name: "Encke", designation: "2P", peakDate: date, peakMagnitude: 8, hemisphere: "both",
                                 description: "", magnitudeRating: "Faint", isActive: true))
             : .fullMoon(FullMoonEvent(date: date, name: "Full Moon", folkName: "Cold Moon", isSupermoon: true))
-        return NextEvent(date: date, title: "", type: "", icon: "", eventType: type)
+        let zone = TimeZone(identifier: "Europe/Lisbon")!
+        return NextEvent(date: date, title: "", type: "", icon: "", eventType: type,
+                         evening: comet ? nil : FullMoonNight.evening(of: date, in: zone))
     }
 
-    @Test func fullMoonOfTheNightReadsAsTodayOrYesterday() throws {
+    /// The Moon is full at 1:28 on the 24th in Lisbon: the night to go out starts on the 23rd.
+    @Test func aFullMoonAfterMidnightBelongsToTheEveningBefore() throws {
         let zone = try #require(TimeZone(identifier: "Europe/Lisbon"))
         let full = event(try Date("2026-12-24T01:28:00Z", strategy: .iso8601), comet: false)
         func label(_ now: String, live: Bool) throws -> String {
-            full.dayLabel(from: try Date(now, strategy: .iso8601), live: live, timeZone: zone)
+            let now = try Date(now, strategy: .iso8601)
+            let tonight = NightSky.evening(at: now, latitude: 38.72, longitude: -9.14, timeZone: zone)
+            return full.dayLabel(from: now, tonight: tonight, live: live, timeZone: zone)
         }
-        #expect(try label("2026-12-24T17:30:00Z", live: true) == "Today")
-        #expect(try label("2026-12-25T08:00:00Z", live: true) == "Yesterday")
-        #expect(try label("2026-12-23T17:30:00Z", live: true) == "Tomorrow")
-        #expect(try label("2026-12-20T17:30:00Z", live: true) == "Thursday, Dec 24")
-        // On a picked day "Today" would name the wrong day.
-        #expect(try label("2026-12-24T00:00:00Z", live: false) == "Thursday, Dec 24")
+        #expect(try label("2026-12-23T17:30:00Z", live: true) == "Tonight")
+        #expect(try label("2026-12-24T03:00:00Z", live: true) == "Tonight")
+        #expect(try label("2026-12-24T17:30:00Z", live: true) == "Last night")
+        #expect(try label("2026-12-22T17:30:00Z", live: true) == "Tomorrow night")
+        #expect(try label("2026-12-20T17:30:00Z", live: true) == "Wednesday, Dec 23")
+        // On a picked day "Tonight" would name the wrong night.
+        #expect(try label("2026-12-23T00:00:00Z", live: false) == "Wednesday, Dec 23")
     }
 
     @Test func aCometPastItsPeakSaysSo() throws {
@@ -63,9 +69,9 @@ struct FormattingTests {
         let comet = event(try Date("2027-01-27T00:00:00Z", strategy: .iso8601), comet: true)
         for live in [true, false] {
             let after = try Date("2027-01-30T12:00:00Z", strategy: .iso8601)
-            #expect(comet.dayLabel(from: after, live: live, timeZone: zone) == "Peaked Wednesday, Jan 27")
+            #expect(comet.dayLabel(from: after, tonight: after, live: live, timeZone: zone) == "Peaked Wednesday, Jan 27")
             let before = try Date("2027-01-20T12:00:00Z", strategy: .iso8601)
-            #expect(comet.dayLabel(from: before, live: live, timeZone: zone) == "Wednesday, Jan 27")
+            #expect(comet.dayLabel(from: before, tonight: before, live: live, timeZone: zone) == "Wednesday, Jan 27")
         }
     }
 }

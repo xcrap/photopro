@@ -58,19 +58,34 @@ struct AlertSync: ViewModifier {
             }
             .onChange(of: scenePhase, initial: true) {
                 alerts.readStored()
+                if scenePhase == .active, let widgetData {
+                    ForecastCache(defaults: .standard).adopt(widgetData.forecast(for: widgetPlace))
+                }
                 if scenePhase == .background { BackgroundRefresh.schedule(for: alerts) }
             }
     }
 
+    private var widgetPlace: WidgetPlace { WidgetPlace(location: location, settings: settings) }
+
     private func updateWidgets() {
-        guard let widgetData else { return }
-        let place = WidgetPlace(
+        widgetData?.update(widgetPlace, forecast: ownForecast)
+    }
+}
+
+extension WidgetPlace {
+    @MainActor
+    init(location: LocationStore, settings: SettingsStore) {
+        self.init(
             name: location.displayName, latitude: location.latitude, longitude: location.longitude,
             timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat
         )
-        if widgetData.publish(place, forecast: ownForecast) {
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.widgetKind)
-        }
+    }
+}
+
+extension WidgetData {
+    /// Has the widgets drawn again when anything they show has changed.
+    func update(_ place: WidgetPlace, forecast: WeatherForecast?) {
+        if publish(place, forecast: forecast) { WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind) }
     }
 }
 
