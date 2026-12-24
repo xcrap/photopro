@@ -332,8 +332,10 @@ private final class FakeCenter: AlertCenter {
     var allowed: Bool?
     var answer = true
     var accepts = true
+    var cancelBeforeScheduling = false
     private(set) var waiting: [PlannedAlert] = []
     private(set) var schedules = 0
+    var afterNextSchedule: (@MainActor () async -> Void)?
 
     init(allowed: Bool? = true) { self.allowed = allowed }
 
@@ -342,10 +344,15 @@ private final class FakeCenter: AlertCenter {
         allowed = allowed ?? answer
         return allowed!
     }
-    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] {
+    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert] {
+        guard !cancelBeforeScheduling else { throw CancellationError() }
         guard accepts else { return [] }
         waiting = alerts
         schedules += 1
+        if let afterNextSchedule {
+            self.afterNextSchedule = nil
+            await afterNextSchedule()
+        }
         return alerts
     }
 }
@@ -450,6 +457,24 @@ struct AlertStoreTests {
         }
     }
 
+    // At least one of these places differs from the simulator's time zone.
+    @Test(arguments: [(40.713, -74.006, "America/New_York"), (37.741, -25.67, "Atlantic/Azores")])
+    func theFirstBackgroundForecastSetsTheGoldenHourZone(latitude: Double, longitude: Double, zone: String) async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let alerts = AlertStore(defaults: defaults, center: center) { lat, lon in
+                try makeForecast(latitude: lat, longitude: lon, zone: zone, from: midnight, fetchedAt: morning) { _ in .overcast }
+            }
+            await alerts.setOn(true)
+            alerts.update { $0.goldenHour = true; $0.rareEvents = false }
+            let pin = SavedLocation(id: "current", name: "Pin", latitude: latitude, longitude: longitude)
+            await alerts.refresh(context(pin), inBackground: true, now: morning)
+            let resolved = AlertPlace(name: pin.name, latitude: latitude, longitude: longitude, timeZoneIdentifier: zone)
+            let expected = try #require(AlertPlanner.goldenHours(at: resolved, format: .twentyFourHour, now: morning).first)
+            #expect(center.waiting.first?.body == expected.body)
+        }
+    }
+
     @Test func onlyChosenPlacesAreLoadedAndEachOnce() async throws {
         try await withDefaults { defaults in
             let center = FakeCenter(), loads = Loads()
@@ -520,6 +545,23 @@ struct AlertStoreTests {
             let later = ISODate.parse("2026-12-22T17:05:00Z")!
             await store(defaults, center, fetchedAt: later, sky: .overcast).refresh(context(here), inBackground: true, now: later)
             #expect(!center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+        }
+    }
+
+    @Test func aLateDownloadCannotReplaceANewerForecastOrScheduleFromIt() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let cache = ForecastCache(defaults: defaults)
+            let newest = try #require(try place { _ in .overcast }.forecast)
+            let alerts = store(defaults, center, fetchedAt: morning.addingTimeInterval(-60))
+            await alerts.setOn(true)
+            alerts.update { $0.rareEvents = false }
+            // While the initial plan is being handed to iOS, the foreground saves a newer forecast.
+            center.afterNextSchedule = { cache.save(newest, now: morning) }
+            await alerts.refresh(context(here), inBackground: true, now: morning)
+            #expect(center.schedules == 2)
+            #expect(cache.all()[here.key]?.fetchedAt == newest.fetchedAt)
+            #expect(center.waiting.isEmpty)
         }
     }
 
@@ -607,6 +649,62 @@ struct AlertStoreTests {
             // Once by each before its forecasts, and never by the older one after them.
             #expect(center.schedules == 2)
             #expect(!center.waiting.isEmpty && center.waiting.allSatisfy { $0.target.place?.name == "Beach" })
+            #expect(ForecastCache(defaults: defaults).all()[here.key] == nil)
+        }
+    }
+
+    @Test func anOlderPlanCannotMakeTheSameSunsetAlertFireTwice() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let alerts = store(defaults, center)
+            await alerts.setOn(true)
+            alerts.update { $0.rareEvents = false }
+            // While the initial empty plan is returning, the background refresh schedules a good sunset.
+            center.afterNextSchedule = {
+                await alerts.refresh(context(here), inBackground: true, now: morning)
+            }
+            await alerts.refresh(context(here), now: morning)
+            let id = "goodLight-2026-12-22"
+            let due = try #require(center.waiting.first { $0.id == id }).fireDate
+            await store(defaults, center).refresh(context(here), inBackground: true, now: due.addingTimeInterval(600))
+            #expect(!center.waiting.contains { $0.id == id })
+        }
+    }
+
+    @Test func cancellationBeforeReplacementPreservesTheWaitingAlert() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let alerts = store(defaults, center)
+            await alerts.setOn(true)
+            alerts.update { $0.rareEvents = false }
+            await alerts.refresh(context(here), inBackground: true, now: morning)
+            let id = "goodLight-2026-12-22"
+            let due = try #require(center.waiting.first { $0.id == id }).fireDate
+            var other = context(here)
+            other.rules.sunset.idealHighCloud = 0
+            center.cancelBeforeScheduling = true
+            await alerts.refresh(other, now: morning)
+            center.cancelBeforeScheduling = false
+            await store(defaults, center).refresh(context(here), inBackground: true, now: due.addingTimeInterval(600))
+            #expect(!center.waiting.contains { $0.id == id })
+        }
+    }
+
+    @Test func cancellationAfterAcceptanceStillRecordsTheAlert() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let alerts = store(defaults, center)
+            await alerts.setOn(true)
+            alerts.update { $0.rareEvents = false }
+            let spot = try place { isAfternoon($0) ? .colourful : .overcast }
+            ForecastCache(defaults: defaults).save(try #require(spot.forecast))
+            center.afterNextSchedule = { withUnsafeCurrentTask { $0?.cancel() } }
+            let refresh = Task { await alerts.refresh(context(here), now: morning) }
+            await refresh.value
+            let id = "goodLight-2026-12-22"
+            let due = try #require(center.waiting.first { $0.id == id }).fireDate
+            await store(defaults, center).refresh(context(here), inBackground: true, now: due.addingTimeInterval(600))
+            #expect(!center.waiting.contains { $0.id == id })
         }
     }
 

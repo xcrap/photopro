@@ -4,11 +4,12 @@ struct ScoringPresetsPage: View {
     @Environment(SettingsStore.self) private var settings
     @State private var draft: ScoringPreset?
     @State private var deletion: ScoringPreset?
+    @State private var resettingDefault = false
 
     var body: some View {
         Form {
             Section {
-                presetRow(.standard)
+                presetRow(settings.defaultPreset)
                 ForEach(settings.scoringPresets) { preset in
                     presetRow(preset)
                 }
@@ -20,13 +21,13 @@ struct ScoringPresetsPage: View {
 
             Section {
                 Button {
-                    draft = ScoringPreset(name: "")
+                    draft = ScoringPreset(name: "", rules: settings.defaultPreset.rules)
                 } label: {
                     Label("New Preset", systemImage: "plus")
                 }
                 .accessibilityIdentifier("newScoringPreset")
             } footer: {
-                Text("New presets start with PhotoPro’s settings. You can always switch back to PhotoPro.")
+                Text("New presets start with your current PhotoPro settings. Use the menu next to PhotoPro to edit or reset the default.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -35,6 +36,12 @@ struct ScoringPresetsPage: View {
         .toolbarTitleDisplayMode(.inline)
         .sheet(item: $draft) { preset in
             ScoringEditor(preset: preset, settings: settings)
+        }
+        .alert("Reset PhotoPro to its original settings?", isPresented: $resettingDefault) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset PhotoPro", role: .destructive) { settings.resetDefaultPreset() }
+        } message: {
+            Text("This restores all four scoring profiles and unlinks sunset from sunrise. Your other presets stay the same.")
         }
         .confirmationDialog("Delete \(deletion?.name ?? "preset")?", isPresented: Binding(
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
@@ -47,6 +54,7 @@ struct ScoringPresetsPage: View {
 
     private func presetRow(_ preset: ScoringPreset) -> some View {
         let active = settings.activePreset.id == preset.id
+        let defaultLabel = preset.rules == .standard ? "Default" : "Edited default"
         return HStack {
             Button {
                 settings.selectPreset(preset)
@@ -58,7 +66,7 @@ struct ScoringPresetsPage: View {
                     VStack(alignment: .leading, spacing: Theme.spacingXS) {
                         Text(preset.name).foregroundStyle(Theme.foreground)
                         if preset.isStandard {
-                            Text("Default").font(.caption).foregroundStyle(Theme.mutedForeground)
+                            Text(defaultLabel).font(.caption).foregroundStyle(Theme.mutedForeground)
                         }
                     }
                     Spacer(minLength: 0)
@@ -68,15 +76,17 @@ struct ScoringPresetsPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(preset.name)
+            .accessibilityValue(preset.isStandard ? defaultLabel : "")
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("selectPreset.\(preset.name)")
 
             Menu {
-                if !preset.isStandard {
-                    Button("Edit", systemImage: "pencil") { draft = preset }
-                }
+                Button("Edit", systemImage: "pencil") { draft = preset }
                 Button("Duplicate", systemImage: "doc.on.doc") { draft = duplicate(preset) }
-                if !preset.isStandard {
+                if preset.isStandard {
+                    Button("Reset to Original", systemImage: "arrow.counterclockwise", role: .destructive) { resettingDefault = true }
+                        .disabled(preset.rules == .standard)
+                } else {
                     Button("Delete", systemImage: "trash", role: .destructive) { deletion = preset }
                 }
             } label: {
@@ -114,7 +124,7 @@ private struct ScoringEditor: View {
 
     init(preset: ScoringPreset, settings: SettingsStore) {
         self.settings = settings
-        let isNew = !settings.scoringPresets.contains { $0.id == preset.id }
+        let isNew = !preset.isStandard && !settings.scoringPresets.contains { $0.id == preset.id }
         self.isNew = isNew
         _draft = State(initialValue: preset)
         _activate = State(initialValue: isNew)
@@ -123,18 +133,22 @@ private struct ScoringEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Preset name", text: $draft.name)
-                        .accessibilityIdentifier("presetName")
-                        .focused($naming)
-                        .submitLabel(.done)
-                        .onSubmit { naming = false }
-                    if settings.activePreset.id != draft.id {
-                        Toggle("Use after saving", isOn: $activate)
-                    }
-                } footer: {
-                    if !draft.name.isEmpty, let error = settings.presetNameError(draft) {
-                        Text(error).foregroundStyle(Theme.destructive)
+                if !draft.isStandard || settings.activePreset.id != draft.id {
+                    Section {
+                        if !draft.isStandard {
+                            TextField("Preset name", text: $draft.name)
+                                .accessibilityIdentifier("presetName")
+                                .focused($naming)
+                                .submitLabel(.done)
+                                .onSubmit { naming = false }
+                        }
+                        if settings.activePreset.id != draft.id {
+                            Toggle("Use after saving", isOn: $activate)
+                        }
+                    } footer: {
+                        if !draft.name.isEmpty, let error = settings.presetNameError(draft) {
+                            Text(error).foregroundStyle(Theme.destructive)
+                        }
                     }
                 }
                 Section {
@@ -167,7 +181,7 @@ private struct ScoringEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle(isNew ? "New Preset" : "Edit Preset")
+            .navigationTitle(draft.isStandard ? "Edit PhotoPro" : isNew ? "New Preset" : "Edit Preset")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -212,7 +226,7 @@ private struct ScorePreview: View {
             ScoreRing(score: score, size: 48)
             VStack(alignment: .leading, spacing: Theme.spacingXS) {
                 Text("Example hour").font(.subheadline.weight(.semibold))
-                Text("PhotoPro default \(original)/100")
+                Text("Original PhotoPro \(original)/100")
                     .font(.caption).foregroundStyle(Theme.mutedForeground)
             }
             Spacer(minLength: 0)
@@ -308,9 +322,9 @@ private struct RuleEditor: View {
             }
         }
         Section {
-            Button("Reset \(profile.label.lowercased()) to PhotoPro") { resetting = true }
+            Button("Reset \(profile.label.lowercased()) to original settings") { resetting = true }
                 .confirmationDialog("Reset these settings?", isPresented: $resetting) {
-                    Button("Reset to PhotoPro", role: .destructive) {
+                    Button("Reset \(profile.label)", role: .destructive) {
                         rule = ScoringRules.standard[profile]
                         if profile == .night { nightHours = ScoringRules.standard.nightHours }
                     }

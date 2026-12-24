@@ -446,6 +446,15 @@ struct WeatherWarningTests {
             #expect(!store.isStale)
             #expect(store.error == nil)
 
+            // A widget finishes its own request while this forecast is still fresh.
+            var newer = new
+            newer.fetchedAt += 60
+            let now = Date(timeIntervalSince1970: newer.fetchedAt)
+            cache.save(newer, now: now)
+            store.prepare(latitude: 37.75, longitude: -25.67, timeZone: nil, now: now)
+            #expect(store.forecast?.fetchedAt == newer.fetchedAt)
+            #expect(!store.isStale)
+
             // The place's own forecast also takes over from a borrowed one that is newer.
             store.prepare(latitude: 37.747, longitude: -25.67, timeZone: nil)
             #expect(store.borrowedFrom != nil)

@@ -163,6 +163,35 @@ struct WeatherTests {
         WeatherScoring.scoreWeatherConditions(profile: profile, weather: weather, moonlight: 0)
     }
 
+    @Test func halfPointsRoundUpAtTheGoodThreshold() {
+        // Factory weights on 57, 100 and 53 yield 69.5.
+        let standard = score(.sunset, hour(wind: 24.1, low: 43, high: 55))
+        #expect(standard.score == 70 && standard.rating == "Good")
+
+        // 59% of 70, 30% of 72 and 11% of 60 also yield 69.5.
+        var rules = ScoringRules.standard
+        rules.sunset = rules.sunset.setting(.wind, to: 11)
+        let weather = hour(wind: 22, low: 30, high: 41)
+        let custom = WeatherScoring.scoreWeatherConditions(profile: .sunset, weather: weather, rules: rules)
+        #expect(custom.score == 70 && WeatherScoring.isGoodWeather(custom.score))
+    }
+
+    @Test func halfPointsRoundTheSameInTheScoreAndBreakdown() {
+        #expect(WeatherScoring.scoreWind(8.3, ideal: 8, max: 12) == 93)
+        #expect(WeatherScoring.scoreWind(8.30001, ideal: 8, max: 12) == 92)
+        let mean = [64.4, 64.4, 64.4, 64.5].reduce(0, +) / 4
+        #expect(WeatherScoring.scoreWind(mean, ideal: 64, max: 65) == 58)
+        let moonlit = WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour(), moonlight: 87)
+        #expect(moonlit.score == 57)
+        #expect(moonlit.breakdown.contains(ScoreComponent(label: "Sky limit", value: 57)))
+
+        var rules = ScoringRules.standard
+        rules.sunrise.rainPenalty = 25
+        let wet = WeatherScoring.scoreWeatherConditions(profile: .sunrise, weather: hour(high: 55, rain: 1.7), rules: rules)
+        #expect(wet.score == 58)
+        #expect(wet.breakdown.contains(ScoreComponent(label: "Dry weather", value: 58)))
+    }
+
     @Test(arguments: [WeatherProfile.sunset, .night, .clearSky])
     func aSkyThatTheSummaryCallsCloudyIsNeverGood(profile: WeatherProfile) {
         let warnings = ["Lower clouds may block sunset color", "Clouds likely limit night visibility", "Clouds may hide the view"]
@@ -244,7 +273,9 @@ struct WeatherTests {
             WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour(low: low), moonlight: moonlight)
         }
         #expect(night(0).score == 100)
+        #expect(!night(0).breakdown.contains { $0.label == "Sky limit" })
         #expect(night(100).score == 50)
+        #expect(night(100).breakdown.contains(ScoreComponent(label: "Sky limit", value: 50)))
         #expect(night(100).summary == "Bright moonlight hides the fainter stars")
         #expect(night(30).score == 85 && night(60).score == 70 && night(62).score < 70)
         // The clouds stay the news when they hide the sky, moonlit or not.

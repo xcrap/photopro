@@ -138,7 +138,9 @@ struct ScoringPresetTests {
         first.name = "Shore"
         first.rules.sunrise.rainPenalty = 0
         #expect(settings.savePreset(first, activate: false))
-        #expect(!settings.savePreset(.standard, activate: true))
+        var renamed = ScoringPreset.standard
+        renamed.name = "Renamed"
+        #expect(!settings.savePreset(renamed, activate: true))
         for name in [" ", " photopro", "ShOrE ", String(repeating: "x", count: 41)] {
             #expect(!settings.savePreset(ScoringPreset(name: name), activate: true))
         }
@@ -159,6 +161,49 @@ struct ScoringPresetTests {
         #expect(final.activePreset == .standard && final.scoringPresets.isEmpty)
     }
 
+    @Test @MainActor func editingAndResettingPhotoProPreservesItsIdentityAndOtherPresets() throws {
+        let suite = "ScoringPresets.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        var edited = settings.defaultPreset
+        edited.rules.sunsetUsesSunrise = true
+        edited.rules.sunrise.idealHighCloud = 0
+        edited.rules.sunset.rainPenalty = 0
+        edited.rules.nightHours = 1
+        edited.rules.night.limitMoon = false
+        edited.rules.clearSky.limitClouds = false
+        #expect(settings.savePreset(edited, activate: false))
+        #expect(settings.activePreset == edited)
+        #expect(settings.scoringPresets.isEmpty)
+        #expect(ScoringPreset.standard.rules == .standard)
+        settings.deletePreset(edited)
+        let restored = SettingsStore(defaults: defaults)
+        #expect(restored.activePreset == edited)
+        let location = LocationStore(defaults: defaults, usesGPS: false)
+        let widget = WidgetPlace(location: location, settings: restored)
+        #expect(widget.rules == edited.rules)
+        #expect(LightSnapshot(place: widget, forecast: sample(), at: morning).sunset == 100)
+        #expect(AlertStore.Context(location: location, settings: restored).rules == edited.rules)
+
+        let copy = ScoringPreset(name: "Coast", rules: restored.defaultPreset.rules)
+        #expect(restored.savePreset(copy, activate: true))
+        restored.resetDefaultPreset()
+        #expect(restored.activePreset == copy && restored.scoringPresets == [copy])
+        #expect(restored.defaultPreset == .standard)
+        #expect(restored.savePreset(edited, activate: false))
+        #expect(restored.activePreset == copy)
+        restored.deletePreset(copy)
+        #expect(restored.activePreset == edited)
+        restored.resetDefaultPreset()
+        #expect(restored.activePreset == .standard)
+        let reset = WidgetPlace(location: location, settings: restored)
+        #expect(reset.scoringRules == nil)
+        #expect(LightSnapshot(place: reset, forecast: sample(), at: morning).sunset == 70)
+        #expect(AlertStore.Context(location: location, settings: restored).rules == .standard)
+        #expect(SettingsStore(defaults: defaults).defaultPreset == .standard)
+    }
+
     @Test @MainActor func aDamagedPresetDoesNotLoseTheOtherSettings() throws {
         let suite = "ScoringPresets.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -167,7 +212,8 @@ struct ScoringPresetTests {
         var broken = ScoringPreset(name: "Invalid")
         broken.rules.night.maxWind = 0
         let objects = try JSONSerialization.jsonObject(with: JSONEncoder().encode([broken, valid])) as! [Any]
-        let payload: [String: Any] = ["eclipseYearsRange": 5, "selectedPresetID": broken.id, "presets": [["bad": true]] + objects]
+        let payload: [String: Any] = ["eclipseYearsRange": 5, "selectedPresetID": broken.id, "presets": [["bad": true]] + objects,
+                                      "defaultRules": try JSONSerialization.jsonObject(with: JSONEncoder().encode(broken.rules))]
         defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: "photopro-settings")
         let restored = SettingsStore(defaults: defaults)
         #expect(restored.activePreset == .standard)

@@ -82,6 +82,12 @@ struct LightSnapshot: Sendable {
         }
         times += days(forecast, at: now, zone: zone, rules: place.rules).flatMap(\.windows).map(\.end)
         times += (1...12).map { WeatherForecast.hourStart(of: now).addingTimeInterval(Double($0) * 3600) }
-        return [now] + Set(times).filter { $0 > now && $0 <= now.addingTimeInterval(86_400) }.sorted()
+        var upcoming = Set(times.filter { $0 > now && $0 <= now.addingTimeInterval(86_400) })
+        // A fresh download can expire one second beyond the normal timeline. Keep that last
+        // drawing even if WidgetKit cannot reload the forecast before then.
+        if let forecast, forecast.isWithin(WeatherForecast.trustedAge, at: now) {
+            upcoming.insert(Date(timeIntervalSince1970: forecast.fetchedAt + WeatherForecast.trustedAge + 1))
+        }
+        return [now] + upcoming.sorted()
     }
 }

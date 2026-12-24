@@ -127,7 +127,7 @@ private struct WeatherScoreBreakdown: View {
         }
         switch conditions.profile {
         case .sunrise, .sunset: return "\(conditions.profile.label) scores favor a sky free of lower clouds, with some high cloud to catch the color. Wind counts a little. Rain or snow reduces the whole score."
-        case .night: return "Night scores favor clear skies, light wind, low humidity and little light from a Moon above the horizon. Clouds limit the whole score, and rain or snow reduces it."
+        case .night: return "Night scores favor clear skies, light wind, low humidity and little moonlight. Clouds and moonlight limit the whole score, and rain or snow reduces it."
         case .clearSky: return "Clear-sky scores favor no cloud in any layer, light wind and low humidity. The Moon's brightness does not count. Clouds limit the whole score, and rain or snow reduces it."
         }
     }

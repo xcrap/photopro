@@ -144,8 +144,10 @@ private struct NightChart: View {
     }
 
     private var clouds: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            heading("Clouds, %", aside: best.map { "Best \(time($0.lowerBound)) to \(time($0.upperBound))" } ?? "")
+        let bestHours = best.map { "Best \(time($0.lowerBound)) to \(time($0.upperBound))" } ?? ""
+        let byHour = hours.map { "\(time($0.time)) \($0.cloudCover)%" }.joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: 6) {
+            heading("Clouds, %", aside: bestHours)
             Canvas { [labelSize, best] context, size in
                 let hour = 3600 / sky.end.timeIntervalSince(sky.start) * size.width
                 let width = min(max(hour - 4, 3), 26)
@@ -186,8 +188,7 @@ private struct NightChart: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Clouds by hour")
-        .accessibilityValue(hours.map { "\(Formatting.formatForecastTime($0.time, format: settings.timeFormat, timeZone: zone)) \($0.cloudCover)%" }
-            .joined(separator: ", "))
+        .accessibilityValue(bestHours.isEmpty ? byHour : "\(bestHours). \(byHour)")
     }
 
     private func hourLabels(_ ticks: [Date]) -> some View {

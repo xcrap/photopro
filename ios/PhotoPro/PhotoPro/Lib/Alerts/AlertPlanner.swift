@@ -68,7 +68,7 @@ enum AlertPlanner {
                         id: "goodLight-\(key)", fireDate: fireDate,
                         title: "\(goodLightTitle(window, sentAt: fireDate, in: place.timeZone)) scores \(window.score)",
                         body: goodLightText(window, moment: moment, at: place, format: format),
-                        target: place.target(.sun, at: moment)
+                        target: place.target(window.profile.isSunEvent ? .sun : .moon, at: moment)
                     ))
                 }
             }
@@ -110,7 +110,7 @@ enum AlertPlanner {
     }
 
     private static func goodLightText(_ window: PhotoWindow, moment: Date, at place: AlertPlace, format: TimeFormat) -> String {
-        let time = Formatting.formatTime(moment, format: format, timeZone: place.timeZone)
+        let time = Formatting.formatForecastTime(moment, format: format, timeZone: place.timeZone)
         let start = if !window.profile.isSunEvent {
             "Best from"
         } else if moment == window.bestTime {

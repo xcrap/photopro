@@ -77,17 +77,22 @@ struct Verdict: View {
         let rating = Theme.scoreLabel(for: best.window.score)
         let isNight = best.window.profile == .night
         if best.window.score >= 50 {
-            guard live else { return isNight ? "\(rating) sky that night" : "\(rating) light at \(best.window.profile.rawValue)" }
+            // A custom preset can give full points for calm wind under a completely overcast sky.
+            let subject = best.window.conditions.customRule != nil ? "score" : (isNight ? "sky" : "light")
+            guard live else { return isNight ? "\(rating) \(subject) that night" : "\(rating) \(subject) at \(best.window.profile.rawValue)" }
             let moment = moment(best.window.profile, on: isNight ? best.day.displayDate : best.window.bestTime, now: now, zone: zone)
-            return isNight ? "\(rating) sky \(moment)" : "\(rating) light for \(moment)"
+            return isNight ? "\(rating) \(subject) \(moment)" : "\(rating) \(subject) for \(moment)"
         }
-        guard live else { return "Poor light on this day" }
+        let custom = choices.contains { $0.window.conditions.customRule != nil }
+        let poor = custom ? "Poor score" : "Poor light"
+        guard live else { return "\(poor) on this day" }
         // The days ahead that have a sunrise or sunset. In a polar night the next one can be weeks away.
         let sunDays = choices.filter(\.window.profile.isSunEvent).map { AstroDateHelper.dayDifference(from: now, to: $0.window.bestTime, in: zone) }
-        if sunDays.contains(0) { return "Poor light today" }
+        if sunDays.contains(0) { return "\(poor) today" }
         let hasNight = choices.contains { $0.window.profile == .night }
-        if sunDays.contains(1) { return hasNight ? "Poor light tonight and tomorrow" : "Poor light tomorrow" }
-        return hasNight ? "Poor sky tonight" : "Poor light in the next days"
+        if sunDays.contains(1) { return hasNight ? "\(poor) tonight and tomorrow" : "\(poor) tomorrow" }
+        if hasNight { return custom ? "Poor score tonight" : "Poor sky tonight" }
+        return "\(poor) in the next days"
     }
 
     /// The score whose summary explains the headline: the highest one that the headline is about.

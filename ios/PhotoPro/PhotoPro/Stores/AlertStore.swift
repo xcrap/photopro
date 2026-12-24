@@ -59,6 +59,8 @@ final class AlertStore {
     @ObservationIgnored private var sendDates: [String: Date] = [:]
     /// Counts the refreshes: one of the app and one in the background can overlap, and the newer one counts.
     @ObservationIgnored private var refreshes = 0
+    /// The latest refresh that actually changed the pending notifications.
+    @ObservationIgnored private var scheduledRefresh = 0
 
     /// Forecasts loaded at once.
     private static let downloads = 4
@@ -151,17 +153,24 @@ final class AlertStore {
         let refresh = refreshes
         func isOutdated() -> Bool { Task.isCancelled || refresh != refreshes }
 
+        func schedule(_ alerts: [PlannedAlert]) async {
+            // A newer schedule may finish while iOS is returning this one's result. Cancellation alone
+            // does not undo requests iOS already accepted, so keep them until a plan replaces them.
+            guard let taken = try? await center.schedule(alerts), refresh >= scheduledRefresh else { return }
+            scheduledRefresh = refresh
+            remember(alerts, taken: taken, now: now())
+        }
+
         await checkPermission()
         guard !isOutdated() else { return }
         guard settings.isOn else {
-            remember([], taken: [], now: now())
-            _ = await center.schedule([])
+            await schedule([])
             return
         }
         // Until the new place's time zone is known, the alerts already waiting stay.
         guard isActive, let shown = context.current else { return }
         let settings = settings
-        let current = place(shown, savedID: nil)
+        var current = place(shown, savedID: nil)
         /// Plans with the forecasts at hand and hands the plan to iOS.
         func apply(_ watched: [AlertPlace], catchUp: Bool) async {
             let planned = now()
@@ -173,7 +182,7 @@ final class AlertStore {
             // iOS has just sent those that came due meanwhile, from the plan before.
             let late = now()
             let alerts = plan.filter { $0.fireDate > late || sendDates[Self.key($0)].map { $0 > late } ?? true }
-            remember(alerts, taken: await center.schedule(alerts), now: now())
+            await schedule(alerts)
         }
         var watched: [AlertPlace] = []
         if settings.goodLight {
@@ -188,8 +197,25 @@ final class AlertStore {
                 // Loading can take a while, and an alert that was just switched off must not come meanwhile.
                 await apply(watched, catchUp: false)
                 guard !isOutdated() else { return }
-                await loadForecasts(of: &watched, currentToo: inBackground, now: now())
+                let loaded = await loadForecasts(of: watched, currentToo: inBackground, now: now())
                 guard !isOutdated() else { return }
+                // A faster foreground request may have refreshed any of these places while the
+                // slowest one loaded. Keep the latest forecast for both the cache and this plan.
+                let saved = cache.all()
+                let finished = now()
+                for index in watched.indices {
+                    let key = Self.key(watched[index])
+                    if let latest = saved[key] { watched[index].forecast = latest }
+                    guard let fresh = loaded[index], fresh.cacheKey == key else { continue }
+                    if let latest = watched[index].forecast, latest.fetchedAt <= finished.timeIntervalSince1970,
+                       latest.fetchedAt >= fresh.fetchedAt { continue }
+                    cache.save(fresh, now: finished)
+                    watched[index].forecast = fresh
+                }
+                // A first forecast can supply the time zone for golden hour and rare events too.
+                if let match = watched.first(where: { Self.key($0) == shown.key }) {
+                    current.forecast = match.forecast
+                }
             }
         }
         await apply(watched, catchUp: inBackground)
@@ -315,7 +341,7 @@ final class AlertStore {
 
     /// Loads the forecasts that are more than three hours old, a few at once. A saved one whose load fails
     /// or takes too long still counts until it is a day old.
-    private func loadForecasts(of places: inout [AlertPlace], currentToo: Bool, now: Date) async {
+    private func loadForecasts(of places: [AlertPlace], currentToo: Bool, now: Date) async -> [Int: WeatherForecast] {
         var stale = places.enumerated().filter { needsForecasts([$0.element], currentToo: currentToo, now: now) }[...]
         let load = load, limit = loadingLimit
         var loaded: [Int: WeatherForecast] = [:]
@@ -336,9 +362,6 @@ final class AlertStore {
             } while loading > 0
             group.cancelAll()
         }
-        for (index, forecast) in loaded {
-            cache.save(forecast)
-            places[index].forecast = forecast
-        }
+        return loaded
     }
 }

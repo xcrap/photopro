@@ -129,6 +129,35 @@ struct ScreenTests {
         #expect(bright.title(for: conditions(.night, 72)) == "Good weather, bright sky")
     }
 
+    @MainActor
+    @Test func windOnlyScoresDoNotPromiseClearSkiesOrGoodLight() throws {
+        let morning = "2026-12-23T14:00:00Z"
+        let full = try #require(try night(morning, lat: newYork.lat, lon: newYork.lon, zone: newYork.zone))
+        var rules = ScoringRules.standard
+        rules.night = rules.night.setting(.wind, to: 100)
+        rules.night.limitClouds = false
+        rules.night.limitMoon = false
+        rules.sunset = rules.sunset.setting(.wind, to: 100)
+        func forecast(_ profile: WeatherProfile, wind: Double = 0) -> DailyPhotoScore {
+            let time = full.evening.addingTimeInterval(profile == .night ? 10 * 3600 : 4.5 * 3600)
+            let hour = HourlyWeather(time: time, windSpeed: wind, cloudCover: 100, cloudCoverLow: 100,
+                                     cloudCoverMid: 0, cloudCoverHigh: 0, humidity: 60)
+            let score = WeatherScoring.scoreWeatherConditions(profile: profile, weather: hour, moonlight: 100, rules: rules)
+            let window = PhotoWindow(bestTime: time, conditions: score)
+            return DailyPhotoScore(date: "2026-12-23", displayDate: full.evening, windows: [window], best: window)
+        }
+        let calm = forecast(.night)
+        #expect(calm.score == 100)
+        #expect(full.title(for: calm.conditions) == "Excellent night score")
+        let edinburgh = try #require(TimeZone(identifier: "Europe/London"))
+        let bright = try #require(try night("2026-06-21T11:00:00Z", lat: 55.95, lon: -3.19, zone: edinburgh))
+        #expect(bright.title(for: calm.conditions) == "Excellent score, bright sky")
+        #expect(try headline([calm], now: morning) == "Excellent score tonight")
+        #expect(try headline([forecast(.sunset)], now: morning) == "Excellent score for today's sunset")
+        #expect(try headline([forecast(.sunset)], now: morning, live: false) == "Excellent score at sunset")
+        #expect(try headline([forecast(.night, wind: 20)], now: morning) == "Poor score tonight")
+    }
+
     @Test func aPolarNightNamesEveryMoonCrossing() throws {
         let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
         let tromso = try #require(try night("2026-12-26T11:00:00Z", lat: 69.65, lon: 18.96, zone: zone))

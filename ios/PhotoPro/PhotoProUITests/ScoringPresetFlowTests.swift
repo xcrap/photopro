@@ -2,6 +2,117 @@ import XCTest
 
 @MainActor
 final class ScoringPresetFlowTests: XCTestCase {
+    func testEditingInactivePhotoProRespectsSelectionAndResetCancellation() {
+        let app = launchApp()
+        let sunset = app.buttons["homeForecast.sunset"]
+        XCTAssertTrue(sunset.waitForExistence(timeout: 12))
+        sunset.tap()
+        XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
+        let link = app.descendants(matching: .any)["scoringPresets"].firstMatch
+        scroll(to: link, in: app)
+        link.tap()
+        let menu = app.buttons["presetMenu.PhotoPro"]
+        let standard = app.buttons["selectPreset.PhotoPro"]
+        let copy = app.buttons["selectPreset.PhotoPro Copy"]
+        let save = app.buttons["saveScoringPreset"]
+        let activate = app.switches["Use after saving"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Duplicate"].tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.isSelected)
+
+        menu.tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
+        XCTAssertEqual(activate.value as? String, "0")
+        let toggle = app.switches["sunsetUsesSunrise"].firstMatch
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        save.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.isSelected)
+        XCTAssertEqual(standard.value as? String, "Edited default")
+        menu.tap()
+        app.buttons["Reset to Original"].tap()
+        XCTAssertTrue(app.buttons["Reset PhotoPro"].waitForExistence(timeout: 5))
+        capture("ConfirmPhotoProReset")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Reset PhotoPro"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(copy.isSelected)
+        XCTAssertEqual(standard.value as? String, "Edited default")
+
+        menu.tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(activate.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1")
+        activate.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        save.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(standard.isSelected)
+        XCTAssertFalse(copy.isSelected)
+    }
+
+    func testEditAndResetPhotoPro() {
+        let app = launchApp()
+        let sunset = app.buttons["homeForecast.sunset"]
+        XCTAssertTrue(sunset.waitForExistence(timeout: 12))
+        let original = sunset.value as? String
+        let menu = app.buttons["presetMenu.PhotoPro"]
+        let standard = app.buttons["selectPreset.PhotoPro"]
+        func openPresets() {
+            sunset.tap()
+            XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
+            let link = app.descendants(matching: .any)["scoringPresets"].firstMatch
+            scroll(to: link, in: app)
+            link.tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 5))
+            XCTAssertTrue(standard.isSelected)
+        }
+        openPresets()
+        menu.tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.navigationBars["Edit PhotoPro"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["presetName"].exists)
+        let wind = app.sliders["presetWeight.wind"]
+        scroll(to: wind, in: app)
+        wind.adjust(toNormalizedSliderPosition: 0.75)
+        let edited = wind.value as? String
+        XCTAssertNotNil(edited)
+        capture("EditPhotoPro")
+        app.buttons["saveScoringPreset"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertEqual(standard.value as? String, "Edited default")
+        goBack(app)
+        goBack(app)
+        XCTAssertTrue(sunset.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(sunset.value as? String, original)
+
+        openPresets()
+        app.buttons["newScoringPreset"].tap()
+        XCTAssertTrue(app.textFields["presetName"].waitForExistence(timeout: 5))
+        scroll(to: wind, in: app)
+        XCTAssertEqual(wind.value as? String, edited)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let reset = app.buttons["Reset to Original"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        capture("PhotoProOptions")
+        reset.tap()
+        let confirm = app.buttons["Reset PhotoPro"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(standard.value as? String, "Default")
+        XCTAssertTrue(standard.isSelected)
+        goBack(app)
+        goBack(app)
+        XCTAssertTrue(sunset.waitForExistence(timeout: 5))
+        XCTAssertEqual(sunset.value as? String, original)
+    }
+
     func testSunsetLinkSurvivesSavingAndRestoresSeparateSettings() {
         let app = launchApp()
         let sunset = app.buttons["homeForecast.sunset"]

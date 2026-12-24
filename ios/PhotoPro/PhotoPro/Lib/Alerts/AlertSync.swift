@@ -43,14 +43,17 @@ struct AlertSync: ViewModifier {
                     hasBeenActive = true
                     // A slider or a moving pin settles first.
                     try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled else { return }
                 } else {
                     // A last change made just before leaving the app still counts.
                     guard hasBeenActive, applied != input else { return }
                 }
                 // Read only now: a place with a saved forecast changes several times in one frame, and
                 // SwiftUI leaves out the last of those changes.
+                guard !Task.isCancelled else { return }
                 let input = input
+                // If this refresh is interrupted, even a return to the last completed preset must
+                // publish again because the widget may already be showing this one's rules.
+                applied = nil
                 updateWidgets()
                 await alerts.refreshCountdown(input.context, inBackground: scenePhase == .background)
                 await alerts.refresh(input.context)
@@ -75,10 +78,11 @@ struct AlertSync: ViewModifier {
 extension WidgetPlace {
     @MainActor
     init(location: LocationStore, settings: SettingsStore) {
+        let rules = settings.activePreset.rules
         self.init(
             name: location.displayName, latitude: location.latitude, longitude: location.longitude,
             timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat,
-            scoringRules: settings.activePreset.isStandard ? nil : settings.activePreset.rules
+            scoringRules: rules == .standard ? nil : rules
         )
     }
 }

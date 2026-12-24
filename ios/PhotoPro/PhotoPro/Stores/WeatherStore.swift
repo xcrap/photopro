@@ -82,12 +82,12 @@ final class WeatherStore {
                 let nearby = nearbyForecast(latitude, longitude, in: saved, now: now)
                 apply(nearby?.forecast, borrowedFrom: nearby?.distance, now: now)
             }
+        } else if let own = cache.all()[key],
+                  borrowedFrom != nil || forecast == nil || own.fetchedAt > (forecast?.fetchedAt ?? 0) {
+            // A widget or background alert may have newer data even while ours is still fresh.
+            apply(own, now: now)
         } else {
             rescore(now: now)
-            // The alerts may have loaded a newer one in the background.
-            guard forecast == nil || isStale, let own = cache.all()[key],
-                  borrowedFrom != nil || own.fetchedAt > (forecast?.fetchedAt ?? 0) else { return }
-            apply(own, now: now)
         }
     }
 

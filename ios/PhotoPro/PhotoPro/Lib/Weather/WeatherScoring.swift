@@ -19,10 +19,16 @@ private func clamp(_ value: Double, min: Double = 0, max: Double = 100) -> Doubl
 enum WeatherScoring {
     // MARK: - Individual Scoring Functions
 
+    /// Round decimal half points upward even when binary arithmetic put them just below the tie.
+    /// A 1 km/h wind range can amplify the rounding error in a six hour mean by a factor of 100.
+    private static func roundedPoints(_ points: Double) -> Int {
+        Int((points + 1e-11).rounded())
+    }
+
     static func scoreWind(_ speedKmh: Double, ideal: Double, max: Double) -> Int {
         if speedKmh <= ideal { return 100 }
         if speedKmh >= max { return 0 }
-        return Int((100 - ((speedKmh - ideal) / (max - ideal)) * 100).rounded())
+        return roundedPoints(100 - ((speedKmh - ideal) / (max - ideal)) * 100)
     }
 
     static func scoreHighClouds(_ cloudCoverHigh: Int, ideal: Int = 55) -> Int {
@@ -194,7 +200,6 @@ enum WeatherScoring {
             let light = moonlight ?? Self.moonlight(at: weather.time, place: weather.place)
             moon = Int(clamp(100 - light).rounded())
             ceiling = skyLimit(rule, clear: clear, layers: nil, moon: moon)
-            // Retain the original order of addition, including at half point rounding boundaries.
             factors = [(.wind, wind), (.clearSky, clear), (.humidity, humidity), (.darkness, moon)]
             summary = summarizeNight(clearSkyScore: clear, windScore: wind, humidityScore: humidity, moonScore: moon, precipitation: rain)
         case .clearSky:
@@ -205,16 +210,18 @@ enum WeatherScoring {
             summary = summarizeClearSky(clearSkyScore: clear, layersScore: layers, windScore: wind, humidityScore: humidity, precipitation: rain)
         }
 
-        let weighted = factors.reduce(0.0) { $0 + Double($1.1) * rule.share($1.0) }
-        let score = Int((min(weighted, ceiling) * dry).rounded())
+        // Scores and weights are whole percentages. Sum their products exactly before dividing.
+        let hundredths = factors.reduce(0) { $0 + $1.1 * rule.weights[$1.0, default: 0] }
+        let weighted = Double(hundredths) / 100
+        let score = roundedPoints(min(weighted, ceiling) * dry)
         let custom = rule != ScoringRules.standard[profile]
         var breakdown = rule.factors.compactMap { factor -> ScoreComponent? in
             guard let (_, value) = factors.first(where: { $0.0 == factor }) else { return nil }
             return ScoreComponent(label: factor.label, value: value, weight: rule.weights[factor])
         }
-        if custom && ceiling < 100 { breakdown.append(ScoreComponent(label: "Sky limit", value: Int(ceiling.rounded()))) }
+        if ceiling < 100 { breakdown.append(ScoreComponent(label: "Sky limit", value: roundedPoints(ceiling))) }
         if rain != nil && rule.rainPenalty > 0 {
-            breakdown.append(ScoreComponent(label: "Dry weather", value: Int((dry * 100).rounded())))
+            breakdown.append(ScoreComponent(label: "Dry weather", value: roundedPoints(dry * 100)))
         }
         return ScoredConditions(
             profile: profile, score: score, windScore: wind, cloudScore: cloud, humidityScore: humidity, moonScore: moon,

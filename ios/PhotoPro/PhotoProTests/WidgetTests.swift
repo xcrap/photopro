@@ -76,6 +76,17 @@ struct WidgetTests {
         #expect(LightSnapshot(place: place, forecast: nil, at: morning).best == nil)
     }
 
+    @Test(arguments: [0.0, 0.1, WeatherForecast.trustedAge - 600])
+    func offlineScoresExpireEvenIfTheNextReloadIsDelayed(age: TimeInterval) throws {
+        let forecast = try forecast(fetchedAt: morning.addingTimeInterval(-age))
+        let expiry = Date(timeIntervalSince1970: forecast.fetchedAt + WeatherForecast.trustedAge)
+        let instants = LightSnapshot.instants(place: place, forecast: forecast, from: morning)
+        let afterExpiry = try #require(instants.first { $0 > expiry })
+        #expect(afterExpiry == expiry.addingTimeInterval(1))
+        #expect(LightSnapshot(place: place, forecast: forecast, at: morning).best != nil)
+        #expect(LightSnapshot(place: place, forecast: forecast, at: afterExpiry).best == nil)
+    }
+
     @Test func aForecastTheWidgetLoadsItselfIsInItsFirstDrawing() async throws {
         let suite = "WidgetTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

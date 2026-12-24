@@ -32,11 +32,13 @@ final class SettingsStore {
     /// `didSet` under `@Observable` re-enters the observer forever (stack overflow).
     private(set) var eclipseYearsRange: Int
 
+    /// The default keeps its identity. Only its rules can be customized.
+    private(set) var defaultPreset = ScoringPreset.standard
     private(set) var scoringPresets: [ScoringPreset] = []
     private var selectedPresetID = ScoringPreset.standard.id
 
     var activePreset: ScoringPreset {
-        scoringPresets.first { $0.id == selectedPresetID } ?? .standard
+        scoringPresets.first { $0.id == selectedPresetID } ?? defaultPreset
     }
 
     func presetNameError(_ preset: ScoringPreset) -> String? {
@@ -49,13 +51,15 @@ final class SettingsStore {
         return nil
     }
 
-    /// The built in preset is never stored, overwritten or removed.
     @discardableResult
     func savePreset(_ preset: ScoringPreset, activate: Bool) -> Bool {
-        guard isRead, !preset.isStandard, preset.rules.isValid, presetNameError(preset) == nil else { return false }
+        guard isRead, preset.rules.isValid, presetNameError(preset) == nil else { return false }
         var copy = preset
         copy.name = preset.trimmedName
-        if let index = scoringPresets.firstIndex(where: { $0.id == preset.id }) {
+        if preset.isStandard {
+            guard copy.name == ScoringPreset.standard.name else { return false }
+            defaultPreset.rules = preset.rules
+        } else if let index = scoringPresets.firstIndex(where: { $0.id == preset.id }) {
             scoringPresets[index] = copy
         } else {
             scoringPresets.append(copy)
@@ -63,6 +67,10 @@ final class SettingsStore {
         if activate { selectedPresetID = copy.id }
         saveToStorage()
         return true
+    }
+
+    func resetDefaultPreset() {
+        savePreset(.standard, activate: false)
     }
 
     func selectPreset(_ preset: ScoringPreset) {
@@ -112,7 +120,9 @@ final class SettingsStore {
         let isUpdate = state == nil && Self.earlierBuildKeys.contains { defaults.object(forKey: $0) != nil }
         timeFormat = state?.timeFormat ?? (isUpdate ? .twentyFourHour : Self.defaultTimeFormat(for: locale))
         eclipseYearsRange = Self.clampedYearsRange(state?.eclipseYearsRange ?? 2)
-        for preset in state?.presets ?? [] where !preset.isStandard && preset.rules.isValid {
+        if let rules = state?.defaultRules, rules.isValid { defaultPreset.rules = rules }
+        for var preset in state?.presets ?? [] where !preset.isStandard && preset.rules.isValid {
+            preset.name = preset.trimmedName
             guard !scoringPresets.contains(where: { $0.id == preset.id }), presetNameError(preset) == nil else { continue }
             scoringPresets.append(preset)
         }
@@ -146,6 +156,7 @@ final class SettingsStore {
     fileprivate struct StoredState: Codable {
         var timeFormat: TimeFormat?
         var eclipseYearsRange: Int?
+        var defaultRules: ScoringRules?
         var presets: [ScoringPreset]?
         var selectedPresetID: String?
     }
@@ -153,6 +164,7 @@ final class SettingsStore {
     private func saveToStorage() {
         guard isRead else { return }
         let state = StoredState(timeFormat: timeFormat, eclipseYearsRange: eclipseYearsRange,
+                                defaultRules: defaultPreset.rules == .standard ? nil : defaultPreset.rules,
                                 presets: scoringPresets, selectedPresetID: selectedPresetID)
         if let data = try? JSONEncoder().encode(state) {
             defaults.set(data, forKey: storageKey)
@@ -167,6 +179,7 @@ extension SettingsStore.StoredState {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         timeFormat = try? container.decodeIfPresent(TimeFormat.self, forKey: .timeFormat)
         eclipseYearsRange = try? container.decodeIfPresent(Int.self, forKey: .eclipseYearsRange)
+        defaultRules = try? container.decodeIfPresent(ScoringRules.self, forKey: .defaultRules)
         selectedPresetID = try? container.decodeIfPresent(String.self, forKey: .selectedPresetID)
         // Skip a malformed preset without discarding the rest of the library.
         if var items = try? container.nestedUnkeyedContainer(forKey: .presets) {

@@ -59,11 +59,13 @@ struct NightSky: Sendable {
         return "\(Formatting.formatDuration(minutes: free / 60)) fully dark without the Moon"
     }
 
-    /// The night in a few words. The score counts the Moon but not twilight, so high points alone do not
-    /// make a night for stars.
+    /// Twilight is outside the score. A custom rule may also ignore clouds or moonlight entirely.
     func title(for conditions: ScoredConditions) -> String {
-        conditions.score >= 50 && dark < Self.shortestDark
-            ? "\(conditions.rating) weather, bright sky" : "\(conditions.rating) night for stars"
+        let custom = conditions.customRule != nil
+        if conditions.score >= 50 && dark < Self.shortestDark {
+            return custom ? "\(conditions.rating) score, bright sky" : "\(conditions.rating) weather, bright sky"
+        }
+        return custom ? "\(conditions.rating) night score" : "\(conditions.rating) night for stars"
     }
 
     /// The time with the Sun at least 18° down.

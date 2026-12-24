@@ -281,11 +281,13 @@ The next full moon, meteor shower and comet, in the order of their nights. A ful
 
 ### Scoring presets
 
-PhotoPro is the permanent default. Its formulas, summaries and three hour night window are documented below. Settings and Conditions open the same list of presets. A new preset starts with the PhotoPro rules. A duplicate copies all four sets of rules from its source. Edits take effect only on save. Each preset has a stable identifier and a unique name of 1 to 40 characters after trimming, ignoring case for comparisons. Saving a new preset selects it unless the user switches off that option. Deleting the selected preset returns to PhotoPro. Existing installs and missing or invalid selections use PhotoPro.
+PhotoPro is the editable default. Its name and identifier are fixed and it cannot be deleted. **Reset to Original** restores the four original profiles documented below, including the three hour night window and independent sunset settings. Resetting PhotoPro leaves other presets and the active selection intact. Missing or invalid default rules fall back to the original rules.
+
+Settings and Conditions open the same list of presets. A new preset copies the current PhotoPro rules. A duplicate copies its source. These copies are independent. Edits take effect only on save. Each preset has a stable identifier and a unique name of 1 to 40 characters after trimming, ignoring case for comparisons. Saving a new preset selects it unless the user switches off that option. Deleting the selected preset returns to the current PhotoPro default. Existing installs without a selection and invalid selections use PhotoPro.
 
 The selected preset applies to all locations. It changes weather scores only. Astronomical positions, terrain, event eligibility, darkness thresholds, score labels, alert thresholds and the balance of astronomy and weather for alignments stay the same. Switching or editing the active rules recalculates the saved forecast immediately, including trends and the winning windows, and triggers widget and alert updates. A change does not require another weather request.
 
-Each preset has separate rules for sunrise, sunset, night and clear sky (Events). By default each set is independent. With **Use sunrise settings** on, the sunset score uses all the sunrise weights, wind thresholds, high cloud target and rain penalty, including later edits. The time, weather and description still belong to sunset. Turning the option off restores the separate sunset rule. New presets and older data without the option keep it off. Duplicates retain both rules and the choice.
+Each preset has separate rules for sunrise, sunset, night and clear sky (Events). With **Use sunrise settings** on, the sunset score uses all the sunrise weights, wind thresholds, high cloud target and rain penalty, including later edits. The time, weather and description still belong to sunset. Turning the option off restores the separate sunset rule. Older data without the option keeps it off. New presets and duplicates retain both rules and the choice from their source.
 
 A rule uses the same factors as its PhotoPro counterpart, with these adjustments.
 
@@ -295,7 +297,8 @@ A rule uses the same factors as its PhotoPro counterpart, with these adjustments
 4. The rain penalty can be 0 to 40 percent per mm. Replace 0.32 in the rain factor by the selected penalty divided by 100. The 2.5 mm maximum still applies.
 5. The cloud limit can be disabled for night and clear sky. The moonlight limit can be disabled independently for night. Disabled cloud limits start at 100 and disabled moonlight limits use a multiplier of 1. Enabled limits apply even with a zero weight for that factor.
 6. The maximum length of a night window can be 1 to 6 consecutive hours. Ranking, the local evening and the physical darkness test stay the same.
-7. For a changed rule, the summary identifies the largest single loss in points among the factors, the sky limit and rain. A loss below half a point counts as matching the preferences. An unchanged rule keeps its standard summary. The editor compares one fixed example hour against PhotoPro. It never uses that example as forecast data.
+7. For a changed rule, the summary identifies the largest single loss in points among the factors, the sky limit and rain. A loss below half a point counts as matching the preferences. An unchanged rule keeps its standard summary. The editor compares one fixed example hour against the original PhotoPro rules. It never uses that example as forecast data.
+8. Sum whole component scores multiplied by their integer weights, then divide by 100. Round exact half points up, including at the alert threshold. Whenever clouds or moonlight set a ceiling below 100, include the sky limit in the breakdown for original and edited profiles.
 
 ### Sub-scores
 
@@ -417,7 +420,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 
 - Night windows bound the search. Every candidate must also have geometric solar altitude ≤ −6° at the forecast instant. Omit the night option if none qualifies.
 - **The best hours of a night** are up to three forecast hours in a row, so a single clear hour does not make a good night. Of all such stretches left, prefer in this order: the most hours at the darkest level (Sun at or below −18° if any hour left is, otherwise −12°, otherwise −6°), the longest, the highest score, the earliest. The time of the score is the start of the first hour. It lasts until the end of the last one, and at most until the night ends.
-- For a repeated local time show the UTC offset at the exact forecast instant, including the spoken label and map preview.
+- For a repeated local time show the UTC offset at the exact forecast instant, including the spoken label, map preview and good light alert.
 - Skip night hours that are already in the past (before the start of the forecast hour that contains the current time). The app works the scores out again when the next forecast hour starts and when a sunrise or sunset is over.
 - Also evaluate the date *before* the first forecast date. That way the rest of tonight is scored when the forecast starts after midnight.
 - Daily score = the highest of the three, and the earliest on a tie. Keep its time as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
@@ -429,6 +432,7 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 ### The verdict on Home
 
 - The verdict is the highest of the scores Home shows, and the earliest on a tie. From 50 up the headline names its label and its moment: "Good light for today's sunset", "Fair sky tonight". The line below it is the summary of that score.
+- If the winning rule is customized, use "score" in place of "light" or "sky", since the user may have chosen to ignore clouds. Below 50 this applies if any of the displayed rules is customized.
 - Below 50 the headline covers all of the scores shown: "Poor light today" while a sunrise or sunset is still to come today, "Poor light tonight and tomorrow" when the next one is tomorrow ("Poor light tomorrow" in a white night), "Poor sky tonight" when it is later than that, and "Poor light on this day" for a pinned date. While a sunrise or sunset is still to come today, the summary below is that of the better one of them, since the headline is about them.
 - A night goes by the date on which it starts, so after midnight it is still "tonight". The night after it then goes by its weekday, on Home and in Week. A sunrise or sunset goes by its own date: far north in June, a sunset at 00:03 is "tomorrow's sunset" on the afternoon before.
 - When the best daily score of the forecast is at least 10 points higher, Home links to it.
@@ -515,10 +519,11 @@ Display same side deviations as angular separation. Display opposite side deviat
 
 The app plans local notifications and iOS sends them. Every plan replaces the one before, so a worse forecast takes back an alert not sent yet. Plan again when the app opens, when the place, a setting or the forecast changes, and when iOS runs the app in the background (asked for every 3 hours with the good light alerts on, otherwise once a week, at a time iOS chooses). iOS keeps at most 64 waiting alerts of an app.
 
-- When two plans overlap, the newer one counts.
+- When two plans overlap, a late result cannot overwrite the delivery history of a newer accepted plan. A cancelled replacement keeps the previous plan until iOS changes the pending alerts.
+- When a background forecast first supplies a missing local time zone, use it for the final golden hour and rare event plan in the same refresh.
 - Do not hand iOS an alert more than 1 minute past its time. Only one that iOS has taken counts as sent.
 - After a golden hour or rare event alert was sent, leave out the same one planned less than 30 minutes later, as after a small move of the place.
-- A tapped alert opens the place it names, also when that is no longer saved or shown. With GPS on, a position less than 20 km from it stays. A meteor alert opens the Night tab, on the day of its evening once that is past.
+- A tapped alert opens the place it names, also when that is no longer saved or shown. With GPS on, a position less than 20 km from it stays. Sunrise and sunset scores open the Sun track on the map. A night score opens the Moon track at the start of the selected window. A meteor alert opens the Night tab, on the day of its evening once that is past.
 
 ### Good light
 
@@ -529,7 +534,7 @@ The app plans local notifications and iOS sends them. Every plan replaces the on
 5. Send it 3 hours before. For a night, no later than 20:00 on its evening. For a sunrise, no later than 20:00 on the evening before.
 6. Do not plan an alert whose forecast would be more than 24 hours old when it is sent.
 7. When a background refresh finds good light after its time has passed, send the alert at once if at least 1 hour is left (for a night or a sunrise, until 21:00). With the app open the score is already on screen, so send nothing.
-8. Load the forecasts that are more than 3 hours old first, at most 4 at once and for at most 20 seconds. When one does not arrive, the saved one counts. Before loading, plan with the saved ones, so that an alert that was just switched off does not come meanwhile.
+8. Load the forecasts that are more than 3 hours old first, at most 4 at once and for at most 20 seconds. Before loading, plan with the saved ones, so that an alert that was just switched off does not come meanwhile. When loading ends, use the newest forecast for each place, including forecasts saved while waiting. A superseded plan discards its downloads.
 9. Take a sent alert out of Notification Center 6 hours after the moment it was for, at the next plan.
 
 ### Rare events
@@ -562,11 +567,11 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 
 ## Widgets
 
-- Show the place the app showed last. The app hands it over with its forecast and a copy of the active scoring rules. Widget data with missing or unreadable rules uses PhotoPro and keeps the place. The preset names and library stay in the app. A widget loads a forecast itself, before it draws, when that one is more than 3 hours old. The app and its alerts take over a newer forecast from the widget, and a background refresh hands its forecast to the widget, so that all show the same scores.
+- Show the place the app showed last. The app hands it over with its forecast and a copy of the active scoring rules, including edits to PhotoPro. Widget data with missing or unreadable rules uses the original PhotoPro rules and keeps the place. The preset names and library stay in the app. A widget loads a forecast itself, before it draws, when that one is more than 3 hours old. The app and its alerts adopt a newer forecast from the widget even if their own forecast is fresh. A background refresh hands its forecast to the widget.
 - The Lock Screen shows the next golden hour, or the one running. A window that runs all day or through the night counts with its own start and end (see Photographer hours): "Golden hour now, until 16:21" at Reykjavik on 21 December 2026. When it never ends, say "Golden hour all day".
 - The changes of light are those of the Home timeline, today's and then tomorrow's.
 - The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three, the sunset and then the night on a tie. Show none from a forecast more than 24 hours old.
-- Draw again at each change of light, when a golden hour ends and at each of the next 12 hours, as the scores drop the hours gone by.
+- Draw again at each change of light, when a golden hour ends, at each of the next 12 hours and as soon as the forecast is over 24 hours old.
 
 ## Visibility Rating (Altitude-Based)
 
@@ -586,7 +591,7 @@ The rating is used for meteor-shower radiants, at their highest altitude in the 
 - **The night** runs from the sunset of the chosen local day to the next sunrise. While the Sun stays below the horizon it runs from noon to noon. When the Sun does not set there is no night to show. Live, last evening's night counts until civil dawn, when its scored hours end on Home and in Week too: until sunrise in a white night, and until 06:00 when the Sun stays below −6° all day.
 - **Fully dark** is the time with the Sun at or below −18°. **Dark without the Moon** is the part of it with the Moon below the horizon (see Light bands). Less than 15 minutes of either counts as none in the headline.
 - **Clouds** are the total cloud cover of each forecast hour of the night. The highlighted hours are those the night score uses. A night with a forecast but no score says why: it is too bright (no whole hour with the Sun below −6°), over, almost over, past its scored hours (in a polar night they end at 06:00), or too far ahead (scores cover seven nights).
-- **Headline:** the label of the night score, "Good night for stars". From 50 up it reads "Good weather, bright sky" when the sky does not get fully dark, because the score takes the Moon into account but not twilight.
+- **Headline:** the original rule gives "Good night for stars". A custom rule may ignore clouds or moonlight, so it gives "Good night score". From 50 up, when the sky does not get fully dark, the two versions read "Good weather, bright sky" and "Good score, bright sky". Twilight is outside the weather score.
 - **Moonless dark sky** lists the dark hours without the Moon for this night and the 13 after it. It needs no forecast.
 
 ## Milky Way Core

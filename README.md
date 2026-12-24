@@ -12,7 +12,9 @@ PhotoPro helps photographers plan shoots around light, weather and celestial eve
 
 Open the gear on Home or the location control on the other tabs to change places or select a saved spot. Tap a forecast tile on Home to open its details. Tap the score in the details to see how it was calculated.
 
-Open **Scoring Presets** in Settings or Conditions to choose how PhotoPro rates the weather. Create a preset or duplicate an existing one, then adjust sunrise, sunset, night and event scores separately. In Sunset, turn on **Use sunrise settings** to keep both in sync. Switch it off to restore your separate sunset settings. Compare the example score with PhotoPro before saving. One preset applies across all locations, widgets and good light alerts. The original PhotoPro preset is always available.
+Open **Scoring Presets** in Settings or Conditions. Tap the menu next to **PhotoPro** and choose **Edit** to change the default. **Reset to Original** restores all four profiles and unlinks sunset from sunrise. Other presets keep their settings.
+
+New presets start with your current PhotoPro settings. You can also duplicate any preset. Adjust sunrise, sunset, night and event scores separately and compare the example with the original PhotoPro score. In Sunset, turn on **Use sunrise settings** to keep both in sync. Switch it off to restore your separate sunset settings. Your active preset applies across all locations, widgets and good light alerts.
 
 Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. The time slider shows the light of the day, so you can drag straight to golden hour. Going back keeps the original date unless you explicitly change the date on the map.
 

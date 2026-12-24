@@ -9,8 +9,9 @@ protocol AlertCenter {
     /// Asks once. After a first answer iOS returns the same one without asking.
     func askPermission() async -> Bool
     /// Makes `alerts` the only ones waiting to be sent.
+    /// - Throws: CancellationError if interrupted before changing pending requests.
     /// - Returns: those iOS has taken.
-    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert]
+    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert]
 }
 
 struct SystemAlertCenter: AlertCenter {
@@ -31,13 +32,15 @@ struct SystemAlertCenter: AlertCenter {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] {
+    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert] {
+        try Task.checkCancellation()
         Self.plans += 1
         let plan = Self.plans
         await removeOldOnes()
         let wanted = Set(alerts.map(\.id))
         let waiting = await center.pendingNotificationRequests().map(\.identifier)
-        guard plan == Self.plans else { return [] }
+        guard !Task.isCancelled, plan == Self.plans else { throw CancellationError() }
+        // After changing the pending requests, always return any alerts iOS accepted, even on cancellation.
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !wanted.contains($0) })
         var taken: [PlannedAlert] = []
         for alert in alerts {
