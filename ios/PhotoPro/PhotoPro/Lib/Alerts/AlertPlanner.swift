@@ -49,12 +49,12 @@ enum AlertPlanner {
     ///     for a refresh in the background: with the app open, the score is on the screen.
     static func goodLight(
         places: [AlertPlace], minimumScore: Int, sunrises: Bool = true, sentDays: Set<String> = [], catchUp: Bool = false,
-        format: TimeFormat, now: Date
+        format: TimeFormat, now: Date, rules: ScoringRules = .standard
     ) -> [PlannedAlert] {
         var best: [String: (score: Int, moment: Date, alert: PlannedAlert)] = [:]
         for place in places {
             guard let forecast = place.forecast else { continue }
-            for day in WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: place.timeZone) {
+            for day in WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: place.timeZone, rules: rules) {
                 for window in day.windows where window.score >= minimumScore && (sunrises || window.profile != .sunrise) {
                     let key = window.profile == .sunrise ? "sunrise-\(day.date)" : day.date
                     guard !sentDays.contains(key) else { continue }

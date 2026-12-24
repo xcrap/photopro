@@ -43,7 +43,7 @@ SunCalc fork (`SunCalc.getMoonEclipticPosition`), not from `getMoonPosition()`.
 
 ## App Group
 
-`group.com.cesarcouto.PhotoPro` holds a copy of the current place and its forecast for the widgets (`WidgetData`). Saved places and settings stay in the app's own `UserDefaults`.
+`group.com.cesarcouto.PhotoPro` holds a copy of the current place, its forecast and the active scoring rules for the widgets (`WidgetData`). Saved places and the scoring preset library stay in the app's own `UserDefaults`.
 
 ## Key Patterns
 - `enum` for namespace-like groupings (e.g., `SunCalculator`, `Formatting`)

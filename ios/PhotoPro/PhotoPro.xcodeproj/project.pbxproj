@@ -86,6 +86,7 @@
 				Models/Location.swift,
 				Models/MeteorShower.swift,
 				Models/MoonData.swift,
+				Models/ScoringRules.swift,
 				Models/SunTimes.swift,
 				Models/WeatherModels.swift,
 				PrivacyInfo.xcprivacy,

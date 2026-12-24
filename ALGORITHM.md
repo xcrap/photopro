@@ -279,6 +279,24 @@ The next full moon, meteor shower and comet, in the order of their nights. A ful
 
 ## Weather Scoring
 
+### Scoring presets
+
+PhotoPro is the permanent default. Its formulas, summaries and three hour night window are documented below. Settings and Conditions open the same list of presets. A new preset starts with the PhotoPro rules. A duplicate copies all four sets of rules from its source. Edits take effect only on save. Each preset has a stable identifier and a unique name of 1 to 40 characters after trimming, ignoring case for comparisons. Saving a new preset selects it unless the user switches off that option. Deleting the selected preset returns to PhotoPro. Existing installs and missing or invalid selections use PhotoPro.
+
+The selected preset applies to all locations. It changes weather scores only. Astronomical positions, terrain, event eligibility, darkness thresholds, score labels, alert thresholds and the balance of astronomy and weather for alignments stay the same. Switching or editing the active rules recalculates the saved forecast immediately, including trends and the winning windows, and triggers widget and alert updates. A change does not require another weather request.
+
+Each preset has separate rules for sunrise, sunset, night and clear sky (Events). By default each set is independent. With **Use sunrise settings** on, the sunset score uses all the sunrise weights, wind thresholds, high cloud target and rain penalty, including later edits. The time, weather and description still belong to sunset. Turning the option off restores the separate sunset rule. New presets and older data without the option keep it off. Duplicates retain both rules and the choice.
+
+A rule uses the same factors as its PhotoPro counterpart, with these adjustments.
+
+1. Each weight is a whole percentage from 0 to 100. When one moves, divide the remaining percentage among the others in their proportions at the start of the drag, equally if they were all zero. Round cumulative shares to whole points in display order, so the weights sum to 100.
+2. The high cloud target for sunrise and sunset can be any whole percent from 0 to 100 instead of 55. The two points per percent slope stays the same.
+3. Wind uses the chosen full and zero point speeds, in whole km/h from 0 to 100, with the full point speed strictly below the zero point speed. The gust rule is unchanged.
+4. The rain penalty can be 0 to 40 percent per mm. Replace 0.32 in the rain factor by the selected penalty divided by 100. The 2.5 mm maximum still applies.
+5. The cloud limit can be disabled for night and clear sky. The moonlight limit can be disabled independently for night. Disabled cloud limits start at 100 and disabled moonlight limits use a multiplier of 1. Enabled limits apply even with a zero weight for that factor.
+6. The maximum length of a night window can be 1 to 6 consecutive hours. Ranking, the local evening and the physical darkness test stay the same.
+7. For a changed rule, the summary identifies the largest single loss in points among the factors, the sky limit and rain. A loss below half a point counts as matching the preferences. An unchanged rule keeps its standard summary. The editor compares one fixed example hour against PhotoPro. It never uses that example as forecast data.
+
 ### Sub-scores
 
 | Sub-score | Formula | Notes |
@@ -304,7 +322,7 @@ In the night and clear-sky profiles a weighted sum alone lets calm, dry air outv
 | Night | `min(100, 20 + 0.9 × clearSky) × (1 − 0.5 × moonlight / 100)` | Clear sky score ≤ 54, or moon score ≤ 38 |
 | Clear sky | `30 + 0.7 × min(clearSky, allLayersClear)` | The lower of the two ≤ 56 |
 
-- An hour whose summary leads with a cloud, moonlight or rain warning never rates Good.
+- A blocking cloud warning or at least 1 mm of rain prevents a Good rating. The bright moonlight warning begins at a moon score below 50, which can still be Good through a moon score of 39.
 - A full Moon high in a clear sky halves a night's score to 50. Excellent needs a moon score of at least 69.
 - `rainFactor = 1 − 0.32 × min(precipitation, 2.5)`, with precipitation in mm for the hour. 0.2 mm leaves 94% of the score, 1 mm 68%, and 2.5 mm or more 20%.
 - A missing gust or precipitation value changes nothing. Saved forecasts from before they were requested have neither.
@@ -544,7 +562,7 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 
 ## Widgets
 
-- Show the place the app showed last. The app hands it over with its forecast; a widget loads a forecast itself, before it draws, when that one is more than 3 hours old. The app and its alerts take over a newer forecast from the widget, and a background refresh hands its forecast to the widget, so that all show the same scores.
+- Show the place the app showed last. The app hands it over with its forecast and a copy of the active scoring rules. Widget data with missing or unreadable rules uses PhotoPro and keeps the place. The preset names and library stay in the app. A widget loads a forecast itself, before it draws, when that one is more than 3 hours old. The app and its alerts take over a newer forecast from the widget, and a background refresh hands its forecast to the widget, so that all show the same scores.
 - The Lock Screen shows the next golden hour, or the one running. A window that runs all day or through the night counts with its own start and end (see Photographer hours): "Golden hour now, until 16:21" at Reykjavik on 21 December 2026. When it never ends, say "Golden hour all day".
 - The changes of light are those of the Home timeline, today's and then tomorrow's.
 - The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three, the sunset and then the night on a tie. Show none from a forecast more than 24 hours old.

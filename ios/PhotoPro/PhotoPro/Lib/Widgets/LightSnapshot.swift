@@ -35,7 +35,7 @@ struct LightSnapshot: Sendable {
         golden = GoldenHour.next(sun, after: date)
         isGoldenAllDay = golden == nil && sun.solar.goldenHourSpan == .allDayAndNight
         polarMessage = sun.polarState.message
-        let days = Self.days(forecast, at: date, zone: zone)
+        let days = Self.days(forecast, at: date, zone: zone, rules: place.rules)
         func score(_ profile: WeatherProfile, in days: [DailyPhotoScore]) -> Int? {
             days.lazy.compactMap { $0.windows.first { $0.profile == profile } }.first?.score
         }
@@ -59,9 +59,9 @@ struct LightSnapshot: Sendable {
     }
 
     /// What is left of last night, today and tomorrow.
-    private static func days(_ forecast: WeatherForecast?, at date: Date, zone: TimeZone) -> [DailyPhotoScore] {
+    private static func days(_ forecast: WeatherForecast?, at date: Date, zone: TimeZone, rules: ScoringRules) -> [DailyPhotoScore] {
         guard let forecast, forecast.isWithin(WeatherForecast.trustedAge, at: date) else { return [] }
-        return WeatherScoring.buildDailyPhotoScores(forecast, now: date, timeZone: zone)
+        return WeatherScoring.buildDailyPhotoScores(forecast, now: date, timeZone: zone, rules: rules)
             .filter { AstroDateHelper.dayDifference(from: date, to: $0.displayDate, in: zone) <= 1 }
     }
 
@@ -80,7 +80,7 @@ struct LightSnapshot: Sendable {
             times.append(hour.end)
             golden = GoldenHour.next(sun, after: hour.end)
         }
-        times += days(forecast, at: now, zone: zone).flatMap(\.windows).map(\.end)
+        times += days(forecast, at: now, zone: zone, rules: place.rules).flatMap(\.windows).map(\.end)
         times += (1...12).map { WeatherForecast.hourStart(of: now).addingTimeInterval(Double($0) * 3600) }
         return [now] + Set(times).filter { $0 > now && $0 <= now.addingTimeInterval(86_400) }.sorted()
     }

@@ -66,7 +66,7 @@ struct NightCometsTab: View {
                             .font(.subheadline)
                             .foregroundStyle(Theme.mutedForeground)
                             .padding(.top, Theme.spacingSM)
-                        EventWeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour))
+                        EventWeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour, rules: weather.rules))
                     }
                 }
             }

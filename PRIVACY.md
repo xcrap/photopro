@@ -35,9 +35,9 @@ Open-Meteo says that its server logs may contain coordinates and are deleted aft
 
 ## What stays on your iPhone
 
-- The current place, your saved places and your settings, including the alerts you chose
+- The current place, your saved places and your settings, including your scoring presets and the alerts you chose
 - Recent weather forecasts: those of the last 24 hours, and older ones among the 20 most recent
-- A copy of the current place and its forecast for the widgets, which only PhotoPro and its widgets can open
+- A copy of the current place, its forecast and the active scoring rules for the widgets, which only PhotoPro and its widgets can open
 - Downloaded terrain, up to 200 MB
 
 We cannot see any of it, so we have nothing of yours to show, correct or delete. Places, settings and forecasts can be part of your iPhone's backups. Deleting the app deletes this data from the iPhone. You can delete a saved place in the app's Settings at any time.

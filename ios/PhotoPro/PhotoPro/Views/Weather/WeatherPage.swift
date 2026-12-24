@@ -81,6 +81,8 @@ struct WeatherPage: View {
 
 struct ForecastDetailPage: View {
     let target: WeekDetail
+    @Environment(SettingsStore.self) private var settings
+    private var stores = AppStores()
     @Environment(LocationStore.self) private var location
     @Environment(WeatherStore.self) private var weather
 
@@ -91,6 +93,20 @@ struct ForecastDetailPage: View {
                 VStack(spacing: Theme.spacingSM) {
                     ForecastWarning()
                     DayScoreCard(day: day, initialProfile: target.profile)
+                    NavigationLink {
+                        ScoringPresetsPage().environment(stores)
+                    } label: {
+                        HStack(spacing: Theme.spacingSM) {
+                            Label("Scoring preset", systemImage: "slider.horizontal.3")
+                            Spacer()
+                            Text(settings.activePreset.name).foregroundStyle(Theme.mutedForeground)
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("scoringPresets")
                     ForecastFooter()
                 }
                 .padding(Theme.pageInset)
@@ -167,9 +183,14 @@ struct ForecastFooter: View {
 
 /// Open-Meteo's licence asks for a link wherever its data is shown and a note of what was changed.
 struct ForecastCredit: View {
+    @Environment(SettingsStore.self) private var settings
+
     var body: some View {
+        let preset = settings.activePreset
+        let credit = preset.isStandard ? "Scores calculated by PhotoPro." : "PhotoPro scores using “\(preset.name)”."
+
         Link(destination: URL(string: "https://open-meteo.com/")!) {
-            Text("Weather data by \(Text("Open-Meteo.com").underline()). Scores calculated by PhotoPro.")
+            Text("Weather data by \(Text("Open-Meteo.com").underline()). \(credit)")
                 .font(.caption2)
                 .foregroundStyle(Theme.mutedForeground)
                 .multilineTextAlignment(.leading)

@@ -156,7 +156,7 @@ private struct MeteorPeakDetails: View {
                let hour = WeatherScoring.nightNearPeak(forecast: forecast, shower: shower, now: plan.now, zone: zone) {
                 Text("Night forecast for \(Formatting.formatDateTime(hour.time, format: settings.timeFormat, timeZone: zone))")
                     .foregroundStyle(Theme.mutedForeground)
-                EventWeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour))
+                EventWeatherBadge(conditions: WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour, rules: weather.rules))
             }
         }
         .font(.subheadline)

@@ -16,6 +16,7 @@ final class WeatherStore {
     private let cache: ForecastCache
     private let load: Loader
 
+    private(set) var rules = ScoringRules.standard
     private(set) var forecast: WeatherForecast?
     private(set) var dailyScores: [DailyPhotoScore] = []
     private(set) var isLoading = false
@@ -99,6 +100,14 @@ final class WeatherStore {
         rescore(now: now)
     }
 
+    /// The raw forecast stays valid when the photographer changes their scoring preferences.
+    func useRules(_ rules: ScoringRules, now: Date = Date()) {
+        guard rules != self.rules else { return }
+        self.rules = rules
+        scoredPeriod = nil
+        rescore(now: now)
+    }
+
     private func rescore(now: Date) {
         guard let forecast, let lastUpdated else {
             isStale = false
@@ -110,7 +119,7 @@ final class WeatherStore {
         let zone = resolvedZone ?? (borrowedFrom == nil ? forecast.timeZone : .current)
         guard scoredPeriod?.contains(now) != true || zone != scoredZone else { return }
         scoredZone = zone
-        dailyScores = WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: zone)
+        dailyScores = WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: zone, rules: rules)
         scoredPeriod = now..<nextChange(after: now)
     }
 
@@ -191,7 +200,7 @@ final class WeatherStore {
 
     func getScoreForTime(_ time: Date, profile: WeatherProfile) -> ScoredConditions? {
         guard let forecast else { return nil }
-        return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile)
+        return WeatherScoring.getScoreForTime(forecast: forecast, time: time, profile: profile, rules: rules)
     }
 
     func getTopDays(count: Int) -> [DailyPhotoScore] {

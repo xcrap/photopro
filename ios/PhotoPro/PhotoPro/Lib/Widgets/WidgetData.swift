@@ -1,6 +1,6 @@
 import Foundation
 
-/// The place the app shows, as its widgets need it.
+/// The place and scoring rules the widgets need.
 struct WidgetPlace: Codable, Equatable, Sendable {
     var name: String
     var latitude: Double
@@ -8,12 +8,32 @@ struct WidgetPlace: Codable, Equatable, Sendable {
     /// `nil` until known: the widgets then use the forecast's zone.
     var timeZoneIdentifier: String?
     var timeFormat: TimeFormat
+    /// Optional for widgets last updated by an earlier release.
+    var scoringRules: ScoringRules? = nil
+
+    var rules: ScoringRules {
+        guard let scoringRules, scoringRules.isValid else { return .standard }
+        return scoringRules
+    }
 
     var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
 }
 
+extension WidgetPlace {
+    // A malformed or newer set of rules must not make the saved place unreadable.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        latitude = try values.decode(Double.self, forKey: .latitude)
+        longitude = try values.decode(Double.self, forKey: .longitude)
+        timeZoneIdentifier = try values.decodeIfPresent(String.self, forKey: .timeZoneIdentifier)
+        timeFormat = try values.decode(TimeFormat.self, forKey: .timeFormat)
+        scoringRules = try? values.decodeIfPresent(ScoringRules.self, forKey: .scoringRules)
+    }
+}
+
 /// What the app hands to its widgets: the current place and its forecast, in storage only the two can
-/// open. Saved places, settings and the app's own data stay where they were.
+/// open. Saved places and the preset library stay in the app.
 struct WidgetData {
     static let group = "group.com.cesarcouto.PhotoPro"
     static let widgetKind = "PhotoProLight"
@@ -70,12 +90,16 @@ struct WidgetData {
         if forecast?.isWithin(WeatherForecast.refreshAge, at: .now) != true, let newer = try? await load(place.latitude, place.longitude) {
             forecast = newer
             // The app may have moved on to another place while this loaded.
-            if self.place == place { save(newer) }
+            if self.place?.key == place.key, newer.fetchedAt > (self.forecast(for: place)?.fetchedAt ?? 0) { save(newer) }
         }
+        // A scoring change during the download must not restore a previous configuration.
+        guard let current = self.place else { return nil }
+        let saved = self.forecast(for: current)
+        if current.key != place.key || (saved?.fetchedAt ?? 0) > (forecast?.fetchedAt ?? 0) { forecast = saved }
         // Only now: a drawing from before the forecast was loaded would show none of its scores.
         let now = Date.now
-        let snapshots = LightSnapshot.instants(place: place, forecast: forecast, from: now).map {
-            LightSnapshot(place: place, forecast: forecast, at: $0)
+        let snapshots = LightSnapshot.instants(place: current, forecast: forecast, from: now).map {
+            LightSnapshot(place: current, forecast: forecast, at: $0)
         }
         let expiry = forecast.map { Date(timeIntervalSince1970: $0.fetchedAt + WeatherForecast.refreshAge) } ?? now
         return (snapshots, max(expiry, now.addingTimeInterval(Self.retryDelay)))

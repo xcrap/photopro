@@ -93,7 +93,7 @@ struct HourlyWeather: Sendable {
     }
 }
 
-enum WeatherProfile: String, Sendable {
+enum WeatherProfile: String, CaseIterable, Sendable {
     case sunrise
     case sunset
     case night
@@ -139,11 +139,13 @@ struct ScoredConditions: Sendable {
     var cloudCover: Int
     var humidity: Int
     var precipitation: Double?
+    var customRule: ScoreRule? = nil
 }
 
 struct ScoreComponent: Hashable, Sendable {
     var label: String
     var value: Int
+    var weight: Int? = nil
 }
 
 /// The sunrise, the sunset, or the best hours in a row that remain of a night.

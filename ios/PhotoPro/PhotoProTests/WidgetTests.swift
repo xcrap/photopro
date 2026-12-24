@@ -104,6 +104,37 @@ struct WidgetTests {
         #expect(empty.refresh < .now.addingTimeInterval(3601))
     }
 
+    @Test func unreadableRulesKeepTheWidgetsPlace() throws {
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(place)) as? [String: Any])
+        fields["scoringRules"] = ["unknown": true]
+        let restored = try JSONDecoder().decode(WidgetPlace.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(restored == place)
+        #expect(restored.rules == .standard)
+    }
+
+    @Test func aPresetChangeDuringDownloadReachesTheFirstWidgetDrawing() async throws {
+        let suite = "WidgetTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let data = WidgetData(defaults: defaults)
+        #expect(data.publish(place, forecast: nil))
+        var updated = place
+        var rules = ScoringRules.standard
+        rules.sunrise.idealHighCloud = 0
+        updated.scoringRules = rules
+        let now = Date.now
+        var latest = try forecast(fetchedAt: now)
+        latest.hourly.time = (0..<72).map { WeatherForecast.hourStart(of: now).timeIntervalSince1970 + Double($0 - 8) * 3600 }
+        let result = await data.timeline { _, _ in
+            _ = data.publish(updated, forecast: nil)
+            return latest
+        }
+        let snapshot = try #require(result?.snapshots.first)
+        #expect(snapshot.place == updated)
+        #expect(snapshot.sunrise == 100)
+        #expect(data.forecast(for: updated)?.fetchedAt == latest.fetchedAt)
+    }
+
     @Test func eachDrawingStartsWithTheNextChangeOfLight() throws {
         let instants = LightSnapshot.instants(place: place, forecast: nil, from: morning)
         #expect(instants.first == morning)

@@ -493,6 +493,24 @@ struct AlertStoreTests {
         }
     }
 
+    @Test func switchingPresetsReplansTheSameForecastInTheBackground() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter(), loads = Loads()
+            let alerts = store(defaults, center, loads)
+            await alerts.setOn(true)
+            alerts.update { $0.rareEvents = false }
+            var input = context(here)
+            await alerts.refresh(input, inBackground: true, now: morning)
+            #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+            input.rules.sunset.idealHighCloud = 0
+            await alerts.refresh(input, inBackground: true, now: morning)
+            #expect(!center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+            await alerts.refresh(context(here), inBackground: true, now: morning)
+            #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+            #expect(await loads.latitudes.count == 1)
+        }
+    }
+
     @Test func aWorseForecastTakesTheAlertBack() async throws {
         try await withDefaults { defaults in
             let center = FakeCenter()
@@ -549,6 +567,30 @@ struct AlertStoreTests {
             #expect(!center.waiting.contains { $0.id.hasPrefix("goodLight") })
             await refresh.value
             #expect(center.waiting.contains { $0.id.hasPrefix("goodLight") })
+        }
+    }
+
+    @Test func aCancelledPresetChangeCannotInvalidateTheLivePlan() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter(), loads = Loads()
+            let store = slowStore(defaults, center, loads, now: morning, takes: .milliseconds(350))
+            await store.setOn(true)
+            store.update { $0.rareEvents = false }
+            let live = Task { await store.refresh(context(here), inBackground: true, now: morning) }
+            for _ in 0..<100 {
+                if await !loads.latitudes.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(await !loads.latitudes.isEmpty)
+            let cancelled = Task {
+                var old = context(here)
+                old.rules.sunset.idealHighCloud = 0
+                await store.refresh(old, now: morning)
+            }
+            cancelled.cancel()
+            await cancelled.value
+            await live.value
+            #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
         }
     }
 

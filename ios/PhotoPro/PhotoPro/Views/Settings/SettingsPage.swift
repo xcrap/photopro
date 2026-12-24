@@ -139,8 +139,14 @@ struct SettingsPage: View {
                 }
             }
 
-            // MARK: - Alerts
-            Section {
+            // MARK: - Forecast
+            Section("Forecast") {
+                NavigationLink {
+                    ScoringPresetsPage().environment(stores)
+                } label: {
+                    LabeledContent("Scoring Presets", value: settingsStore.activePreset.name)
+                }
+                .accessibilityIdentifier("scoringPresets")
                 NavigationLink {
                     AlertsPage().environment(stores)
                 } label: {

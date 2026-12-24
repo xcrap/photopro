@@ -84,6 +84,9 @@ private struct WeatherScoreBreakdown: View {
                         VStack(alignment: .leading, spacing: Theme.spacingSM) {
                             HStack {
                                 Text(component.label)
+                                if let weight = component.weight {
+                                    Text("\(weight)%").foregroundStyle(Theme.mutedForeground).font(.caption)
+                                }
                                 Spacer(minLength: Theme.spacingSM)
                                 Text("\(component.value)").monospacedDigit()
                             }
@@ -92,7 +95,8 @@ private struct WeatherScoreBreakdown: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(component.label)
-                        .accessibilityValue("\(component.value) out of 100")
+                        .accessibilityValue(component.weight.map { "\(component.value) out of 100, weight \($0) percent" }
+                                            ?? "\(component.value) out of 100")
                     }
                     ForecastCredit()
                 }
@@ -113,6 +117,14 @@ private struct WeatherScoreBreakdown: View {
     }
 
     private var explanation: String {
+        if let rule = conditions.customRule {
+            var text = "Percentages show your preset’s weights. Each factor is rated out of 100."
+            if !conditions.profile.isSunEvent && (rule.limitClouds || (conditions.profile == .night && rule.limitMoon)) {
+                text += " The sky limit caps the weighted score."
+            }
+            if rule.rainPenalty > 0 { text += " Rain reduces it by \(rule.rainPenalty)% per mm, up to 2.5 mm." }
+            return text
+        }
         switch conditions.profile {
         case .sunrise, .sunset: return "\(conditions.profile.label) scores favor a sky free of lower clouds, with some high cloud to catch the color. Wind counts a little. Rain or snow reduces the whole score."
         case .night: return "Night scores favor clear skies, light wind, low humidity and little light from a Moon above the horizon. Clouds limit the whole score, and rain or snow reduces it."

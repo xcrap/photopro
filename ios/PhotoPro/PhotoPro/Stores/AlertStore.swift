@@ -12,6 +12,7 @@ final class AlertStore {
         var current: SavedLocation?
         var saved: [SavedLocation]
         var timeFormat: TimeFormat
+        var rules = ScoringRules.standard
         /// The name of `current` is about to be replaced: it is still being looked up.
         var isNaming = false
 
@@ -31,6 +32,7 @@ final class AlertStore {
                 ),
                 saved: location.savedLocations, timeFormat: settings.timeFormat, isNaming: location.isResolvingName
             )
+            rules = settings.activePreset.rules
         }
     }
 
@@ -139,7 +141,9 @@ final class AlertStore {
     /// - Parameter inBackground: also loads the current place's forecast, which `WeatherStore` does while
     ///   the app is open, and sends an alert whose time has just passed.
     func refresh(_ context: Context, inBackground: Bool = false, now start: Date = Date()) async {
-        guard readStored() else { return }
+        // An older SwiftUI task can finish awaiting a countdown after its replacement started.
+        // Never let that cancelled task invalidate the replacement's plan.
+        guard !Task.isCancelled, readStored() else { return }
         // Time goes on while forecasts load, and by hours when iOS suspends the app meanwhile.
         let offset = start.timeIntervalSinceNow
         func now() -> Date { Date(timeIntervalSinceNow: offset) }
@@ -163,7 +167,7 @@ final class AlertStore {
             let planned = now()
             let plan = await Self.plan(
                 settings: settings, watched: watched, current: current, sent: sendDates.filter { $0.value <= planned },
-                catchUp: catchUp, format: context.timeFormat, now: planned
+                catchUp: catchUp, format: context.timeFormat, now: planned, rules: context.rules
             )
             guard !isOutdated() else { return }
             // iOS has just sent those that came due meanwhile, from the plan before.
@@ -196,11 +200,11 @@ final class AlertStore {
     @concurrent
     private static func plan(
         settings: AlertSettings, watched: [AlertPlace], current: AlertPlace, sent: [String: Date], catchUp: Bool,
-        format: TimeFormat, now: Date
+        format: TimeFormat, now: Date, rules: ScoringRules
     ) async -> [PlannedAlert] {
         let goodLight = AlertPlanner.goodLight(
             places: watched, minimumScore: settings.minimumScore, sunrises: settings.sunrises, sentDays: Set(sent.keys),
-            catchUp: catchUp, format: format, now: now
+            catchUp: catchUp, format: format, now: now, rules: rules
         )
         var others: [PlannedAlert] = []
         if settings.rareEvents { others += AlertPlanner.rareEvents(at: current, format: format, now: now) }

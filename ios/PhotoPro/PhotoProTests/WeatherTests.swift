@@ -376,7 +376,7 @@ struct WeatherTests {
         let evening = try Date("2027-01-15T22:00:00Z", strategy: .iso8601)
         let place = HourlyWeather.Place(latitude: latitude, longitude: longitude)
         func moon(_ time: Date) -> Int {
-            WeatherScoring.scoreNightConditions(hour(at: time, place: place)).moonScore
+            WeatherScoring.scoreWeatherConditions(profile: .night, weather: hour(at: time, place: place)).moonScore
         }
         #expect(moon(evening) == 49)
         #expect(moon(evening.addingTimeInterval(5 * 3600)) == 100)

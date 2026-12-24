@@ -34,7 +34,8 @@ extension XCTestCase {
     }
 
     private func drag(to element: XCUIElement, in app: XCUIApplication, from start: CGFloat, to end: CGFloat) {
-        for _ in 0..<8 where !(element.exists && element.isHittable) {
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }

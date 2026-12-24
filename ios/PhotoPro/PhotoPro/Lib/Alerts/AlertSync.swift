@@ -77,7 +77,8 @@ extension WidgetPlace {
     init(location: LocationStore, settings: SettingsStore) {
         self.init(
             name: location.displayName, latitude: location.latitude, longitude: location.longitude,
-            timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat
+            timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat,
+            scoringRules: settings.activePreset.isStandard ? nil : settings.activePreset.rules
         )
     }
 }

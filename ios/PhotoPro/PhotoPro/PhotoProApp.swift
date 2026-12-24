@@ -74,7 +74,9 @@ struct PhotoProApp: App {
         guard settingsStore.readStored(), locationStore.readStored(), alertStore.readStored() else {
             return BackgroundRefresh.schedule(for: alertStore)
         }
-        let context = AlertStore.Context(location: locationStore, settings: settingsStore)
+        // Read after each suspension. The app can open and a different preset can be selected
+        // while iOS is checking permissions or removing a countdown.
+        var context: AlertStore.Context { .init(location: locationStore, settings: settingsStore) }
         // The widgets and the alerts go by the same forecast, whichever of them loaded it.
         let place = WidgetPlace(location: locationStore, settings: settingsStore)
         let forecasts = ForecastCache(defaults: .standard)
@@ -83,7 +85,9 @@ struct PhotoProApp: App {
         await alertStore.refreshCountdown(context, inBackground: true)
         BackgroundRefresh.schedule(for: alertStore)
         await alertStore.refresh(context, inBackground: true)
-        widgetData?.update(place, forecast: forecasts.all()[place.key])
+        // A foreground edit while the background request was running takes precedence.
+        let current = WidgetPlace(location: locationStore, settings: settingsStore)
+        widgetData?.update(current, forecast: forecasts.all()[current.key])
     }
 }
 
@@ -113,6 +117,9 @@ private struct WeatherSync: ViewModifier {
     func body(content: Content) -> some View {
         let context = Context(key: locationStore.coordinateKey, zone: zone, active: scenePhase == .active)
         content
+            .onChange(of: settingsStore.activePreset.rules, initial: true) {
+                weatherStore.useRules(settingsStore.activePreset.rules)
+            }
             .onChange(of: context, initial: true) {
                 // Before the first frame, in case they were still locked when iOS started the app.
                 settingsStore.readStored()
