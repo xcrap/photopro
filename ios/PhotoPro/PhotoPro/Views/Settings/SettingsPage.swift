@@ -6,6 +6,7 @@ struct SettingsPage: View {
     @Environment(AlertStore.self) private var alertStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
+    private var stores = AppStores()
     @State private var locationForm: LocationForm?
     @State private var manualLat = ""
     @State private var manualLon = ""
@@ -105,6 +106,7 @@ struct SettingsPage: View {
                             locationStore.useSavedLocation(saved)
                         }
                         .font(.caption.weight(.medium))
+                        .accessibilityLabel("Use \(saved.name)")
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         // The app's own tint would replace the red of a destructive button.
@@ -140,7 +142,7 @@ struct SettingsPage: View {
             // MARK: - Alerts
             Section {
                 NavigationLink {
-                    AlertsPage()
+                    AlertsPage().environment(stores)
                 } label: {
                     LabeledContent("Alerts", value: alertStore.isActive ? "On" : "Off")
                 }

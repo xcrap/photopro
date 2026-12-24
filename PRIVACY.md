@@ -5,7 +5,7 @@ in App Store Connect. The app and App Store Connect link to this file on the mai
 
 # PhotoPro privacy policy
 
-Effective date: December 22, 2026
+Effective date: December 24, 2026
 
 PhotoPro is published by César Couto. In this policy, "we" means that publisher.
 
@@ -36,7 +36,7 @@ Open-Meteo says that its server logs may contain coordinates and are deleted aft
 ## What stays on your iPhone
 
 - The current place, your saved places and your settings, including the alerts you chose
-- Recent weather forecasts, for up to 20 places
+- Recent weather forecasts: those of the last 24 hours, and older ones among the 20 most recent
 - A copy of the current place and its forecast for the widgets, which only PhotoPro and its widgets can open
 - Downloaded terrain, up to 200 MB
 

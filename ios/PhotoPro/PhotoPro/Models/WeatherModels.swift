@@ -10,7 +10,7 @@ struct WeatherForecast: Codable, Sendable {
     var fetchedAt: TimeInterval
 
     struct HourlyForecast: Codable, Sendable {
-        /// Absolute instants (unix seconds, `timeformat=unixtime`).
+        /// Absolute instants (unix seconds), whole hours in UTC.
         var time: [TimeInterval]
         var windSpeed10m: [Double]
         var cloudCover: [Int]
@@ -40,6 +40,11 @@ struct WeatherForecast: Codable, Sendable {
     /// Whether the forecast was at most `age` old at `date`. One from the future is not trusted.
     func isWithin(_ age: TimeInterval, at date: Date) -> Bool {
         (0...age).contains(date.timeIntervalSince1970 - fetchedAt)
+    }
+
+    /// The start of the forecast hour that contains `date`. In a zone such as India's it is at half past.
+    static func hourStart(of date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
     }
 
     /// Location time zone, falling back to the device's.
@@ -145,6 +150,8 @@ struct ScoreComponent: Hashable, Sendable {
 struct PhotoWindow: Identifiable, Sendable {
     var id: WeatherProfile { profile }
     let bestTime: Date
+    /// When there is nothing left of it to shoot, or of its best hour for a night.
+    var end = Date.distantFuture
     let conditions: ScoredConditions
     /// The next day's best score for the same profile minus this one. `nil` when that day has none,
     /// or when the forecast ends before its window does.

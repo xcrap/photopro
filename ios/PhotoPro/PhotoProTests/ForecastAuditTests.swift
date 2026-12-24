@@ -73,9 +73,9 @@ struct ForecastAuditTests {
             let data = forecast([first, second], clearAt: winner)
             let zone = data.timeZone
             let days = WeatherScoring.buildDailyPhotoScores(data, now: first)
-            let week = WeekComparison(days: days, profile: .night, selectedDate: nil, zone: zone)
+            let week = WeekComparison(days: days, selectedDate: nil, now: first, zone: zone)
             let home = ShootingForecast.windows(in: days, pinnedDate: nil, zone: zone)
-            let time = try #require(week.best?.window?.bestTime)
+            let time = try #require(week.best?.window(.night)?.bestTime)
             #expect(home.first?.window.bestTime == time)
             #expect(time == winner)
             #expect(Formatting.formatForecastTime(time, format: .twelveHour, timeZone: zone) == "12:00 AM \(offset)")

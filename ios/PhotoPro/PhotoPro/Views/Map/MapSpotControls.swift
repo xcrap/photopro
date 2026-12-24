@@ -60,11 +60,13 @@ struct MapSpotControls: View {
             Button("Cancel", role: .cancel) { draft = nil }
             Button("Save") {
                 guard let draft else { return }
+                let isHere = draft.latitude == location.latitude && draft.longitude == location.longitude
                 location.addSavedLocation(
                     name: spotName.trimmingCharacters(in: .whitespacesAndNewlines),
                     latitude: draft.latitude,
                     longitude: draft.longitude,
-                    timeZoneIdentifier: draft.timeZoneIdentifier
+                    // The zone may have been found while the name was typed.
+                    timeZoneIdentifier: draft.timeZoneIdentifier ?? (isHere ? location.coordinateTimeZoneIdentifier : nil)
                 )
                 self.draft = nil
             }

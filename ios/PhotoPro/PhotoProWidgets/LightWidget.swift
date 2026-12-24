@@ -29,9 +29,6 @@ struct LightEntry: TimelineEntry {
 }
 
 struct LightProvider: TimelineProvider {
-    /// After a forecast that could not be loaded. iOS allows a widget a few dozen updates a day.
-    private static let retryDelay: TimeInterval = 3600
-
     func placeholder(in context: Context) -> LightEntry {
         LightEntry(date: .now, snapshot: .sample(at: .now))
     }
@@ -45,24 +42,13 @@ struct LightProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<LightEntry>) -> Void) {
-        Task { completion(await timeline(at: .now)) }
+        Task { completion(await timeline()) }
     }
 
-    private func timeline(at now: Date) async -> Timeline<LightEntry> {
-        guard let data = WidgetData.shared, let place = data.place else {
-            return Timeline(entries: [LightEntry(date: now, snapshot: nil)], policy: .never)
+    private func timeline() async -> Timeline<LightEntry> {
+        guard let (snapshots, refresh) = await WidgetData.shared?.timeline() else {
+            return Timeline(entries: [LightEntry(date: .now, snapshot: nil)], policy: .never)
         }
-        var forecast = data.forecast(for: place)
-        if forecast?.isWithin(WeatherForecast.refreshAge, at: now) != true,
-           let newer = try? await WeatherService.fetchForecast(latitude: place.latitude, longitude: place.longitude) {
-            forecast = newer
-            // The app may have moved on to another place while this loaded.
-            if data.place == place { data.save(newer) }
-        }
-        let entries = LightSnapshot.instants(place: place, forecast: forecast, from: now).map {
-            LightEntry(date: $0, snapshot: LightSnapshot(place: place, forecast: forecast, at: $0))
-        }
-        let expiry = forecast.map { Date(timeIntervalSince1970: $0.fetchedAt + WeatherForecast.refreshAge) } ?? now
-        return Timeline(entries: entries, policy: .after(max(expiry, now.addingTimeInterval(Self.retryDelay))))
+        return Timeline(entries: snapshots.map { LightEntry(date: $0.date, snapshot: $0) }, policy: .after(refresh))
     }
 }

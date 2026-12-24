@@ -310,7 +310,7 @@ enum WeatherScoring {
         let peak = shower.peakDate
         return darkHour(
             near: peak, from: max(shower.startDate, peak.addingTimeInterval(-12 * 3600)),
-            to: min(shower.endDate, peak.addingTimeInterval(12 * 3600)), forecast: forecast, now: now, zone: zone
+            to: min(shower.endDate, peak.addingTimeInterval(12 * 3600)), forecast: forecast, now: now
         )
     }
 
@@ -319,17 +319,16 @@ enum WeatherScoring {
         let peak = comet.peakDate
         return darkHour(
             near: peak, from: peak.addingTimeInterval(-12 * 3600),
-            to: peak.addingTimeInterval(12 * 3600), forecast: forecast, now: now, zone: zone
+            to: peak.addingTimeInterval(12 * 3600), forecast: forecast, now: now
         )
     }
 
     /// The forecast hour in `[start, end]` nearest `peak`, not before the current hour, with the Sun
     /// at or below −6°.
     private static func darkHour(
-        near peak: Date, from start: Date, to end: Date, forecast: WeatherForecast, now: Date, zone: TimeZone
+        near peak: Date, from start: Date, to end: Date, forecast: WeatherForecast, now: Date
     ) -> HourlyWeather? {
-        let cutoff = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
-        let earliest = max(cutoff, start)
+        let earliest = max(WeatherForecast.hourStart(of: now), start)
         guard earliest <= end else { return nil }
         var best: HourlyWeather?
         for index in 0..<forecast.hourly.count {
@@ -401,15 +400,14 @@ enum WeatherScoring {
     ) -> [DailyPhotoScore] {
         let timeZone = resolvedZone ?? forecast.timeZone
         let calendar = AstroDateHelper.calendar(for: timeZone)
-        let currentHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        let points = forecast.points.filter { $0.time >= currentHour }.sorted { $0.time < $1.time }
+        let points = forecast.points.filter { $0.time >= WeatherForecast.hourStart(of: now) }.sorted { $0.time < $1.time }
         guard let first = points.first, let last = points.last else { return [] }
         let forecastEnd = last.time.addingTimeInterval(3600)
 
         func sunWindow(_ event: (time: Date, end: Date)?, _ profile: WeatherProfile) -> PhotoWindow? {
-            guard let event, now <= event.end,
+            guard let event, now < event.end,
                   let conditions = getScoreForTime(forecast: forecast, time: event.time, profile: profile) else { return nil }
-            return PhotoWindow(bestTime: event.time, conditions: conditions)
+            return PhotoWindow(bestTime: event.time, end: event.end, conditions: conditions)
         }
 
         func nightWindow(_ range: Range<Date>) -> PhotoWindow? {
@@ -424,7 +422,7 @@ enum WeatherScoring {
             for (point, _) in usable {
                 let conditions = scoreWeatherConditions(profile: .night, weather: point)
                 if conditions.score > (best?.score ?? -1) {
-                    best = PhotoWindow(bestTime: point.time, conditions: conditions)
+                    best = PhotoWindow(bestTime: point.time, end: point.time.addingTimeInterval(3600), conditions: conditions)
                 }
             }
             return best

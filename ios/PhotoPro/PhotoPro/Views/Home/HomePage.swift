@@ -6,6 +6,7 @@ struct HomePage: View {
     @Environment(WeatherStore.self) private var weather
     @Environment(OpportunityStore.self) private var opportunities
     @Environment(\.compactPhone) private var compact
+    private var stores = AppStores()
 
     private var zone: TimeZone { location.timeZone }
 
@@ -29,7 +30,7 @@ struct HomePage: View {
                 if (location.timeZoneIdentifier == nil && !location.isResolvingTimeZone) || location.isTimeZoneUnconfirmed
                     || location.gpsStatus == .denied || location.gpsStatus == .error {
                     NavigationLink {
-                        SettingsPage()
+                        SettingsPage().environment(stores)
                     } label: {
                         Label(zoneNotice, systemImage: "location.slash")
                             .font(.subheadline)
@@ -37,12 +38,13 @@ struct HomePage: View {
                             .frame(minHeight: 44)
                     }
                 }
-                NextEventDial(reference: reference)
-                    .padding(.top, compact ? 4 : 17)
+                HomeHero(reference: reference)
+                    .padding(.top, compact ? 0 : Theme.spacingXS)
                 ShootingForecast(date: date)
-                    .padding(.top, compact ? 10 : Theme.spacingXL)
-                HomeTimeline(date: date)
+                    .padding(.top, compact ? 10 : Theme.spacingLG)
                 MoonSummary(date: date, full: full)
+                    .padding(.top, Theme.spacingSM)
+                HomeTimeline(date: date)
 
                 if let next, next.date < AstroDateHelper.addDays(90, to: query.start, in: zone) {
                     ObservatoryHeading("Next alignment")
@@ -59,50 +61,8 @@ struct HomePage: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .navigationDestination(for: WeekDetail.self) { ForecastDetailPage(target: $0) }
+        .navigationDestination(for: WeekDetail.self) { ForecastDetailPage(target: $0).environment(stores) }
         .observatoryPage("Home")
-    }
-}
-
-private struct NextEventDial: View {
-    let reference: Date
-    @Environment(LocationStore.self) private var location
-    @Environment(PlanningStore.self) private var plan
-    @Environment(SettingsStore.self) private var settings
-
-    var body: some View {
-        let zone = location.timeZone
-        let candidate = Countdown.getNextEvent(now: reference, latitude: location.latitude, longitude: location.longitude, timeZone: zone)
-        if let event = candidate, plan.isLive || AstroDateHelper.isSameDay(reference, event.time, in: zone) {
-            let lunar = event.type == .moonrise || event.type == .moonset
-            let meteor = event.type == .meteorShower
-            let isBlue = event.type == .blueHourAM || event.type == .blueHourPM
-            let day = PlannerDay(containing: event.time, in: zone)
-            let dial = ObservatoryDial(
-                title: event.label, symbol: event.type.icon,
-                value: Formatting.formatTime(event.time, format: settings.timeFormat, timeZone: zone),
-                detail: detail(event, zone: zone),
-                progress: event.time.timeIntervalSince(day.start) / day.end.timeIntervalSince(day.start),
-                accent: lunar || isBlue || meteor ? Theme.moonAccent : Theme.sunAccent
-            )
-            if meteor {
-                dial
-            } else {
-                NavigationLink(value: ShotMap(time: event.time, body: lunar ? .moon : .sun)) {
-                    dial
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Plan this event on the map")
-                .accessibilityIdentifier("nextEventMap")
-            }
-        } else {
-            Label("No rise, set or light changes on this day", systemImage: "horizon").surfaceCard()
-        }
-    }
-
-    private func detail(_ event: CountdownEvent, zone: TimeZone) -> String {
-        guard plan.isLive else { return "First event of the day" }
-        return Formatting.formatTimeUntil(event.time, from: reference, timeZone: zone)
     }
 }
 
@@ -161,7 +121,6 @@ private struct MoonSummary: View {
             guard !times.isEmpty else { return Formatting.formatTime(nil, format: settings.timeFormat, timeZone: zone) }
             return times.map { Formatting.formatTime($0, format: settings.timeFormat, timeZone: zone) }.joined(separator: ", ")
         }
-        Divider().padding(.top, Theme.spacingMD)
         DisclosureGroup(isExpanded: $expanded) {
             VStack(spacing: 0) {
                 ObservatoryRow("Moonrise", value: format(moon.moonrises), symbol: "moonrise", accent: Theme.moonAccent)
@@ -175,8 +134,47 @@ private struct MoonSummary: View {
             }
             .observatoryPanel()
         } label: {
-            ObservatoryRow(phase, value: "\(Int(moon.illumination.rounded()))% lit", symbol: "moon.fill", accent: Theme.moonAccent)
+            MoonRow(moon: moon, phase: phase, full: full, date: date)
         }
+    }
+}
+
+/// The Moon of the moment and, on the night of a full moon, what makes it worth going out for.
+private struct MoonRow: View {
+    let moon: MoonData
+    let phase: String
+    let full: FullMoonEvent?
+    let date: Date
+    @Environment(LocationStore.self) private var location
+    @Environment(SettingsStore.self) private var settings
+    @Environment(PlanningStore.self) private var plan
+
+    var body: some View {
+        let sunset = SunCalculator.getSunTimes(date: date, lat: location.latitude, lon: location.longitude, timeZone: location.timeZone).sunset
+        HStack(spacing: Theme.spacingMD) {
+            MoonDisc(phase: moon.phase, size: 44, litTilt: moon.tiltAngle, axisTilt: moon.axisTilt)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.foreground)
+                Text(FullMoonNight.riseAgainstSunset(moon, sunset: sunset, now: plan.isLive ? date : nil)
+                     ?? "\(Int(moon.illumination.rounded()))% lit")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mutedForeground)
+            }
+            .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        guard let full, FullMoonNight.contains(date, of: full.date, live: plan.isLive, moon: moon, latitude: location.latitude,
+                                               longitude: location.longitude, in: location.timeZone) else { return phase }
+        let name = full.isSupermoon ? "Supermoon" : "Full moon"
+        if let rise = FullMoonNight.moonrise(of: full.date, moon: moon, in: location.timeZone),
+           !plan.isLive || (rise > date && moon.altitude <= 0) {
+            return "\(name) rises \(Formatting.formatTime(rise, format: settings.timeFormat, timeZone: location.timeZone))"
+        }
+        return plan.isLive ? "\(name) tonight" : name
     }
 }
 

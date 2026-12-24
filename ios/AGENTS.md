@@ -16,7 +16,7 @@
   - `Astronomy/`, `Terrain/` and `Weather/` — calculations (must match `ALGORITHM.md`), plus the tile download and cache (`TerrainTiles.swift`) and the Open-Meteo client (`WeatherService.swift`)
   - `Location/` — MapKit place search; `Formatting/` — dates, times and units
   - `Alerts/` — `AlertPlanner` decides what to send (pure, matches `ALGORITHM.md`), `AlertCenter` talks to iOS, `GoldenHourCountdown` plans the Live Activity, `AlertSync` plans again on changes; `Widgets/` — what the app hands to its widgets and what a widget shows
-- Components: `PhotoPro/PhotoPro/Components/` — views shared by the screens
+- Components: `PhotoPro/PhotoPro/Components/` — views shared by the screens. Drawings of a day or a night (`SkyCurve`, `LightBar`) take a `DaySky`; labels under them go in a `TimeAxis`
 - Views: `PhotoPro/PhotoPro/Views/` — feature screens (Home, Weather, Sun, Moon, Night, Map, Settings)
 - Theme: `PhotoPro/PhotoPro/Theme/` — colors, fonts, spacing, surface modifiers
 - Widgets: `PhotoPro/PhotoProWidgets/` — the widget extension, with the widgets and the golden hour Live Activity. It shares single files of the app through their target membership, so a type it uses must not depend on the stores, MapKit or the terrain
@@ -50,6 +50,7 @@ SunCalc fork (`SunCalc.getMoonEclipticPosition`), not from `getMoonPosition()`.
 - Models are `struct`, stores are `@MainActor @Observable final class` (Swift 6 language mode)
 - Prefer computed properties over stored state for derived data
 - `.surfaceCard(accent:)` modifier for glassmorphism cards
+- A page opened by a `NavigationLink` or a `navigationDestination` gets the stores from the screen that opens it: `.environment(stores)` with `private var stores = AppStores()`. While the tab is still changing, SwiftUI can evaluate the new page before it has the environment of its stack, and a missing store ends the app
 - `Theme.` constants for all colors, spacing, and fonts
 - JSON data loaded from `Bundle.main` with caching
 - Dark theme forced via `UIUserInterfaceStyle` in the build settings (launch screen and system views) and `.preferredColorScheme(.dark)`
@@ -63,4 +64,4 @@ Open `PhotoPro/PhotoPro.xcodeproj` with the shared PhotoPro scheme. Its synchron
 
 UI tests start the app with `launchApp()`, which passes `-uiTesting`. That mode (`UITestLaunch.swift`, DEBUG builds only) starts empty in New York with GPS off and a canned forecast and skyline, so the simulator's location and stored data do not matter. `LiveForecastTests` alone uses the network and is skipped without it.
 
-Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Alerts and golden hour countdowns never reach iOS in UI tests, and `-openAlert` starts the app as a tap on one does. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download.
+Use `PlanningStore` to share Today or a selected calendar day across tabs. Open exact event previews with `ShotMap`. Alerts and golden hour countdowns never reach iOS in UI tests, and `-openAlert` starts the app as a tap on one does. Keep scans keyed by the location, time zone and local day. A live clock update should not trigger another annual scan or terrain download. Keep a `DaySky`, a `NightSky` or a map track in a `Memo`, so the clock and the time slider redraw without calculating it again.

@@ -54,6 +54,15 @@ final class PlanningFlowTests: XCTestCase {
         let event = app.buttons["lightEventMap"].firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 5))
         capture("LiveHome")
+        // The scores and the way to a better day come before any scrolling.
+        let sunset = app.buttons["homeForecast.sunset"]
+        XCTAssertTrue(sunset.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["homeForecast.night"].exists)
+        XCTAssertTrue(app.buttons["homeForecast.sunrise"].exists)
+        XCTAssertTrue(sunset.isHittable)
+        XCTAssertTrue(app.buttons["nextEventMap"].isHittable)
+        scroll(to: event, in: app)
+        capture("LiveHomeTimeline")
         // "Sunset, 16:32": the map must open on that exact time.
         let eventClock = String(event.label.split(separator: ", ").last ?? "")
         event.tap()
@@ -65,11 +74,7 @@ final class PlanningFlowTests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 5))
         XCTAssertEqual(date.label, initialDay)
 
-        let sunset = app.buttons["homeForecast.sunset"]
-        XCTAssertTrue(sunset.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["homeForecast.night"].exists)
-        XCTAssertTrue(app.buttons["homeForecast.sunrise"].exists)
-        checkVisibleRows(app, identifier: "lightEventMap", upTo: 4)
+        scrollBack(to: sunset, in: app)
         sunset.tap()
         XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
         capture("Conditions")
@@ -88,19 +93,45 @@ final class PlanningFlowTests: XCTestCase {
                 XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
             }
         }
-        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
-        let sunrises = app.segmentedControls.buttons["Sunrise"]
-        XCTAssertTrue(sunrises.waitForExistence(timeout: 5))
-        sunrises.tap()
-        XCTAssertTrue(sunrises.isSelected)
-        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
-        capture("WeekSunrise")
-        let segment = app.segmentedControls.buttons["Night"]
-        XCTAssertTrue(segment.waitForExistence(timeout: 5))
-        segment.tap()
-        XCTAssertTrue(segment.isSelected)
-        checkVisibleRows(app, identifier: "weekRow", upTo: 7)
-        capture("WeekNight")
+        // The whole week is on one screen, and its best light leads to the conditions.
+        XCTAssertEqual(app.buttons.matching(identifier: "weekCell.night").count, 7)
+        for profile in ["sunrise", "sunset", "night"] {
+            checkVisibleRows(app, identifier: "weekCell." + profile, upTo: 7)
+        }
+        app.buttons["weekBest"].tap()
+        XCTAssertTrue(app.navigationBars["Conditions"].waitForExistence(timeout: 5))
+        capture("WeekBest")
+    }
+
+    func testTheTrackMovesTheTimeAndTonightLeadsToTheMeteors() {
+        let app = launchApp()
+        let next = app.buttons["nextEventMap"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 12))
+        next.tap()
+        let slider = app.sliders["mapTimeSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        let date = app.buttons["planningDate"].firstMatch
+        let day = date.label
+        // A tap anywhere on the track goes there: the middle of a day of 24 hours is noon.
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(["11:5", "12:0"].contains { clock(slider).hasPrefix($0) }, clock(slider))
+        // A drag from the thumb follows the finger.
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+        XCTAssertTrue(clock(slider).hasPrefix("5:") || clock(slider).hasPrefix("6:"), clock(slider))
+        XCTAssertTrue(clock(slider).hasSuffix("PM"), clock(slider))
+        XCTAssertEqual(date.label, day)
+        capture("MapTrack")
+        goBack(app)
+
+        app.buttons["Night"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Tonight"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls.buttons["Tonight"].isSelected)
+        let shower = app.buttons["nextShower"]
+        scroll(to: shower, in: app)
+        capture("NightTonight")
+        shower.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Meteors"].isSelected)
     }
 
     func testEclipsePeakOpensInMapAndCometsLoad() {
@@ -142,8 +173,10 @@ final class PlanningFlowTests: XCTestCase {
     func testAMilkyWayPeriodOpensItsBestNight() {
         let app = launchApp()
         app.buttons["Night"].firstMatch.tap()
-        XCTAssertTrue(app.segmentedControls.buttons["Milky Way"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedControls.buttons["Milky Way"].isSelected)
+        let section = app.segmentedControls.buttons["Milky Way"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.tap()
+        XCTAssertTrue(section.isSelected)
         // Seen from New York the core has its season every year, so there is always a next window.
         let window = app.descendants(matching: .any)["milkyWayWindow"].firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 15))

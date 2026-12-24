@@ -8,7 +8,11 @@ struct ContentView: View {
     @State private var compact = false
     @State private var page = Page.home
     @State private var homePath = NavigationPath()
-    @State private var nightSection = NightPage.Section.milkyWay
+    /// A new number builds the tabs, or the stack of one, again: that closes what is open in them.
+    @State private var tabsID = 0
+    @State private var homeID = 0
+    @State private var nightID = 0
+    @State private var nightSection = NightPage.Section.tonight
     @State private var opportunities = OpportunityStore()
     @Environment(LocationStore.self) private var location
     @Environment(AlertRouter.self) private var alertRouter
@@ -21,7 +25,7 @@ struct ContentView: View {
         let scan: OpportunityQuery? = location.isResolvingTimeZone ? nil : query
         TabView(selection: $page) {
             Tab("Home", systemImage: "house.fill", value: .home) {
-                NavigationStack(path: $homePath) { HomePage() }
+                NavigationStack(path: $homePath) { HomePage() }.id(homeID)
             }
             Tab("Week", systemImage: "cloud.sun.fill", value: .week) {
                 NavigationStack { WeatherPage() }
@@ -33,9 +37,10 @@ struct ContentView: View {
                 NavigationStack { MoonPage() }
             }
             Tab("Night", systemImage: "star.fill", value: .night) {
-                NavigationStack { NightPage(section: $nightSection) }
+                NavigationStack { NightPage(section: $nightSection) }.id(nightID)
             }
         }
+        .id(tabsID)
         .tint(Theme.primary)
         .environment(\.compactPhone, compact)
         .onGeometryChange(for: Bool.self) { geometry in
@@ -61,18 +66,32 @@ struct ContentView: View {
     /// Follow a tapped alert to its place and moment.
     private func openAlert() {
         guard let target = alertRouter.take() else { return }
-        if let saved = location.savedLocations.first(where: { $0.id == target.savedPlaceID }),
-           LocationKey.make(latitude: saved.latitude, longitude: saved.longitude) != location.coordinateKey {
-            location.useSavedLocation(saved)
+        if let place = target.destination(
+            saved: location.savedLocations, latitude: location.latitude, longitude: location.longitude, followsGPS: location.gpsEnabled
+        ) {
+            location.useSavedLocation(place)
         }
+        if isCovered { tabsID += 1 }
         switch target.page {
         case .sun, .moon:
+            // Two alerts of one event open the same map, where the time or the pin may have moved since.
+            homeID += 1
             page = .home
             homePath = NavigationPath([ShotMap(time: target.time, body: target.page == .sun ? .sun : .moon)])
         case .night:
+            plan.showNight(of: target, in: location.timeZone)
             nightSection = .meteors
+            nightID += 1
             page = .night
         }
+    }
+
+    /// A sheet or a dialog is open. It would stay over the page of the alert.
+    private var isCovered: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
     }
 }
 

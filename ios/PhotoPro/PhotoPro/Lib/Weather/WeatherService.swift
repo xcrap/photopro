@@ -26,6 +26,7 @@ enum WeatherServiceError: Error, LocalizedError {
 
 private struct OpenMeteoResponse: Decodable {
     var timezone: String?
+    var utc_offset_seconds: Int?
     var hourly: OpenMeteoHourly
 
     /// Values are optional: Open-Meteo returns `null` for hours a model doesn't cover.
@@ -52,8 +53,8 @@ enum WeatherService {
     }()
 
     /// Fetch the 8-day hourly forecast from Open-Meteo (ALGORITHM.md → "Weather Data Source"):
-    /// `timezone=auto` + `timeformat=unixtime`, so hourly times are absolute instants and the
-    /// response carries the location's IANA time zone. `forecast_days=8` starts at local today
+    /// `timezone=auto` + `timeformat=unixtime`, so the response carries the location's IANA time
+    /// zone and its hourly times need no parsing. `forecast_days=8` starts at local today
     /// and covers the seventh night to its end. The coordinates are sent at 2 decimals, about 1 km:
     /// the weather needs no more, and the exact spot stays on the device. The forecast keeps the
     /// requested ones.
@@ -88,6 +89,9 @@ enum WeatherService {
             throw WeatherServiceError.noData
         }
         let raw = response.hourly
+        // The hours start at local midnight, but the values are those of whole hours in UTC. Where the two
+        // differ, Open-Meteo leaves the half hour or 45 minutes out of the times.
+        let shift = Double((response.utc_offset_seconds ?? 0) % 3600)
 
         // Keep only hours where every value a score needs is present.
         var hourly = WeatherForecast.HourlyForecast(
@@ -105,7 +109,7 @@ enum WeatherService {
                   let high = raw.cloud_cover_high[safe: index] ?? nil,
                   let humidity = raw.relative_humidity_2m[safe: index] ?? nil,
                   [cloud, low, mid, high, humidity].allSatisfy({ (0...100).contains($0) }) else { continue }
-            hourly.time.append(time)
+            hourly.time.append(time.truncatingRemainder(dividingBy: 3600) == 0 ? time : time + shift)
             hourly.windSpeed10m.append(wind)
             hourly.cloudCover.append(Int(cloud.rounded()))
             hourly.cloudCoverLow.append(Int(low.rounded()))

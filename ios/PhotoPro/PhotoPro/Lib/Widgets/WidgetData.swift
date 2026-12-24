@@ -18,6 +18,9 @@ struct WidgetData {
     static let group = "group.com.cesarcouto.PhotoPro"
     static let widgetKind = "PhotoProLight"
 
+    /// After a forecast that could not be loaded. iOS allows a widget a few dozen updates a day.
+    private static let retryDelay: TimeInterval = 3600
+
     private static let placeKey = "place"
     private static let forecastKey = "forecast"
 
@@ -55,5 +58,26 @@ struct WidgetData {
             changed = true
         }
         return changed
+    }
+
+    /// The drawings of a widget for the next day and when to make new ones, or `nil` without a place. Loads
+    /// a forecast first when the saved one is more than three hours old.
+    func timeline(
+        load: (Double, Double) async throws -> WeatherForecast = { try await WeatherService.fetchForecast(latitude: $0, longitude: $1) }
+    ) async -> (snapshots: [LightSnapshot], refresh: Date)? {
+        guard let place else { return nil }
+        var forecast = forecast(for: place)
+        if forecast?.isWithin(WeatherForecast.refreshAge, at: .now) != true, let newer = try? await load(place.latitude, place.longitude) {
+            forecast = newer
+            // The app may have moved on to another place while this loaded.
+            if self.place == place { save(newer) }
+        }
+        // Only now: a drawing from before the forecast was loaded would show none of its scores.
+        let now = Date.now
+        let snapshots = LightSnapshot.instants(place: place, forecast: forecast, from: now).map {
+            LightSnapshot(place: place, forecast: forecast, at: $0)
+        }
+        let expiry = forecast.map { Date(timeIntervalSince1970: $0.fetchedAt + WeatherForecast.refreshAge) } ?? now
+        return (snapshots, max(expiry, now.addingTimeInterval(Self.retryDelay)))
     }
 }

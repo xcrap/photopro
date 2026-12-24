@@ -56,7 +56,8 @@ struct AlertSync: ViewModifier {
                 await alerts.refresh(input.context)
                 if !Task.isCancelled { applied = input }
             }
-            .onChange(of: scenePhase) {
+            .onChange(of: scenePhase, initial: true) {
+                alerts.readStored()
                 if scenePhase == .background { BackgroundRefresh.schedule(for: alerts) }
             }
     }
@@ -74,15 +75,14 @@ struct AlertSync: ViewModifier {
 }
 
 /// Asks iOS to run the app for a moment while it is closed: to follow the forecast for the good light
-/// alerts, and to take away a golden hour countdown that is over.
+/// alerts, to plan the alerts further ahead, and to take away a golden hour countdown that is over.
 enum BackgroundRefresh {
     /// Also listed in Info.plist.
     static let identifier = "com.cesarcouto.PhotoPro.refresh"
 
     @MainActor
     static func schedule(for alerts: AlertStore) {
-        let forecast = alerts.isActive && alerts.settings.goodLight ? Date(timeIntervalSinceNow: WeatherForecast.refreshAge) : nil
-        guard let next = [forecast, alerts.nextCountdownEnd].compactMap({ $0 }).min() else {
+        guard let next = alerts.nextRefresh() else {
             return BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         let request = BGAppRefreshTaskRequest(identifier: identifier)

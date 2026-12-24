@@ -30,7 +30,8 @@ final class WeatherStore {
     @ObservationIgnored private var resolvedZone: TimeZone?
     @ObservationIgnored private var request: Task<WeatherForecast, Error>?
     @ObservationIgnored private var lastRequest: Date?
-    @ObservationIgnored private var scoredHour: Date?
+    /// How long `dailyScores` hold.
+    @ObservationIgnored private var scoredPeriod: Range<Date>?
     @ObservationIgnored private var scoredZone: TimeZone?
 
     init(
@@ -41,7 +42,8 @@ final class WeatherStore {
     ) {
         cache = ForecastCache(defaults: defaults)
         self.load = load
-        defaults.removeObject(forKey: "photopro-weather-cache-v1")
+        let oldCache = "photopro-weather-cache-v1"
+        if defaults.object(forKey: oldCache) != nil { defaults.removeObject(forKey: oldCache) }
         if let latitude, let longitude {
             prepare(latitude: latitude, longitude: longitude, timeZone: timeZone)
         }
@@ -81,6 +83,10 @@ final class WeatherStore {
             }
         } else {
             rescore(now: now)
+            // The alerts may have loaded a newer one in the background.
+            guard forecast == nil || isStale, let own = cache.all()[key],
+                  borrowedFrom != nil || own.fetchedAt > (forecast?.fetchedAt ?? 0) else { return }
+            apply(own, now: now)
         }
     }
 
@@ -88,7 +94,7 @@ final class WeatherStore {
         forecast = value
         borrowedFrom = distance
         lastUpdated = value.map { Date(timeIntervalSince1970: $0.fetchedAt) }
-        scoredHour = nil
+        scoredPeriod = nil
         if value == nil { dailyScores = [] }
         rescore(now: now)
     }
@@ -102,22 +108,25 @@ final class WeatherStore {
         isStale = borrowedFrom != nil || age < 0 || age >= WeatherForecast.refreshAge
         // Without a zone the screens use the device's, so a borrowed forecast is grouped in that one.
         let zone = resolvedZone ?? (borrowedFrom == nil ? forecast.timeZone : .current)
-        let hour = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.start ?? now
-        guard hour != scoredHour || zone != scoredZone else { return }
-        scoredHour = hour
+        guard scoredPeriod?.contains(now) != true || zone != scoredZone else { return }
         scoredZone = zone
         dailyScores = WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: zone)
+        scoredPeriod = now..<nextChange(after: now)
     }
 
-    /// Wake on the next local hour or cache expiry. A failed fetch retries within 30 minutes.
+    /// When the next forecast hour starts, or before that a sunrise or sunset is over.
+    private func nextChange(after now: Date) -> Date {
+        dailyScores.flatMap(\.windows).map(\.end).filter { $0 > now }
+            .reduce(WeatherForecast.hourStart(of: now).addingTimeInterval(3600), min)
+    }
+
+    /// Wake when the scores change or the cache expires. A failed fetch retries within 30 minutes.
     /// A failed manual refresh does not wake the loop: its warning clears at the check already
     /// scheduled, at most an hour later.
-    func nextCheck(after now: Date, timeZone: TimeZone) -> TimeInterval {
-        let calendar = AstroDateHelper.calendar(for: timeZone)
-        let untilHour = calendar.dateInterval(of: .hour, for: now)?.end.timeIntervalSince(now) ?? 3600
+    func nextCheck(after now: Date) -> TimeInterval {
         let remaining = (lastUpdated?.addingTimeInterval(WeatherForecast.refreshAge).timeIntervalSince(now) ?? 0)
         let delay = remaining > 0 && !isStale && error == nil ? remaining : 30 * 60
-        return max(1, min(untilHour, delay))
+        return max(1, min(nextChange(after: now).timeIntervalSince(now), delay))
     }
 
     /// How long to wait once the connection is back: it needs a moment to settle, and a link that

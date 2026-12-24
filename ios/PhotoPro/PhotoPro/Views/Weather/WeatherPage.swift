@@ -9,17 +9,11 @@ struct WeekDetail: Hashable {
 struct WeatherPage: View {
     @Environment(LocationStore.self) private var location
     @Environment(WeatherStore.self) private var weather
-    @Environment(SettingsStore.self) private var settings
     @Environment(PlanningStore.self) private var plan
     @Environment(\.compactPhone) private var compact
-    @State private var profile = WeatherProfile.sunset
+    private var stores = AppStores()
 
     private var zone: TimeZone { location.timeZone }
-    private var accent: Color { Theme.accent(for: profile) }
-    private static let profiles = [WeatherProfile.sunrise, .sunset, .night]
-    private var section: Binding<Int> {
-        Binding { Self.profiles.firstIndex(of: profile) ?? 0 } set: { profile = Self.profiles[$0] }
-    }
 
     var body: some View {
         ScrollView {
@@ -44,76 +38,22 @@ struct WeatherPage: View {
         .scrollBounceBehavior(.always)
         .refreshable { await weather.refresh(at: location) }
         .navigationDestination(for: WeekDetail.self) { target in
-            ForecastDetailPage(target: target)
+            ForecastDetailPage(target: target).environment(stores)
         }
-        .observatoryPage("Week", mapBody: profile.isSunEvent ? .sun : .moon)
+        .observatoryPage("Week")
     }
 
     @ViewBuilder
     private var comparison: some View {
         let selectedDate = plan.isLive ? nil : plan.date(in: zone)
-        let week = WeekComparison(days: weather.dailyScores, profile: profile, selectedDate: selectedDate, zone: zone)
+        let week = WeekComparison(days: weather.dailyScores, selectedDate: selectedDate, now: plan.now, zone: zone)
         if let selectedDate, week.selectedID == nil {
             Text("No remaining forecast windows for \(Formatting.formatDateShort(selectedDate, timeZone: zone)).")
                 .font(.subheadline)
                 .foregroundStyle(Theme.mutedForeground)
                 .padding(.bottom, Theme.spacingSM)
         }
-
-        if let best = week.best, let window = best.window {
-            let day = Formatting.string(from: window.bestTime, pattern: "EEE, MMM d", timeZone: zone)
-            let time = Formatting.formatForecastTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
-            let detail = Formatting.repeatedTimeOffset(at: window.bestTime, in: zone) == nil
-                ? "\(day) at \(time)"
-                : Formatting.formatDateTime(window.bestTime, format: settings.timeFormat, timeZone: zone)
-            let title = "Best \(profile.rawValue)"
-            NavigationLink(value: destination(for: best)) {
-                ObservatoryDial(
-                    title: title, symbol: profile.symbol,
-                    value: "\(window.score)", suffix: "/100", detail: detail,
-                    progress: Double(window.score) / 100, accent: accent, isScore: true
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(title), \(day) at \(time)")
-            .accessibilityValue("\(window.score) out of 100, \(window.conditions.rating)")
-            .accessibilityHint("Shows conditions and map planning")
-        } else {
-            Label(profile.isSunEvent ? "No upcoming \(profile.rawValue)s" : "No upcoming night hours", systemImage: "calendar.badge.clock")
-                .font(.headline)
-                .foregroundStyle(Theme.mutedForeground)
-                .padding(.vertical, Theme.spacingXL)
-        }
-
-        SectionPicker(titles: Self.profiles.map(\.label), selection: section)
-            .padding(.top, compact ? 12 : 21)
-            .padding(.bottom, compact ? 4 : 11)
-
-        ForEach(week.rows) { row in
-            let selected = row.id == week.selectedID
-            NavigationLink(value: destination(for: row)) {
-                WeekRow(row: row, profile: profile, accent: accent, isBest: row.id == week.best?.id)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: Theme.radiusSM)
-                                .fill(accent.opacity(0.13))
-                                .padding(.horizontal, -Theme.spacingSM)
-                        }
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("weekRow")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityHint("Shows conditions and map planning")
-
-            if row.id != week.rows.last?.id {
-                Rectangle().fill(Theme.hairline).frame(height: 0.6)
-            }
-        }
-    }
-
-    private func destination(for row: WeekComparison.Row) -> WeekDetail {
-        WeekDetail(coordinateKey: location.coordinateKey, dayID: row.id, profile: row.window?.profile ?? row.day.bestProfile)
+        WeekGrid(week: week)
     }
 
     @ViewBuilder

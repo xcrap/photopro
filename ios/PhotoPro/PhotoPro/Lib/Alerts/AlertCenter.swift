@@ -1,4 +1,4 @@
-import Foundation
+import CoreLocation
 import UserNotifications
 
 /// iOS's notifications, as `AlertStore` needs them. The tests use one of their own.
@@ -9,10 +9,14 @@ protocol AlertCenter {
     /// Asks once. After a first answer iOS returns the same one without asking.
     func askPermission() async -> Bool
     /// Makes `alerts` the only ones waiting to be sent.
-    func schedule(_ alerts: [PlannedAlert]) async
+    /// - Returns: those iOS has taken.
+    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert]
 }
 
 struct SystemAlertCenter: AlertCenter {
+    /// Counts the plans: those of the app and of its background run can overlap.
+    private static var plans = 0
+
     private var center: UNUserNotificationCenter { .current() }
 
     func isAllowed() async -> Bool? {
@@ -27,23 +31,64 @@ struct SystemAlertCenter: AlertCenter {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    func schedule(_ alerts: [PlannedAlert]) async {
+    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] {
+        Self.plans += 1
+        let plan = Self.plans
         let wanted = Set(alerts.map(\.id))
         let waiting = await center.pendingNotificationRequests().map(\.identifier)
+        guard plan == Self.plans else { return [] }
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !wanted.contains($0) })
+        var taken: [PlannedAlert] = []
         for alert in alerts {
             // A newer plan has taken over: it must not find this one's alerts added behind it.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, plan == Self.plans else { break }
+            guard let delay = alert.delay(at: Date()) else { continue }
             let content = UNMutableNotificationContent()
             content.title = alert.title
             content.body = alert.body
             content.sound = .default
             content.userInfo = AlertRouter.userInfo(for: alert.target)
-            // An interval is an instant, whatever time zone the iPhone travels to. It must be positive.
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, alert.fireDate.timeIntervalSinceNow), repeats: false)
+            // An interval is an instant, whatever time zone the iPhone travels to.
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
             // The same identifier replaces the alert planned from an older forecast.
-            try? await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
+            if (try? await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))) != nil {
+                taken.append(alert)
+            }
         }
+        return taken
+    }
+}
+
+extension PlannedAlert {
+    /// How long iOS must wait, which has to be positive. `nil` when it is well past due, as after iOS
+    /// suspended the app halfway: "in 30 minutes" is no longer true then.
+    func delay(at now: Date) -> TimeInterval? {
+        let delay = fireDate.timeIntervalSince(now)
+        return delay > -60 ? max(1, delay) : nil
+    }
+}
+
+/// Following a tapped alert.
+extension AlertTarget {
+    /// The place to show for it, or `nil` to stay. A GPS position nearby stays: the alert was for wherever
+    /// the iPhone is.
+    func destination(saved: [SavedLocation], latitude: Double, longitude: Double, followsGPS: Bool) -> SavedLocation? {
+        guard let destination = saved.first(where: { $0.id == savedPlaceID }) ?? place,
+              LocationKey.make(latitude: destination.latitude, longitude: destination.longitude)
+                != LocationKey.make(latitude: latitude, longitude: longitude) else { return nil }
+        let distance = CLLocation(latitude: latitude, longitude: longitude)
+            .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
+        return savedPlaceID == nil && followsGPS && distance < 20_000 ? nil : destination
+    }
+}
+
+extension PlanningStore {
+    /// The Night tab lists the coming meteor shower first. For an alert of an earlier day that is the one
+    /// of its own evening.
+    func showNight(of target: AlertTarget, in zone: TimeZone, now: Date = Date()) {
+        refresh(at: now)
+        today()
+        if target.time < now { choose(target.time, in: zone) }
     }
 }
 

@@ -17,7 +17,7 @@ struct MoonFullMoonsTab: View {
                     Text(passed.map { "Full at \($0)" } ?? "\(Formatting.formatDate(moon.date, timeZone: zone)) at \(time)")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.moonAccent)
                     HStack(spacing: Theme.spacingMD) {
-                        MoonPhaseIcon(phase: 0.5, size: 44).accessibilityHidden(true)
+                        MoonDisc(phase: 0.5, size: 44)
                         VStack(alignment: .leading, spacing: Theme.spacingXS) {
                             Text(moon.folkName).font(.headline).accessibilityAddTraits(.isHeader)
                             if moon.isSupermoon { Text("Supermoon").foregroundStyle(Theme.sunAccent) }

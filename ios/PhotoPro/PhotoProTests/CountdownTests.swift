@@ -186,7 +186,7 @@ struct CountdownTests {
 private struct NoAlertCenter: AlertCenter {
     func isAllowed() async -> Bool? { nil }
     func askPermission() async -> Bool { false }
-    func schedule(_ alerts: [PlannedAlert]) async {}
+    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] { [] }
 }
 
 /// A saved forecast gives a new place its time zone in the same frame, as `WeatherSync` does.

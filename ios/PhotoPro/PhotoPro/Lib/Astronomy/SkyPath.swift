@@ -72,4 +72,24 @@ enum SkyPath {
         guard meters.isFinite, meters > 0 else { return 5_000 }
         return pow(2, (log2(meters) * 4).rounded() / 4)
     }
+
+    /// Where each rise or set ray carries its time, as a share of its length: 0.6, or nearer or
+    /// farther where rays run so close together that the times would cover each other.
+    static func labelShares(azimuths: [Double]) -> [Double] {
+        // The size of a time in 12-hour format, as a share of the radius.
+        let width = 0.9, height = 0.26
+        var placed: [(x: Double, y: Double)] = []
+        return azimuths.map { azimuth in
+            let x = sin(azimuth * .pi / 180), y = cos(azimuth * .pi / 180)
+            /// Distance to the nearest time or the pin. From 1 on they stand clear of each other.
+            func room(_ share: Double) -> Double {
+                let pin = max(abs(share * x) / (width / 2 + 0.1), abs(share * y) / (height / 2 + 0.1))
+                return placed.reduce(pin) { min($0, max(abs(share * x - $1.x) / width, abs(share * y - $1.y) / height)) }
+            }
+            let shares = [0.6, 0.35, 0.85, 0.3, 0.9]
+            let share = shares.first { room($0) >= 1 } ?? shares.max { room($0) < room($1) } ?? shares[0]
+            placed.append((share * x, share * y))
+            return share
+        }
+    }
 }

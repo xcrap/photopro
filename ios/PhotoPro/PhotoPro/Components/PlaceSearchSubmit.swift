@@ -14,27 +14,8 @@ private struct PlaceSearchSubmit: ViewModifier {
     let triggers: SubmitTriggers
     let apply: (PlaceResult) -> Void
     @Environment(LocationStore.self) private var location
-    /// Search was pressed before MapKit answered: every keystroke clears the suggestions, so
-    /// this is the usual case for a quick typist.
-    @State private var waiting = false
 
     func body(content: Content) -> some View {
-        content
-            .onSubmit(of: triggers) {
-                guard !search.isSearching else { return }
-                waiting = search.suggestions.isEmpty
-                pickFirst()
-            }
-            .onChange(of: search.query) { waiting = false }
-            .onChange(of: search.suggestions.isEmpty) {
-                guard waiting, !search.suggestions.isEmpty else { return }
-                waiting = false
-                pickFirst()
-            }
-    }
-
-    private func pickFirst() {
-        guard let first = search.suggestions.first else { return }
-        search.resolve(first, in: location, apply: apply)
+        content.onSubmit(of: triggers) { search.submit(in: location, apply: apply) }
     }
 }

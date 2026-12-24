@@ -53,6 +53,8 @@ struct AlertTarget: Codable, Equatable, Sendable {
     var time: Date
     /// The saved place the alert is about, or `nil` for the place the app shows.
     var savedPlaceID: String?
+    /// The place the alert names, which can be gone or no longer shown. Alerts from earlier builds have none.
+    var place: SavedLocation?
 }
 
 struct PlannedAlert: Equatable, Sendable {

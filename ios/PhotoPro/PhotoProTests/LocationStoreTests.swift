@@ -365,6 +365,26 @@ struct LocationStoreTests {
 
     // MARK: - Place name
 
+    @Test func renamingTheSavedPlaceInUseRenamesTheCurrentOne() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            location.addSavedLocation(name: "Cabin", latitude: 46.6242, longitude: 8.0414, timeZoneIdentifier: "Europe/Zurich")
+            location.addSavedLocation(name: "Beach", latitude: 38.7, longitude: -9.4, timeZoneIdentifier: "Europe/Lisbon")
+            let cabin = try #require(location.savedLocations.first), beach = try #require(location.savedLocations.last)
+            location.useSavedLocation(cabin)
+            location.updateSavedLocation(id: beach.id, name: "Dunes", latitude: beach.latitude, longitude: beach.longitude)
+            #expect(location.displayName == "Cabin")
+            location.updateSavedLocation(id: cabin.id, name: "Lake cabin", latitude: cabin.latitude, longitude: cabin.longitude)
+            #expect(location.displayName == "Lake cabin")
+            #expect(makeStore(defaults).displayName == "Lake cabin")
+
+            // Moved elsewhere, it is no longer the place on screen.
+            location.updateSavedLocation(id: cabin.id, name: "Old cabin", latitude: 46.7, longitude: 8.1)
+            #expect(location.displayName == "Lake cabin")
+            #expect(location.latitude == 46.6242)
+        }
+    }
+
     @Test func nudgedPinKeepsThePlaceName() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
@@ -414,6 +434,38 @@ struct LocationStoreTests {
             #expect(location.displayName == "Grindelwald")
             fix()
             #expect(lookups == 2)
+        }
+    }
+
+    @Test func aLookupThatFoundNothingIsTriedAgain() async throws {
+        try await withDefaults { defaults in
+            let grindelwald = LocationStore.ReverseGeocode(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald")
+            var lookups = 0
+            let location = LocationStore(defaults: defaults, usesGPS: false, reverseGeocode: { _, _ in
+                lookups += 1
+                return lookups == 1 ? nil : grindelwald
+            })
+            location.useMapPoint(latitude: 46.6242, longitude: 8.0414)
+            // The first lookup is still to come: this adds none.
+            location.retryPlaceLookup()
+            await waitUntil { lookups == 1 && !location.isResolvingTimeZone }
+            location.applyForecastTimeZone("Europe/Berlin", latitude: 46.6242, longitude: 8.0414)
+            #expect(location.displayName == "46.6242°, 8.0414°")
+
+            location.retryPlaceLookup()
+            await waitUntil { location.displayName == "Grindelwald" }
+            #expect(location.displayName == "Grindelwald")
+            #expect(location.coordinateTimeZoneIdentifier == "Europe/Zurich")
+
+            // Nothing is missing any more.
+            location.retryPlaceLookup()
+            // A lookup given up for a place whose zone is known does not stand in the way of its name.
+            location.useMapPoint(latitude: 46.7, longitude: 8.0414)
+            location.setLocation(lat: 46.8, lon: 8.0414, timeZoneIdentifier: "Europe/Zurich")
+            location.retryPlaceLookup()
+            await waitUntil { location.displayName == "Grindelwald" }
+            #expect(location.displayName == "Grindelwald")
+            #expect(lookups == 3)
         }
     }
 

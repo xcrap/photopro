@@ -11,7 +11,7 @@ All "local" times and calendar days use the **location's** time zone, not the de
 |------|-------|
 | Location time zone | First available: (1) the zone found from the coordinates by reverse geocoding, a searched place's time zone or a saved location's; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
 | Saved locations | Persist only a zone of kind (1); the forecast's zone is never copied onto a saved location |
-| Provisional | After a move of less than 20 km, the zone found for the previous coordinates stays until (1) or (2) is known for the new ones. A provisional zone is not saved with a place and is not kept through a second move. If reverse geocoding finds no zone and no forecast has arrived, the provisional zone stays and Home warns that the time zone is not confirmed |
+| Provisional | After a move of less than 20 km, the zone found for the previous coordinates stays until (1) or (2) is known for the new ones. A provisional zone is not saved with a place and is not kept through a second move. If reverse geocoding finds no zone and no forecast has arrived, the provisional zone stays and Home warns that the time zone is not confirmed. A lookup that found nothing is tried again when the app opens and when the connection returns. |
 | Fallback | Device time zone (only until one of the above is known) |
 | While resolving | When no zone is known and reverse geocoding is still running, the annual alignment scan waits and Home does not warn about device time |
 | Same GPS spot | A GPS fix within 150 m of the shown GPS spot, or within the fix's own accuracy if that is larger, leaves the coordinates, name, zone and forecast alone, also on the next launch. A place the user picked, or an explicit "Use GPS", moves to the exact fix |
@@ -96,6 +96,23 @@ The SunCalc fork computes the Sun with the low-accuracy method of Meeus ch. 25, 
   - Home and Sun combine crossings from the previous, selected and following solar days. Keep distinct instants from the start of the selected local day up to the start of the next, sorted by time. On 29 June 2027 Reykjavík has two sunsets. The live dial counts down to the next crossing. A pinned dial totals the illuminated portions of the actual local day.
   - Keep the original solar day pair for each photography window and show dates when its boundaries cross midnight. A live timeline shows up to four upcoming events, advancing to the next day after the last event.
 
+### Light bands
+
+The Sun curve on Home, the time slider on the map and the darkness bar in Night colour a stretch of time by the altitude of the Sun's centre, without refraction:
+
+| Light | Sun altitude |
+|-------|--------------|
+| **Night** | below −18° |
+| **Twilight** | −18° to −6° |
+| **Blue** | −6° to −4° |
+| **Golden** | −4° to +6° |
+| **Day** | +6° and above |
+
+- Sample every 10 minutes from the start to the end of the stretch and place each change on a straight line between two samples. That is within 20 s of the listed times at the latitudes tested (Quito, Sydney, New York), and close enough for a drawing. Listed times never come from here.
+- Two lights can change between two samples, such as the blue hour near the equator. Each keeps its own band.
+- The Moon counts as up while the apparent altitude of its upper limb is above 0, sampled the same way.
+- The dashed line on Home is the Moon's altitude while it is up, on the scale of the Sun's. On a day when the Moon climbs higher than the Sun it has a scale of its own, up to its highest point.
+
 ## Terrain Horizon (Real First/Last Light)
 
 Astronomical rise/set assumes a flat horizon. Hills, cliffs and calderas hide the Sun and Moon for longer, so the app also computes when they really clear the skyline. Trees and buildings are not in the data.
@@ -153,7 +170,9 @@ The map draws the Sun's or the Moon's path over the selected local day like a su
 - **Rise and set:** one sunrise and one sunset inside the local day. `getTimes` returns a solar day whose sunset can fall after local midnight (Iceland, Alaska and northern Scandinavia in summer), so call it at local noon on the day, the day before and the day after. Keep the day's own sunrise and sunset when they fall inside the interval. Otherwise keep the one inside the interval from the day before, then from the day after. Two sunsets can fall inside one local day (Reykjavik on 29 June 2027, at 00:00 and at 23:59): the day's own, the later one, is kept. A local day can also have a sunrise and no sunset, when the day's own sunset falls after midnight and the previous one fell before it (Reykjavik on 16 June 2027); the sunset row is then absent on both Map and Sun. For the Moon, every rise and set from `getMoonTimes` over the same interval. Absent events stay absent. Each rise or set ray runs the full radius along the event's azimuth.
 - **Selected time:** a ray at the body's azimuth ends on the path; it is dashed while the body is below the planner horizon. The readout shows the apparent altitude of the centre (its geometric altitude + `R`) and the clearance of the upper limb, `upperLimbAltitude − (skyline(azimuth) + 0.039°)`, the same test as First and last light.
   - A crossing within half a second of the selected instant keeps the solid ray and the disc on the flat horizon. The separate terrain readout shows “At the skyline” for absolute clearance below 0.05°, preserving the signed value for calculations.
-- **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day. A time chosen while the day follows the clock belongs to that day: when local midnight passes, the planner keeps it as a private day instead of moving the chosen time to the new day.
+- **Time and day:** the slider covers the local day in elapsed minutes. Showing an event, moving the slider or stepping a minute changes only the selected instant, never the selected day. An event opened from another screen on a different day uses a private day, so the day under Back stays. Only the date navigator, Today and Now change the shared day. A time chosen while the day follows the clock belongs to that day: when local midnight passes, the planner keeps it as a private day instead of moving the chosen time to the new day. When the time zone of the place becomes known after a time was chosen there, the instant stays and its day follows the zone. After a move of the pin the clock time stays.
+- **Slider track:** the light of the selected local day (see Light bands), with a line at each rise and set of the shown body. The thumb stands at its share of the day, so it is over the light of the selected time. A tap anywhere on the track selects that minute when the finger lifts, and a drag along the track moves the time with it: from the thumb if it starts there, otherwise at the finger. While a finger rests, or when it moves across the track, the time stays. With VoiceOver a swipe moves to the next whole 10 minutes.
+- **Labels:** each rise and set ray carries its local time at 0.6 of its length. Where that would cover a time already placed, as on the nearly parallel rays of the far north, it is the first of 0.35, 0.85, 0.3 and 0.9 that stands clear of the other times and the pin, or else the one with the most room. A time counts as 0.9 × 0.26 of the radius, on a map with north up.
 
 ## Moon Ephemeris
 
@@ -184,9 +203,9 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - `getMoonTimes` searches the interval from the start of the local day to the next start of day (23 or 25 hours on clock-change days, 24 hours if no end is given).
   - It samples every 5 minutes and bisects each sign change on that altitude to under 1 s.
   - Between full evaluations of the series every 4 hours, the geocentric position is interpolated with 4-point Lagrange polynomials (error below 0.00001°).
-  - Every rise and set inside the interval is kept. Above about 60° of latitude a day can have two of a kind (Fairbanks on 28 July 2026: moonrise at 00:38 and 23:41). The Moon tab, the map, the countdown and the Proximity Finder use them all. An instant equal to the end belongs to the next day.
+  - Every rise and set inside the interval is kept. Above about 60° of latitude a day can have two of a kind (Fairbanks on 28 July 2026: moonrise at 00:38 and 23:41). The Moon tab of a chosen day, the map, the countdown and the Proximity Finder use them all. Live, the Moon tab shows the next moonrise and the next moonset up to the end of tomorrow. An instant equal to the end belongs to the next day.
   - A spell above or below the horizon shorter than 5 minutes can be missed.
-- **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted). The Moon tab shows `—` with "Moon stays up all day" or "Moon stays below the horizon".
+- **No crossing that day:** `alwaysUp` if the Moon is up at the start, otherwise `alwaysDown`. Moonrise and moonset stay absent (never substituted). The Moon tab says "Moon stays up all day", "Moon stays below the horizon", or which of the two is missing "this day" or, live, "before tomorrow ends".
 - At rise and set `upperLimbAltitude` is 0. The centre's apparent altitude is then about −0.22° (−0.83° + 37′), because refraction grows towards the horizon. The terrain test and the map's sky path follow the limb, so both meet the listed times.
 
 ### Distance, phases and illumination
@@ -196,6 +215,12 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - **Elongation** = `(λ☾ − λ☉)` normalised to 0–360°. 0° = new moon, 180° = full moon. Both longitudes leave out nutation, so it cancels.
 - **Illumination** (fraction, phase, bright limb angle) comes from SunCalc's `getMoonIllumination`: the Moon's apparent geocentric place above, against the Sun's apparent place and distance (Sun Times → Sun position). Both are within 0.01° of JPL's, so the fraction is within 0.02%. Waxing and waning swap with the sign of the bright limb angle, which changes at conjunction or opposition in right ascension, not in ecliptic longitude: the phase value can stay on the wrong side for up to about 4 hours after a new or full moon.
 - **Moon age** is elapsed time since the most recent new moon in ecliptic longitude. Cache surrounding conjunctions on a common UTC search grid. Show a duration during the first 24 hours, then days of 86,400 seconds.
+
+### The Moon's face
+
+- **Lit side:** the terminator is half an ellipse whose short radius is `|cos(2π × phase)|` of the disc's, so the lit part of the equator is the illuminated fraction. The disc is turned by the bright limb angle minus the parallactic angle, as the observer sees it.
+- **Markings:** the maria turn with the Moon's axis. Its tilt is the parallactic angle plus the angle between celestial north and the Moon's north pole at the Moon's place. The pole is taken as ecliptic north, which is at most 1.6° off, and libration is left out.
+- The small discs of the coming nights show the phase with north up, or south up from the southern hemisphere.
 
 ### Accuracy
 
@@ -220,6 +245,12 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - The lists of full and special moons, and the next full moon on Home and the Moon tab, start at the beginning of the local day. Before local noon, live mode starts them a day earlier. So a moon stays listed through the night after its local date, until noon, although its instant has passed. A pinned day starts at its own beginning.
 - Once the instant has passed, live mode names it in the past: "Full at 01:28 today" or "Full at 20:28 yesterday" ("New at …" for a black moon), and the row "Next full moon" reads "Full moon".
 - **Weather evening:** a full moon is scored at the 22:00 local nearest its instant, which is on the evening before when the moon is full before 10:00. When that hour is over, it is scored at 22:00 on its own date if that is still ahead, and otherwise has no weather score. The card names the date when the evening is not the full moon's own.
+
+### The night of a full moon
+
+- A full moon belongs to the night that holds the 22:00 local nearest its instant, named by the date on which that night starts. The full moon of 24 December 2026, 01:28 UTC, belongs to the evening of the 23rd in New York.
+- Home and the Moon tab say "Full moon tonight" or "Supermoon tonight" on that date, if the Moon is above the horizon at any time between its noon and the next. Far north a summer full moon can stay down, and then they name the phase as on any other day. Home names the time of moonrise instead while it is still ahead. Live, they keep saying so after midnight until the Moon sets, also when it only rises after midnight, and at the latest until noon. The moonrise is the one between the noon that starts the night and the next. The Moon tab gives the time of the exact full moon while it is ahead, with the weekday when that is another date.
+- **Moonrise against sunset:** inside the Full Moon phase window, when the moonrise nearest sunset on that local day is within 60 minutes of it, show the difference in minutes ("Rises 35 min before sunset"). The Moon and the landscape can then be in the same light. Live, the line waits until the Moon of the night before has set.
 
 ## Special Moon Events
 
@@ -340,12 +371,20 @@ Each local date D in the forecast is scored from the **real sun times of D**, as
 - Night windows bound the search. Every candidate must also have geometric solar altitude ≤ −6° at the forecast instant. Omit the night option if none qualifies.
 - The best night uses only the darkest hours left: those with the Sun at or below −18° if there are any, otherwise at or below −12°, otherwise at or below −6°.
 - For a repeated local time show the UTC offset at the exact forecast instant, including the spoken label and map preview.
-- Skip night hours that are already in the past (before the start of the current hour). The app works the scores out again at each local hour.
+- Skip night hours that are already in the past (before the start of the forecast hour that contains the current time). The app works the scores out again when the next forecast hour starts and when a sunrise or sunset is over.
 - Also evaluate the date *before* the first forecast date. That way the rest of tonight is scored when the forecast starts after midnight.
 - Daily score = the highest of the three, and the earliest on a tie. Keep its time as the observation time and its profile. Also keep the best candidate for each available profile for comparison. Show the observation date whenever it differs from the evening date.
 - A date with no remaining candidates is omitted.
 - Home shows the next sunrise, sunset and night in the order they come, which can belong to different days. A pinned date keeps to its own.
+- Week shows all three for each date. The best of the week is the highest daily score, and the earliest on a tie. The third day after today and later ones are marked as less certain.
 - Show at most 7 days, in date order.
+
+### The verdict on Home
+
+- The verdict is the highest of the scores Home shows, and the earliest on a tie. From 50 up the headline names its label and its moment: "Good light for today's sunset", "Fair sky tonight". The line below it is the summary of that score.
+- Below 50 the headline covers all of the scores shown: "Poor light today" while a sunrise or sunset is still to come today, "Poor light tonight and tomorrow" when the next one is tomorrow ("Poor light tomorrow" in a white night), "Poor sky tonight" when it is later than that, and "Poor light on this day" for a pinned date.
+- A night goes by the date on which it starts, so after midnight it is still "tonight". The night after it then goes by its weekday, on Home and in Week. A sunrise or sunset goes by its own date: far north in June, a sunset at 00:03 is "tomorrow's sunset" on the afternoon before.
+- When the best daily score of the forecast is at least 10 points higher, Home links to it.
 
 ### Trend indicator
 
@@ -427,31 +466,37 @@ Display same side deviations as angular separation. Display opposite side deviat
 
 ## Alerts
 
-The app plans local notifications and iOS sends them. Every plan replaces the one before, so a worse forecast takes back an alert not sent yet. Plan again when the app opens, when the place, a setting or the forecast changes, and when iOS runs the app in the background (asked for every 3 hours, at a time iOS chooses). iOS keeps at most 64 waiting alerts of an app.
+The app plans local notifications and iOS sends them. Every plan replaces the one before, so a worse forecast takes back an alert not sent yet. Plan again when the app opens, when the place, a setting or the forecast changes, and when iOS runs the app in the background (asked for every 3 hours with the good light alerts on, otherwise once a week, at a time iOS chooses). iOS keeps at most 64 waiting alerts of an app.
+
+- When two plans overlap, the newer one counts.
+- Do not hand iOS an alert more than 1 minute past its time. Only one that iOS has taken counts as sent.
+- After a golden hour or rare event alert was sent, leave out the same one planned less than 30 minutes later, as after a small move of the place.
+- A tapped alert opens the place it names, also when that is no longer saved or shown. With GPS on, a position less than 20 km from it stays. A meteor alert opens the Night tab, on the day of its evening once that is past.
 
 ### Good light
 
 1. Take the daily photo scores of the current place and of each saved place the user chose, with their sunrise, sunset and night windows. Leave the sunrises out when the user turned them off.
 2. Keep the windows with at least the lowest score chosen (80 at first, 50 to 95).
 3. For each evening keep only the best sunset or night of all places, the earlier one on a tie, and for each morning the best sunrise. Never send a second alert for the same evening or morning.
-4. A sunrise or sunset counts from the start of its golden hour, or from the event itself when there is none. A night counts from its best hour.
+4. A sunrise or sunset counts from the start of its golden hour, or from the event itself when there is none; the text then gives the time of the sunrise or sunset. A night counts from its best hour.
 5. Send it 3 hours before. For a night, no later than 20:00 on its evening. For a sunrise, no later than 20:00 on the evening before.
 6. Do not plan an alert whose forecast would be more than 24 hours old when it is sent.
 7. When a background refresh finds good light after its time has passed, send the alert at once if at least 1 hour is left (for a night or a sunrise, until 21:00). With the app open the score is already on screen, so send nothing.
+8. Load the forecasts that are more than 3 hours old first, at most 4 at once and for at most 20 seconds. When one does not arrive, the saved one counts.
 
 ### Rare events
 
-For the current place, over the next 12 months, at most the next 30 alerts. Each event is announced at 10:00 on the day before it starts and again 1 hour before.
+For the current place, over the next 12 months, at most the next 30 alerts. Each event is announced at 10:00 on the day before and again 1 hour before it starts. A meteor shower or supermoon belongs to the evening of its night, also when it starts after midnight.
 
 | Event | Included | Starts at |
 |---|---|---|
 | Eclipse | Visible here and not penumbral only | Its first visible phase |
 | Meteor shower | ZHR ≥ 50 and a dark sky at the peak | Nautical dusk of the night nearest the peak (civil dusk when there is none) |
-| Supermoon | See Special Moon Events | The moonrise nearest the full moon |
+| Supermoon | See Special Moon Events | The moonrise of its night, from noon to noon (see The night of a full moon). No alert when there is none, far north |
 
 ### Golden hour
 
-30 minutes before the evening golden hour of each of the next 30 days, at the current place. Days without one are skipped.
+30 minutes before the evening golden hour of each of the next 30 days, at the current place, and of yesterday's when that starts after midnight. Days without one are skipped.
 
 ## Golden hour countdown
 
@@ -467,9 +512,9 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 
 ## Widgets
 
-- Show the place the app showed last. The app hands it over with its forecast; a widget loads a forecast itself when that one is more than 3 hours old.
+- Show the place the app showed last. The app hands it over with its forecast; a widget loads a forecast itself, before it draws, when that one is more than 3 hours old.
 - The changes of light are those of the Home timeline, today's and then tomorrow's.
-- The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three. Show none from a forecast more than 24 hours old.
+- The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three, the sunset and then the night on a tie. Show none from a forecast more than 24 hours old.
 - Draw again at each change of light, when a golden hour ends and at each of the next 12 hours, as the scores drop the hours gone by.
 
 ## Visibility Rating (Altitude-Based)
@@ -484,6 +529,14 @@ The rating is used for meteor-shower radiants, at their highest altitude in the 
 | Good | ≥ 25° |
 | Poor | ≥ 10° |
 | Not visible | < 10° |
+
+## Tonight
+
+- **The night** runs from the sunset of the chosen local day to the next sunrise. While the Sun stays below the horizon it runs from noon to noon. When the Sun does not set there is no night to show. Live, last evening's night counts until the Sun is up.
+- **Fully dark** is the time with the Sun at or below −18°. **Dark without the Moon** is the part of it with the Moon below the horizon (see Light bands). Less than 15 minutes of either counts as none in the headline.
+- **Clouds** are the total cloud cover of each forecast hour of the night. The highlighted hour is the one the night score uses. A night with a forecast but no score says why: it is too bright (no whole hour with the Sun below −6°), over, almost over, past its scored hours (in a polar night they end at 06:00), or too far ahead (scores cover seven nights).
+- **Headline:** the label of the night score, "Good night for stars". From 50 up it reads "Good weather, bright sky" when there is no fully dark time without the Moon, because the score gives the Moon only 15% and twilight nothing.
+- **Moonless dark sky** lists the dark hours without the Moon for this night and the 13 after it. It needs no forecast.
 
 ## Milky Way Core
 
@@ -527,6 +580,7 @@ The night score at the best view comes from the night profile, within the foreca
 ### Dates
 
 - Peak and activity dates come from the solar longitudes (J2000.0, see Solar Longitude) in `meteor-showers.json`.
+- A list covers calendar months from its start and holds the next peak of each shower once.
 - Compute each shower for years **Y − 1, Y and Y + 1**, where Y is the reference date's year in the location time zone. Showers that cross New Year (Quadrantids) are then found in early January.
 - `isActive` is relative to the reference date, not the wall clock.
 - The Night tab and Home's sky calendar keep a shower until **12 hours after its peak**, the end of the forecast window below. The countdown only targets peaks that are still ahead.
@@ -622,7 +676,8 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
 ## Weather Data Source
 
 - **API:** Open-Meteo hourly forecast (free, no API key).
-  - Request `timezone=auto` and `timeformat=unixtime`. Hourly `time` values are then absolute instants, and `timezone` gives the location's IANA zone.
+  - Request `timezone=auto` and `timeformat=unixtime`. Hourly `time` values are then Unix times from local midnight on, and `timezone` gives the location's IANA zone.
+  - The values are those of whole hours in UTC. Where the zone's offset is not a whole number of hours, the times sent are up to 45 minutes off. Add the remainder of `utc_offset_seconds` divided by 3600, with the sign of the offset, to each time that is not a whole hour in UTC: +30 min in India, +45 min in Nepal, −30 min in Newfoundland. Forecast hours there start at half past or a quarter to the local hour.
   - Never parse offset-less local timestamps as device time.
   - Request `forecast_days=8`, which starts at the location's local today. The list shows 7 days; the eighth completes the last night. If you send explicit `start_date` / `end_date` instead, they must be location-local dates formatted with a fixed Gregorian / POSIX locale.
   - Send `latitude` and `longitude` rounded to 2 decimals, about 1 km, so the exact spot stays on the device. The forecast keeps the requested coordinates.
@@ -634,12 +689,12 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
   - A body that cannot be decoded, or that has no complete hour, means no forecast ("Weather forecast is unavailable").
 - **Cache:** UserDefaults, 3-hour TTL.
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
-  - Keep at most the 20 most recent locations. The alerts share this cache, so a place is loaded once.
+  - Keep every forecast of the last 24 hours, and older ones only among the 20 most recent. The alerts share this cache, so a place is loaded once, and one they loaded in the background shows as soon as the app opens.
   - A location without an entry borrows the nearest saved forecast within 5 km that still has hours ahead. A borrowed forecast always counts as stale, says how far away its spot is, and is replaced as soon as a live one arrives. Its time zone is not used for the new location.
 - **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.
 - **Connection back:** when the network returns while the app is active, run the automatic check 2 s later, and not within 30 s of the last request. It joins a request already in progress.
 - **Saved weather:** show the retrieval date and time in the location zone when stale or after a failed refresh, including on event scores and their breakdowns.
-- **Failed refresh:** with a cached forecast, warn that it is shown instead of live weather. The next automatic check clears the warning if the cache is still fresh; a new fetch also clears it. After a failed automatic fetch the next check comes within 30 minutes. A failed manual refresh does not reschedule the check already waiting, which comes at the next local hour or cache expiry, at most an hour later.
+- **Failed refresh:** with a cached forecast, warn that it is shown instead of live weather. The next automatic check clears the warning if the cache is still fresh; a new fetch also clears it. After a failed automatic fetch the next check comes within 30 minutes. A failed manual refresh does not reschedule the check already waiting, which comes when the scores change or the cache expires, at most an hour later.
 
 ## Appendix — Meeus Table 47.A (Moon longitude and distance)
 

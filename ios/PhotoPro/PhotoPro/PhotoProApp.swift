@@ -70,7 +70,12 @@ struct PhotoProApp: App {
 
     /// iOS decides when this runs. It ends old countdowns, loads the forecasts and plans the alerts again.
     private func refreshInBackground() async {
+        // Still locked, the places would be New York and the alerts off: those already waiting stay.
+        guard settingsStore.readStored(), locationStore.readStored(), alertStore.readStored() else {
+            return BackgroundRefresh.schedule(for: alertStore)
+        }
         let context = AlertStore.Context(location: locationStore, settings: settingsStore)
+        await alertStore.checkPermission()
         await alertStore.refreshCountdown(context, inBackground: true)
         BackgroundRefresh.schedule(for: alertStore)
         await alertStore.refresh(context, inBackground: true)
@@ -81,6 +86,7 @@ struct PhotoProApp: App {
 /// comes back or when the location changes. A zone resolved after the forecast arrives also regroups its hours.
 private struct WeatherSync: ViewModifier {
     @Environment(LocationStore.self) private var locationStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(WeatherStore.self) private var weatherStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var reconnections = 0
@@ -91,6 +97,8 @@ private struct WeatherSync: ViewModifier {
         let active: Bool
     }
 
+    private var zone: TimeZone? { locationStore.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) }
+
     private var forecastSignature: String? {
         // A forecast borrowed from a nearby spot has no say in this one's time zone.
         guard let forecast = weatherStore.forecast, weatherStore.borrowedFrom == nil else { return nil }
@@ -98,16 +106,13 @@ private struct WeatherSync: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let context = Context(
-            key: locationStore.coordinateKey,
-            zone: locationStore.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)),
-            active: scenePhase == .active
-        )
+        let context = Context(key: locationStore.coordinateKey, zone: zone, active: scenePhase == .active)
         content
             .onChange(of: context, initial: true) {
-                weatherStore.prepare(
-                    latitude: locationStore.latitude, longitude: locationStore.longitude, timeZone: context.zone
-                )
+                // Before the first frame, in case they were still locked when iOS started the app.
+                settingsStore.readStored()
+                locationStore.readStored()
+                weatherStore.prepare(latitude: locationStore.latitude, longitude: locationStore.longitude, timeZone: zone)
             }
             .task(id: context) {
                 guard context.active else { return }
@@ -115,12 +120,13 @@ private struct WeatherSync: ViewModifier {
                     await weatherStore.fetchForecast(
                         latitude: locationStore.latitude, longitude: locationStore.longitude, timeZone: context.zone
                     )
-                    let delay = weatherStore.nextCheck(after: Date(), timeZone: locationStore.timeZone)
+                    let delay = weatherStore.nextCheck(after: Date())
                     try? await Task.sleep(for: .seconds(delay))
                 }
             }
             .task(id: context.active) {
                 guard context.active else { return }
+                locationStore.retryPlaceLookup()
                 var connection = ConnectionReturn()
                 for await path in NWPathMonitor() {
                     if connection.isBack(online: path.status == .satisfied) { reconnections += 1 }
@@ -130,10 +136,10 @@ private struct WeatherSync: ViewModifier {
                 // Another return restarts the wait, so a flapping link makes one request.
                 guard reconnections > 0 else { return }
                 try? await Task.sleep(for: .seconds(weatherStore.reconnectDelay(after: Date())))
+                locationStore.retryPlaceLookup()
                 // The location may have changed during the wait, so `context` can be out of date.
                 await weatherStore.fetchForecast(
-                    latitude: locationStore.latitude, longitude: locationStore.longitude,
-                    timeZone: locationStore.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+                    latitude: locationStore.latitude, longitude: locationStore.longitude, timeZone: zone
                 )
             }
             .onChange(of: forecastSignature, initial: true) {

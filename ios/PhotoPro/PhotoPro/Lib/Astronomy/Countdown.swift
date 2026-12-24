@@ -27,8 +27,8 @@ enum CountdownEventType: String, Sendable {
 
     var icon: String {
         switch self {
-        case .goldenHourAM, .goldenHourPM: return "camera.fill"
-        case .blueHourAM, .blueHourPM: return "paintbrush.fill"
+        case .goldenHourAM, .goldenHourPM: return "sun.horizon.fill"
+        case .blueHourAM, .blueHourPM: return "sun.haze.fill"
         case .sunrise: return "sunrise.fill"
         case .sunset: return "sunset.fill"
         case .moonrise: return "moonrise.fill"
@@ -36,6 +36,8 @@ enum CountdownEventType: String, Sendable {
         case .meteorShower: return "sparkle"
         }
     }
+
+    var isLunar: Bool { self == .moonrise || self == .moonset }
 }
 
 struct CountdownEvent: Sendable {

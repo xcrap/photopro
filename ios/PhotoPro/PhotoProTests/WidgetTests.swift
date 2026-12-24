@@ -59,11 +59,49 @@ struct WidgetTests {
         #expect(LightSnapshot(place: place, forecast: nil, at: morning).sunrise == nil)
     }
 
+    @Test func theSunsetWinsATieWithTheSunrise() throws {
+        // High cloud all day favors both, and costs the night its clear sky.
+        var forecast = try forecast(fetchedAt: morning)
+        forecast.hourly.cloudCover = forecast.hourly.time.map { _ in 55 }
+        forecast.hourly.cloudCoverHigh = forecast.hourly.cloudCover
+        let snapshot = LightSnapshot(place: place, forecast: forecast, at: morning)
+        #expect(snapshot.sunset == 100 && snapshot.sunrise == 100)
+        #expect(snapshot.best?.profile == .sunset)
+    }
+
     @Test func anOldForecastShowsNoScore() throws {
         let forecast = try forecast(fetchedAt: morning)
         #expect(LightSnapshot(place: place, forecast: forecast, at: morning.addingTimeInterval(23 * 3600)).best != nil)
         #expect(LightSnapshot(place: place, forecast: forecast, at: morning.addingTimeInterval(25 * 3600)).best == nil)
         #expect(LightSnapshot(place: place, forecast: nil, at: morning).best == nil)
+    }
+
+    @Test func aForecastTheWidgetLoadsItselfIsInItsFirstDrawing() async throws {
+        let suite = "WidgetTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let data = WidgetData(defaults: defaults)
+        #expect(await data.timeline { _, _ in throw CancellationError() } == nil)
+
+        _ = data.publish(place, forecast: nil)
+        let hours = (0..<72).map { Date.now.timeIntervalSince1970.rounded(.down) + Double($0 - 24) * 3600 }
+        let template = try forecast(fetchedAt: morning)
+        let timeline = try #require(await data.timeline { _, _ in
+            try await Task.sleep(for: .milliseconds(100))
+            var forecast = template
+            forecast.hourly.time = hours
+            forecast.fetchedAt = Date.now.timeIntervalSince1970
+            return forecast
+        })
+        #expect(timeline.snapshots.first?.best != nil)
+        #expect(data.forecast(for: place) != nil)
+        #expect(timeline.refresh > .now.addingTimeInterval(2.9 * 3600))
+
+        // Without a forecast it still shows the light, and tries again after an hour.
+        _ = data.publish(WidgetPlace(name: "Azores", latitude: 37.741, longitude: -25.67, timeZoneIdentifier: "Atlantic/Azores", timeFormat: .twentyFourHour), forecast: nil)
+        let empty = try #require(await data.timeline { _, _ in throw CancellationError() })
+        #expect(empty.snapshots.first?.events.isEmpty == false && empty.snapshots.first?.best == nil)
+        #expect(empty.refresh < .now.addingTimeInterval(3601))
     }
 
     @Test func eachDrawingStartsWithTheNextChangeOfLight() throws {

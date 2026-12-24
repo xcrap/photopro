@@ -183,6 +183,128 @@ struct MapPlannerTests {
         }
     }
 
+    @Test @MainActor func aTimeKeepsItsInstantWhenTheZoneBecomesKnown() throws {
+        let device = try #require(TimeZone(identifier: "Europe/Lisbon"))
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let here = TerrainKey(latitude: 35.68, longitude: 139.69)
+        let provisional = MapPlace(key: here, zone: device), known = MapPlace(key: here, zone: tokyo)
+        let shared = PlanningStore(now: try Date("2026-12-24T03:00:00Z", strategy: .iso8601))
+        func shown(_ preview: MapPreview) -> Date {
+            let plan = preview.plan(shared: shared)
+            return preview.time(on: PlannerDay(containing: plan.date(in: tokyo), in: tokyo), plan: plan)
+        }
+
+        // Sunset in Tokyo, on the shared day in both zones. The second time is on the next day there.
+        let sunset = try Date("2026-12-24T07:32:55Z", strategy: .iso8601)
+        for (time, isPrivate) in [(sunset, false), (sunset.addingTimeInterval(12 * 3600), true)] {
+            var preview = MapPreview()
+            preview.open(time, in: device, shared: shared)
+            preview.placeChanged(from: provisional, to: known, shared: shared)
+            #expect(shown(preview) == time)
+            #expect((preview.day != nil) == isPrivate)
+        }
+
+        // Chosen before the pin moved here: 07:32:55 stays 07:32:55.
+        var moved = MapPreview()
+        moved.show(sunset, in: device)
+        moved.placeChanged(from: MapPlace(key: TerrainKey(latitude: 38.72, longitude: -9.14), zone: device), to: provisional, shared: shared)
+        moved.placeChanged(from: provisional, to: known, shared: shared)
+        #expect(shown(moved) == sunset.addingTimeInterval(-9 * 3600))
+        #expect(shared.isLive)
+    }
+
+    @Test func theViewOfTheMapKnowsWhichPlacesItShows() {
+        func view(_ latitude: Double, _ longitude: Double, degrees: Double) -> MKMapRect {
+            let center = MKMapPoint(CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+            let side = MKMapSize.world.width * degrees / 360
+            return MKMapRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        }
+        func shows(_ view: MKMapRect, _ latitude: Double, _ longitude: Double) -> Bool {
+            view.shows(CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+        }
+        let flagstaff = view(35.2, -111.65, degrees: 0.6)
+        #expect(shows(flagstaff, 35.2, -111.65) && shows(flagstaff, 35.4, -111.9))
+        #expect(!shows(flagstaff, 38.7804, -9.4989) && !shows(flagstaff, 35.2, -111.2))
+        // Fiji, on both sides of 180°, from a centre on either side.
+        for longitude in [179.95, -179.95] {
+            let fiji = view(-17, longitude, degrees: 0.6)
+            #expect(shows(fiji, -17, 179.8) && shows(fiji, -17, -179.8))
+            #expect(!shows(fiji, -17, 179.5) && !shows(fiji, -17, 0))
+        }
+        // Iceland zoomed out, from 48.8° to 75.0°: more degrees to the south than to the north.
+        let iceland = view(64.9, -19, degrees: 60)
+        #expect(shows(iceland, 50, -19) && !shows(iceland, 77, -19))
+    }
+
+    @Test func aTouchOnTheTrackIsATapADragOrNothing() {
+        func ends(_ start: CGFloat, thumb: CGFloat, _ path: [(CGFloat, CGFloat)]) -> CGFloat? {
+            var touch = TrackTouch(at: CGPoint(x: start, y: 30), thumb: thumb)
+            var last: CGFloat?
+            for (x, y) in path { last = touch.move(to: CGPoint(x: start + x, y: 30 + y)) ?? last }
+            return touch.tap ?? last
+        }
+        // A tap goes to the finger, on and off the thumb, also when it slips a little.
+        #expect(ends(50, thumb: 200, []) == 50)
+        #expect(ends(210, thumb: 200, [(1, 2), (2, 6)]) == 210)
+        // A drag from elsewhere brings the thumb to the finger. From the thumb it starts where the thumb stands.
+        #expect(ends(50, thumb: 200, [(5, 0), (60, 3)]) == 110)
+        #expect(ends(210, thumb: 200, [(4, 0)]) == 200)
+        #expect(ends(210, thumb: 200, [(-4, 0), (-54, 0)]) == 150)
+        // Resting or scrolling leaves the time alone, until the finger does move along the track.
+        #expect(ends(50, thumb: 200, [(0, -12), (3, -160)]) == nil)
+        #expect(ends(50, thumb: 200, [(0, 12), (40, 14)]) == 90)
+    }
+
+    @Test func timesOnTheRaysDoNotCoverEachOther() {
+        // Far apart, on nearly parallel rays (Oslo in June, Reykjavik in December), and with two moonrises.
+        #expect(SkyPath.labelShares(azimuths: [120, 240]) == [0.6, 0.6])
+        #expect(SkyPath.labelShares(azimuths: [90, 270]) == [0.6, 0.6])
+        for azimuths in [[25.0, 335], [160, 200], [30, 8, 350], [37, 21, 336]] {
+            let shares = SkyPath.labelShares(azimuths: azimuths)
+            let spots = zip(azimuths, shares).map { (x: $1 * sin($0 * .pi / 180), y: $1 * cos($0 * .pi / 180)) }
+            for i in spots.indices {
+                #expect(shares[i] >= 0.3 && shares[i] <= 0.9)
+                for j in spots.indices where j > i {
+                    #expect(abs(spots[i].x - spots[j].x) >= 0.76 || abs(spots[i].y - spots[j].y) >= 0.18, "\(azimuths) \(shares)")
+                }
+            }
+        }
+    }
+
+    @Test @MainActor func theSearchKeyWaitsForTheAnswerButNotPastALaterChoice() throws {
+        let defaults = try #require(UserDefaults(suiteName: "MapPlannerTests.search"))
+        defer { defaults.removePersistentDomain(forName: "MapPlannerTests.search") }
+        let location = LocationStore(defaults: defaults, usesGPS: false, reverseGeocode: { _, _ in nil })
+        let furnas = SavedLocation(id: "A", name: "Furnas", latitude: 37.77, longitude: -25.31, timeZoneIdentifier: "Atlantic/Azores")
+        let answer = [FirstCompletion()]
+
+        let model = PlaceSearchModel()
+        model.submit(in: location) { _ in }
+        model.receive(answer)
+        #expect(model.isSearching)
+        model.cancelSelection()
+
+        // Another place chosen before the answer, or the search left.
+        for later in [{ location.useSavedLocation(furnas) }, { model.cancelSelection() }] {
+            model.receive([])
+            model.submit(in: location) { _ in }
+            later()
+            model.receive(answer)
+            #expect(!model.isSearching)
+        }
+
+        // An answer without places ends the wait. Pressing Search again asks again.
+        model.fail(URLError(.notConnectedToInternet))
+        model.receive(answer)
+        #expect(!model.isSearching)
+        model.fail(URLError(.notConnectedToInternet))
+        model.submit(in: location) { _ in }
+        #expect(model.feedback == nil)
+        model.receive(answer)
+        #expect(model.isSearching)
+        model.cancelSelection()
+    }
+
     @Test func rayLengthKeepsItsScaleAcrossSmallChanges() {
         let side = 400.0
         let centre = 16_384 / (0.42 * side)
@@ -206,4 +328,9 @@ struct MapPlannerTests {
             #expect(!message.contains("MKErrorDomain") && !message.contains("error"))
         }
     }
+}
+
+private final class FirstCompletion: MKLocalSearchCompletion {
+    override var title: String { "Ponta Delgada" }
+    override var subtitle: String { "Portugal" }
 }

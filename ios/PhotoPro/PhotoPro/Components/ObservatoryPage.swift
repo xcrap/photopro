@@ -15,6 +15,12 @@ private struct ObservatoryPage: ViewModifier {
     let mapBody: MapPlannerPage.Bodies
     @Environment(LocationStore.self) private var location
     @Environment(PlanningStore.self) private var plan
+    private var stores = AppStores()
+
+    init(title: String, mapBody: MapPlannerPage.Bodies) {
+        self.title = title
+        self.mapBody = mapBody
+    }
 
     func body(content: Content) -> some View {
         let zone = location.timeZone
@@ -30,7 +36,7 @@ private struct ObservatoryPage: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
-                        SettingsPage()
+                        SettingsPage().environment(stores)
                     } label: {
                         Label(isHome ? "Settings" : "Change location", systemImage: isHome ? "gearshape" : "location")
                     }

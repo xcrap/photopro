@@ -10,7 +10,7 @@ struct SectionPicker: View {
         if typeSize >= .xxLarge {
             menu(start: 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else if titles.count <= 3 || width == .regular {
+        } else if titles.count <= 4 || width == .regular {
             Picker("Section", selection: $selection) {
                 options(start: 0)
             }

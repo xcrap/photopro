@@ -349,7 +349,6 @@ struct WeatherWarningTests {
         let suite = "WeatherTerrainFixTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
         let fresh = try WeatherService.decodeForecast(try forecastBody(), latitude: 37.741, longitude: -25.67)
         await WeatherStore(defaults: defaults) { _, _ in fresh }.fetchForecast(latitude: 37.741, longitude: -25.67)
 
@@ -357,7 +356,7 @@ struct WeatherWarningTests {
         await offline.fetchForecast(latitude: 37.741, longitude: -25.67, force: true)
         #expect(offline.forecast != nil)
         #expect(offline.error == "Live weather unavailable. Showing cached forecast.")
-        #expect(offline.nextCheck(after: Date(), timeZone: zone) <= 30 * 60)
+        #expect(offline.nextCheck(after: Date()) <= 30 * 60)
 
         // The next automatic check finds the cache fresh, so nothing is fetched and the warning goes.
         await offline.fetchForecast(latitude: 37.741, longitude: -25.67)
@@ -395,7 +394,7 @@ struct WeatherWarningTests {
             await store.fetchForecast(latitude: 37.75, longitude: -25.67, timeZone: zone)
             #expect(store.forecast?.latitude == 37.745)
             #expect(store.forecastWarning(format: .twentyFourHour, timeZone: zone)?.hasPrefix("Live weather unavailable. Saved forecast from ") == true)
-            #expect(store.nextCheck(after: Date(), timeZone: zone) <= 30 * 60)
+            #expect(store.nextCheck(after: Date()) <= 30 * 60)
             store.prepare(latitude: 37.69, longitude: -25.67, timeZone: zone)
             #expect(store.forecastWarning(format: .twentyFourHour, timeZone: zone)?.hasSuffix("for a spot 3 km away") == true)
             // 13 km away nothing is close enough.
@@ -422,6 +421,97 @@ struct WeatherWarningTests {
             store.prepare(latitude: 37.745, longitude: -25.67, timeZone: nil)
             #expect(store.borrowedFrom == nil)
             #expect(store.forecast?.latitude == 37.745)
+        }
+    }
+
+    @Test func aForecastLoadedInTheBackgroundReplacesTheOneOnScreen() async throws {
+        try await withSavedForecasts([37.75, 37.745]) { defaults in
+            let cache = ForecastCache(defaults: defaults)
+            var old = try #require(cache.all().values.first { $0.latitude == 37.75 })
+            old.fetchedAt -= 4 * 3600
+            cache.save(old)
+            let store = WeatherStore(latitude: 37.75, longitude: -25.67, defaults: defaults) { _, _ in
+                throw URLError(.notConnectedToInternet)
+            }
+            await store.fetchForecast(latitude: 37.75, longitude: -25.67)
+            #expect(store.isStale)
+            #expect(store.error != nil)
+
+            // The alerts load a new one while the app is closed.
+            var new = old
+            new.fetchedAt = Date().timeIntervalSince1970
+            cache.save(new)
+            await store.fetchForecast(latitude: 37.75, longitude: -25.67)
+            #expect(store.forecast?.fetchedAt == new.fetchedAt)
+            #expect(!store.isStale)
+            #expect(store.error == nil)
+
+            // The place's own forecast also takes over from a borrowed one that is newer.
+            store.prepare(latitude: 37.747, longitude: -25.67, timeZone: nil)
+            #expect(store.borrowedFrom != nil)
+            old.latitude = 37.747
+            cache.save(old)
+            store.prepare(latitude: 37.747, longitude: -25.67, timeZone: nil)
+            #expect(store.borrowedFrom == nil)
+            #expect(store.forecast?.fetchedAt == old.fetchedAt)
+        }
+    }
+
+    @Test func forecastsOfTheLastDayNeverPushEachOtherOut() async throws {
+        let now = Date()
+        func forecast(_ index: Int, hoursOld: Double) throws -> WeatherForecast {
+            var forecast = try WeatherService.decodeForecast(try forecastBody(), latitude: Double(index), longitude: 0)
+            forecast.fetchedAt = now.timeIntervalSince1970 - hoursOld * 3600
+            return forecast
+        }
+        try await withSavedForecasts([]) { defaults in
+            let cache = ForecastCache(defaults: defaults)
+            for index in 0..<30 { cache.save(try forecast(index, hoursOld: index < 15 ? 30 : 2), now: now) }
+            // 15 of the last day, and the older ones up to 20.
+            #expect(cache.all().count == 20)
+            for index in 30..<45 { cache.save(try forecast(index, hoursOld: 1), now: now) }
+            #expect(Set(cache.all().values.map { Int($0.latitude) }) == Set(15..<45))
+        }
+    }
+
+    /// The Sun sets in New York at 16:32 on this day, and civil dusk is at 17:03.
+    @Test(arguments: [
+        ("America/New_York", 40.713, -74.006), ("Asia/Kolkata", 28.614, 77.209), ("America/St_Johns", 47.561, -52.713)
+    ])
+    func theScoresHoldUntilTheNextCheck(zoneID: String, latitude: Double, longitude: Double) async throws {
+        let zone = try #require(TimeZone(identifier: zoneID))
+        let noon = AstroDateHelper.localNoon(for: try Date("2026-12-23T15:00:00Z", strategy: .iso8601), in: zone)
+        let first = WeatherForecast.hourStart(of: noon.addingTimeInterval(-12 * 3600))
+        let hours = (0..<72).map { first.addingTimeInterval(Double($0) * 3600).timeIntervalSince1970 }
+        let clouds = hours.indices.map { $0 * 7 % 100 }
+        let forecast = WeatherForecast(
+            latitude: latitude, longitude: longitude, timezone: zoneID,
+            hourly: .init(time: hours, windSpeed10m: hours.map { _ in 5 }, cloudCover: clouds, cloudCoverLow: clouds.map { $0 / 2 },
+                          cloudCoverMid: hours.map { _ in 0 }, cloudCoverHigh: clouds, relativeHumidity2m: hours.map { _ in 60 }),
+            fetchedAt: noon.timeIntervalSince1970
+        )
+        func windows(_ days: [DailyPhotoScore]) -> [String] {
+            days.flatMap { day in day.windows.map { "\(day.date) \($0.profile) \($0.bestTime) \($0.score)" } }
+        }
+        try await withSavedForecasts([]) { defaults in
+            ForecastCache(defaults: defaults).save(forecast, now: noon)
+            let store = WeatherStore(defaults: defaults) { _, _ in throw URLError(.notConnectedToInternet) }
+            var now = noon
+            while now < noon.addingTimeInterval(24 * 3600) {
+                store.prepare(latitude: latitude, longitude: longitude, timeZone: zone, now: now)
+                now += store.nextCheck(after: now)
+                #expect(windows(store.dailyScores) == windows(WeatherScoring.buildDailyPhotoScores(forecast, now: now - 1, timeZone: zone)))
+            }
+            // The sunset is gone at dusk, not at the next hour.
+            let dusk = try #require(SunCalculator.getSunTimes(date: noon, lat: latitude, lon: longitude, timeZone: zone).dusk)
+            let reopened = WeatherStore(latitude: latitude, longitude: longitude, timeZone: zone, defaults: defaults)
+            @MainActor func hasSunset(at date: Date) -> Bool {
+                reopened.prepare(latitude: latitude, longitude: longitude, timeZone: zone, now: date)
+                return reopened.dailyScores.first?.windows.contains { $0.profile == .sunset } == true
+            }
+            #expect(hasSunset(at: dusk - 60))
+            #expect(abs(reopened.nextCheck(after: dusk - 60) - 60) < 1)
+            #expect(!hasSunset(at: dusk))
         }
     }
 

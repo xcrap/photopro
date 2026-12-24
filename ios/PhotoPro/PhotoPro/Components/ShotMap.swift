@@ -14,12 +14,19 @@ struct PlannerMap: Hashable {
 }
 
 extension View {
-    func mapDestinations() -> some View {
-        navigationDestination(for: ShotMap.self) { target in
-            MapPlannerPage(initialBody: target.body, eventTime: target.time)
-        }
-        .navigationDestination(for: PlannerMap.self) { target in
-            MapPlannerPage(initialBody: target.body)
-        }
+    func mapDestinations() -> some View { modifier(MapDestinations()) }
+}
+
+private struct MapDestinations: ViewModifier {
+    private var stores = AppStores()
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: ShotMap.self) { target in
+                MapPlannerPage(initialBody: target.body, eventTime: target.time).environment(stores)
+            }
+            .navigationDestination(for: PlannerMap.self) { target in
+                MapPlannerPage(initialBody: target.body).environment(stores)
+            }
     }
 }

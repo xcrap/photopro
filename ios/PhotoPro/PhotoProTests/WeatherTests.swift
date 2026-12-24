@@ -65,35 +65,46 @@ struct WeatherTests {
         #expect(Formatting.formatDateTime(day.bestTime, format: .twentyFourHour, timeZone: zone) == "Jan 2, 02:00")
     }
 
-    @Test func weekComparesOnlyTheChosenProfileAndKeepsTheEarliestTie() throws {
+    @Test func weekComparesEveryWindowAndKeepsTheEarliestTie() throws {
         let nextSunset = sunset.addingTimeInterval(86_400)
         let data = try forecast(
             hours: [sunset, night, nextSunset, nextSunset.addingTimeInterval(86_400)],
             wind: [15, 5, 6, 6]
         )
         let days = WeatherScoring.buildDailyPhotoScores(data, now: sunset)
-        let sunsets = WeekComparison(days: days, profile: .sunset, selectedDate: nil, zone: zone)
-        let nights = WeekComparison(days: days, profile: .night, selectedDate: night, zone: zone)
+        let week = WeekComparison(days: days, selectedDate: night, now: sunset, zone: zone)
 
-        #expect(sunsets.rows.count == 3)
-        #expect(try sunsets.rows.first?.window?.bestTime == sunsetTime(sunset))
-        #expect(try sunsets.best?.window?.bestTime == sunsetTime(nextSunset))
-        #expect(nights.best?.window?.bestTime == night)
-        #expect(nights.best?.id == "2027-01-01")
-        #expect(nights.selectedID == "2027-01-02")
+        #expect(week.rows.count == 3)
+        #expect(try week.rows[0].window(.sunset)?.bestTime == sunsetTime(sunset))
+        #expect(week.rows[0].window(.night)?.bestTime == night)
+        // The first night and the two later sunsets all score 100.
+        #expect(try week.rows[1].window(.sunset)?.bestTime == sunsetTime(nextSunset))
+        #expect(week.rows.map(\.day.score) == [100, 100, 100])
+        #expect(week.best?.id == "2027-01-01")
+        #expect(week.best?.day.bestTime == night)
+        // The night hour is on the date of the second row.
+        #expect(week.selectedID == "2027-01-02")
+    }
+
+    @Test func weekMarksTheThirdDayAfterTodayAsLessCertain() throws {
+        let evenings = (0..<5).map { sunset.addingTimeInterval(Double($0) * 86_400) }
+        let days = try WeatherScoring.buildDailyPhotoScores(forecast(hours: evenings, wind: evenings.map { _ in 5 }), now: sunset)
+        #expect(WeekComparison(days: days, selectedDate: nil, now: sunset, zone: zone).rows.map(\.isUncertain)
+                == [false, false, false, true, true])
+        // After midnight the first row is still last evening's.
+        #expect(WeekComparison(days: days, selectedDate: nil, now: night, zone: zone).rows.map(\.isUncertain)
+                == [false, false, false, false, true])
     }
 
     @Test func weekKeepsAnOvernightRowWhenSunsetHasElapsed() throws {
         let data = try forecast(hours: [sunset, night], wind: [8, 5])
         let days = WeatherScoring.buildDailyPhotoScores(data, now: night)
-        let sunsets = WeekComparison(days: days, profile: .sunset, selectedDate: nil, zone: zone)
-        let nights = WeekComparison(days: days, profile: .night, selectedDate: night, zone: zone)
+        let week = WeekComparison(days: days, selectedDate: night, now: night, zone: zone)
 
-        #expect(sunsets.rows.count == 1)
-        #expect(sunsets.rows.first?.window == nil)
-        #expect(sunsets.best == nil)
-        #expect(nights.selectedID == "2027-01-01")
-        #expect(nights.best?.window?.bestTime == night)
+        #expect(week.rows.count == 1)
+        #expect(week.rows.first?.window(.sunset) == nil)
+        #expect(week.selectedID == "2027-01-01")
+        #expect(week.best?.day.bestTime == night)
     }
 
     @MainActor
@@ -261,8 +272,8 @@ struct WeatherTests {
         #expect(whole.windows[0].conditions.summary == "Rain or snow may spoil the shoot")
         #expect(whole.windows[0].trendDelta == 32)
 
-        #expect(try day(at: light).windows.first?.profile == .sunrise)
-        #expect(try day(at: light.addingTimeInterval(1)).windows.first?.profile == .sunset)
+        #expect(try day(at: light.addingTimeInterval(-1)).windows.first?.profile == .sunrise)
+        #expect(try day(at: light).windows.first?.profile == .sunset)
 
         // Equal scores: the earlier one is the best of the day.
         data.hourly.precipitation = nil
@@ -300,8 +311,8 @@ struct WeatherTests {
             WeatherScoring.buildDailyPhotoScores(data, now: now).first?.windows.map(\.bestTime) ?? []
         }
         #expect(try windows(light) == [#require(times.sunset), dark])
-        #expect(try windows(dusk) == [#require(times.sunset), dark])
-        #expect(windows(dusk.addingTimeInterval(1)) == [dark])
+        #expect(try windows(dusk.addingTimeInterval(-1)) == [#require(times.sunset), dark])
+        #expect(windows(dusk) == [dark])
         // In a white night there is no dusk: it is over after an hour.
         let summer = try Date("2027-06-21T12:00:00Z", strategy: .iso8601)
         let trondheim = WeatherScoring.candidateWindows(day: summer, latitude: 63.43, longitude: 10.4, timeZone: try #require(TimeZone(identifier: "Europe/Oslo")))
@@ -318,6 +329,70 @@ struct WeatherTests {
         #expect(best(hours[2]) == hours[2])
         let twilight = try forecast(hours: [hours[0], hours[2]], wind: [10, 0])
         #expect(WeatherScoring.buildDailyPhotoScores(twilight, now: hours[0]).first?.bestTime == hours[0])
+    }
+
+    /// Open-Meteo's times start at local midnight, but its values are those of whole hours in UTC.
+    @Test(arguments: [
+        ("Asia/Kolkata", 19_800, "2027-01-01T18:30:00Z", "2027-01-01T19:00:00Z"),
+        ("Asia/Kathmandu", 20_700, "2027-01-01T18:15:00Z", "2027-01-01T19:00:00Z"),
+        ("America/St_Johns", -12_600, "2027-01-02T03:30:00Z", "2027-01-02T03:00:00Z"),
+        ("America/New_York", -18_000, "2027-01-02T05:00:00Z", "2027-01-02T05:00:00Z"),
+        // Nothing changes once the service sends the right times.
+        ("Asia/Kolkata", 19_800, "2027-01-01T19:00:00Z", "2027-01-01T19:00:00Z")
+    ])
+    func forecastHoursAreWholeInUTC(zoneID: String, offset: Int, sent: String, hour: String) throws {
+        let time = try Date(sent, strategy: .iso8601)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "timezone": zoneID, "utc_offset_seconds": offset,
+            "hourly": ["time": [time.timeIntervalSince1970], "wind_speed_10m": [5], "cloud_cover": [0], "cloud_cover_low": [0],
+                       "cloud_cover_mid": [0], "cloud_cover_high": [0], "relative_humidity_2m": [60]]
+        ])
+        let forecast = try WeatherService.decodeForecast(data, latitude: latitude, longitude: longitude)
+        #expect(try forecast.points.first?.time == Date(hour, strategy: .iso8601))
+    }
+
+    @Test(arguments: [
+        ("Asia/Kolkata", 28.614, 77.209), ("Asia/Kathmandu", 27.717, 85.324), ("America/St_Johns", 47.561, -52.713)
+    ])
+    func forecastHoursOffTheLocalHourAreScoredAtTheirOwnTime(zoneID: String, lat: Double, lon: Double) throws {
+        let local = try #require(TimeZone(identifier: zoneID))
+        let calendar = AstroDateHelper.calendar(for: local)
+        func time(_ day: Int, _ hour: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour)))
+        }
+        // Overcast but for the hours that contain 22:00 on the 2nd and 02:00 on the 4th.
+        let evening = try WeatherForecast.hourStart(of: time(2, 22)), night = try WeatherForecast.hourStart(of: time(4, 2))
+        let sunset = try #require(SunCalculator.getSunTimes(date: time(3, 12), lat: lat, lon: lon, timeZone: local).sunset)
+        let midnight = try time(2, 0)
+        let shift = Double(local.secondsFromGMT(for: midnight) % 3600)
+        // As Open-Meteo sends them.
+        let sent = (0..<8 * 24).map { midnight.addingTimeInterval(Double($0) * 3600) }
+        let hours = sent.map { $0.addingTimeInterval(shift) }
+        let clouds = hours.map { $0 == evening || $0 == night ? 0 : 100 }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "timezone": zoneID, "utc_offset_seconds": local.secondsFromGMT(for: midnight),
+            "hourly": [
+                "time": sent.map(\.timeIntervalSince1970), "wind_speed_10m": hours.map { _ in 5 },
+                "cloud_cover": clouds, "cloud_cover_low": clouds, "cloud_cover_mid": clouds, "cloud_cover_high": clouds,
+                "relative_humidity_2m": hours.map { _ in 60 },
+                // The total of the hour before each time.
+                "precipitation": hours.map { (0..<3600).contains($0.timeIntervalSince(sunset)) ? 1.5 : 0 }
+            ]
+        ])
+        let forecast = try WeatherService.decodeForecast(data, latitude: lat, longitude: lon)
+        #expect(forecast.points.map(\.time) == hours)
+        #expect(try WeatherScoring.getScoreForTime(forecast: forecast, time: time(2, 22), profile: .clearSky)?.cloudCover == 0)
+
+        let days = try WeatherScoring.buildDailyPhotoScores(forecast, now: time(2, 12))
+        #expect(days.map(\.date) == (2...8).map { "2027-01-0\($0)" })
+        #expect(days[0].windows.last?.bestTime == evening)
+        #expect(days[1].windows.last?.bestTime == night)
+        #expect(days[1].windows.first { $0.profile == .sunset }?.conditions.precipitation == 1.5)
+        #expect(days[0].windows.first { $0.profile == .sunset }?.conditions.precipitation == 0)
+        // An hour counts until it ends, not until the local hour does.
+        func best(_ now: Date) -> Date? { WeatherScoring.buildDailyPhotoScores(forecast, now: now).first?.windows.last?.bestTime }
+        #expect(best(night.addingTimeInterval(3599)) == night)
+        #expect(best(night.addingTimeInterval(3600)) != night)
     }
 
     @Test func eightDaysFillSevenRowsAndTheLastTrend() throws {
@@ -383,7 +458,7 @@ struct WeatherTests {
         }
         check(at: initial)
         #expect(try cached.dailyScores.first?.bestTime == sunsetTime(sunset))
-        #expect(cached.nextCheck(after: initial, timeZone: zone) == 45 * 60)
+        #expect(cached.nextCheck(after: initial) == 45 * 60)
         #expect(!cached.isStale)
         check(at: initial.addingTimeInterval(3 * 3600))
         #expect(cached.isStale)

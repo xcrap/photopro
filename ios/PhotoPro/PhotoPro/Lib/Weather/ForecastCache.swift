@@ -4,23 +4,24 @@ import Foundation
 /// its alerts share it, so a place is loaded once.
 struct ForecastCache {
     private static let key = "photopro-weather-cache-v2"
+    /// Older forecasts than `trustedAge` are only kept for this many places.
     private static let limit = 20
 
     let defaults: UserDefaults
 
     func all() -> [String: WeatherForecast] {
-        guard let data = defaults.data(forKey: Self.key),
+        guard let data = (try? StoredData.value(forKey: Self.key, in: defaults)) as? Data,
               let saved = try? JSONDecoder().decode([String: WeatherForecast].self, from: data) else { return [:] }
         return saved
     }
 
-    func save(_ forecast: WeatherForecast) {
+    func save(_ forecast: WeatherForecast, now: Date = Date()) {
         var saved = all()
         saved[forecast.cacheKey] = forecast
-        if saved.count > Self.limit {
-            let newest = saved.sorted { $0.value.fetchedAt > $1.value.fetchedAt }.prefix(Self.limit)
-            saved = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
-        }
+        // Never one from the last day: with alerts for more places than the limit, each forecast would push
+        // out another that is still in use.
+        let old = saved.values.sorted { $0.fetchedAt > $1.fetchedAt }.dropFirst(Self.limit)
+        for forecast in old where !forecast.isWithin(WeatherForecast.trustedAge, at: now) { saved[forecast.cacheKey] = nil }
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.key) }
     }
 }

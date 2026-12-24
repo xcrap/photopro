@@ -44,6 +44,20 @@ enum MoonCalculator {
         return (times?.rises ?? [], times?.sets ?? [])
     }
 
+    /// From a live moment, the next moonrise and the next moonset up to the end of tomorrow. For a chosen
+    /// day, every one of its own. In the order they come.
+    static func getUpcomingCrossings(from start: Date, live: Bool, lat: Double, lon: Double, timeZone: TimeZone) -> [MoonCrossing] {
+        func crossings(on date: Date) -> [MoonCrossing] {
+            let day = getMoonCrossings(date: date, lat: lat, lon: lon, timeZone: timeZone)
+            return day.rises.map { MoonCrossing(time: $0, isRise: true) } + day.sets.map { MoonCrossing(time: $0, isRise: false) }
+        }
+        let today = crossings(on: start).sorted { $0.time < $1.time }
+        guard live else { return today }
+        let tomorrow = crossings(on: AstroDateHelper.addDays(1, to: AstroDateHelper.localNoon(for: start, in: timeZone), in: timeZone))
+        let ahead = (today + tomorrow).filter { $0.time > start }.sorted { $0.time < $1.time }
+        return [ahead.first(where: \.isRise), ahead.first { !$0.isRise }].compactMap { $0 }.sorted { $0.time < $1.time }
+    }
+
     /// The first moonrise and the first moonset of that local day.
     static func getMoonRiseSet(date: Date, lat: Double, lon: Double, timeZone: TimeZone) -> (rise: Date?, set: Date?) {
         let times = moonTimes(date: date, lat: lat, lon: lon, timeZone: timeZone)
@@ -81,11 +95,22 @@ enum MoonCalculator {
             altitude: altitudeDeg,
             azimuth: azimuthDeg,
             tiltAngle: tiltAngle,
+            axisTilt: position.parallacticAngle * 180 / .pi + northAngle(at: date),
             moonrises: riseSet?.rises ?? [],
             moonsets: riseSet?.sets ?? [],
             alwaysUp: riseSet?.alwaysUp ?? false,
             alwaysDown: riseSet?.alwaysDown ?? false
         )
+    }
+
+    /// The angle of celestial north east of the Moon's own north pole, in degrees
+    /// (ALGORITHM.md → "The Moon's face"). The pole is taken as ecliptic north, which is at most 1.6° off.
+    static func northAngle(at date: Date) -> Double {
+        let moon = SunCalc.getMoonEclipticPosition(timeAndDate: date)
+        let rad = Double.pi / 180, obliquity = 23.4393 * rad
+        let longitude = moon.longitude * rad, latitude = moon.latitude * rad
+        return atan2(sin(obliquity) * cos(longitude),
+                     cos(obliquity) * cos(latitude) - sin(obliquity) * sin(latitude) * sin(longitude)) / rad
     }
 
     /// Moon illumination percentage (SunCalc fraction × 100) at an instant.

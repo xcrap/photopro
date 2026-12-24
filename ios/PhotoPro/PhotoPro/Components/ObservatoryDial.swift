@@ -5,11 +5,9 @@ struct ObservatoryDial: View {
     let title: String
     let symbol: String
     let value: String
-    var suffix = ""
     let detail: String
     let progress: Double
     let accent: Color
-    var isScore = false
 
     @Environment(\.compactPhone) private var compact
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -18,7 +16,7 @@ struct ObservatoryDial: View {
     @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
     @ScaledMetric(relativeTo: .largeTitle) private var valueScale: CGFloat = 1
 
-    private var height: CGFloat { isScore ? 158 : 169 }
+    private static let height: CGFloat = 169
 
     var body: some View {
         let arc = Orbit(progress: min(max(progress, 0), 1), accent: accent)
@@ -55,10 +53,10 @@ struct ObservatoryDial: View {
                 ZStack(alignment: .bottom) {
                     arc
                     readout
-                        .frame(maxWidth: height * 1.31)
+                        .frame(maxWidth: Self.height * 1.31)
                         .padding(.bottom, Theme.spacingXS)
                 }
-                .frame(height: height)
+                .frame(height: Self.height)
             }
         }
         .multilineTextAlignment(.center)
@@ -84,7 +82,7 @@ struct ObservatoryDial: View {
             .foregroundStyle(accent)
             .lineLimit(large ? nil : 1)
             .minimumScaleFactor(0.78)
-            .frame(maxWidth: large ? .infinity : height * 1.05)
+            .frame(maxWidth: large ? .infinity : Self.height * 1.05)
             reading
             Text(detail)
                 .font(large ? .subheadline : .system(size: textSize))
@@ -95,21 +93,13 @@ struct ObservatoryDial: View {
     }
 
     private var reading: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(value)
-                .font(typeSize >= .xxLarge ? .system(.largeTitle, design: .rounded, weight: .medium)
-                      : .system(size: (compact ? 32 : 45) * valueScale, weight: .medium, design: .rounded))
-                .tracking(-1.1)
-                .foregroundStyle(Theme.foreground)
-            if !suffix.isEmpty {
-                Text(suffix)
-                    .font(.system(.body, design: .rounded, weight: .medium))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .fixedSize()
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.55)
+        Text(value)
+            .font(typeSize >= .xxLarge ? .system(.largeTitle, design: .rounded, weight: .medium)
+                  : .system(size: (compact ? 32 : 45) * valueScale, weight: .medium, design: .rounded))
+            .tracking(-1.1)
+            .foregroundStyle(Theme.foreground)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
     }
 }
 

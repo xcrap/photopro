@@ -60,7 +60,7 @@ enum UITestLaunch {
     private struct SilentAlertCenter: AlertCenter {
         func isAllowed() async -> Bool? { true }
         func askPermission() async -> Bool { true }
-        func schedule(_ alerts: [PlannedAlert]) async {}
+        func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] { alerts }
     }
 
     private struct SilentCountdownCenter: CountdownCenter {

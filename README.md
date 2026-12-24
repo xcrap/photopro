@@ -4,15 +4,15 @@ PhotoPro helps photographers plan shoots around light, weather and celestial eve
 
 ## Using PhotoPro
 
-1. **Home** shows the next event and its local time, the next sunrise, sunset and night scores, and a light timeline. Tap the dial or a light event to see it on the map. Expand the Moon row for rise, set and full moon times.
-2. **Week** compares the sunrises, sunsets or nights across the forecast. The dial highlights the best score for the selected profile. Tap a row or the dial for conditions, trends and a map preview. Overnight windows show the actual date of the shoot.
+1. **Home** shows the next event over the Sun's path for the day, then whether the coming light is worth going out for, why, and when it gets better. The next sunrise, sunset and night scores and a light timeline follow. Tap the next event or a light event to see it on the map. Expand the Moon row for rise, set and full moon times.
+2. **Week** shows the sunrise, sunset and night scores of every day side by side, with the best of the week on top. Tap a score for conditions, trends and a map preview. Overnight windows show the actual date of the shoot.
 3. **Sun** shows remaining daylight or time to sunrise, golden and blue hours, twilight, terrain clearance and solar eclipses.
-4. **Moon** shows illumination, phase, position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
-5. **Night** shows when the Milky Way core clears your skyline in a dark sky without moonlight, tonight and in the months ahead, then the next meteor peak, viewing conditions, upcoming showers and comets.
+4. **Moon** shows the Moon as it stands in the sky, its next rise and set with their directions, the coming nights, position, alignments, full moons, lunar eclipses and special events. Each alignment lists the Moon's bearing, both times and the available scores.
+5. **Night** opens on tonight: clouds hour by hour, darkness and moonlight, and the moonless dark hours of the next two weeks. The other sections show when the Milky Way core clears your skyline in a dark sky without moonlight, meteor showers and comets.
 
 Open the gear on Home or the location control on the other tabs to change places or select a saved spot. Tap a forecast tile on Home to open its details. Tap the score in the details to see how it was calculated.
 
-Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. Moving the slider changes the preview. Going back keeps the original date unless you explicitly change the date on the map.
+Choose a date in any tab to plan a shoot. Today follows the clock. A selected date stays fixed across tabs and changes of location. Open the map from an event to preview the sky at that instant. The time slider shows the light of the day, so you can drag straight to golden hour. Going back keeps the original date unless you explicitly change the date on the map.
 
 **Alerts** are in Settings and off until you turn them on. They announce a sunset or night with a good score about 3 hours before, a good sunrise the evening before, eclipses, meteor peaks and supermoons the day before and an hour before, and the evening golden hour if you like. Tap one to open its moment on the map. iOS decides when the app may load a forecast in the background, so a weather alert can be missed.
 

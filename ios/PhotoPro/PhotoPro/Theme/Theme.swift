@@ -34,8 +34,8 @@ enum Theme {
 
     // MARK: - Score colors
     static let scoreExcellent = Color(red: 0.42, green: 0.87, blue: 0.60)  // emerald-400
-    static let scoreGood = Color(red: 0.49, green: 0.73, blue: 0.95)       // sky-400
-    static let scoreFair = Color(red: 0.98, green: 0.82, blue: 0.40)       // amber-300
+    static let scoreGood = Color(red: 0.62, green: 0.82, blue: 0.45)       // #9ed173
+    static let scoreFair = Color(red: 0.90, green: 0.80, blue: 0.45)       // #e6cc73
     static let scorePoor = Color(red: 0.63, green: 0.65, blue: 0.68)       // zinc-400
 
     // MARK: - Surface Styles

@@ -11,7 +11,10 @@ struct MoonData: Sendable {
     var emoji: String
     var altitude: Double
     var azimuth: Double
+    /// Degrees clockwise that the lit edge leans, seen from the place.
     var tiltAngle: Double
+    /// Degrees clockwise from the zenith to the Moon's north pole, seen from the place.
+    var axisTilt: Double
     /// Every moonrise and moonset of the local day: two of a kind can fall in one day at high latitudes.
     var moonrises: [Date]
     var moonsets: [Date]
@@ -31,6 +34,12 @@ struct MoonData: Sendable {
 
     /// Inside the Full Moon phase window (phase 0.475–0.525, about 18 h either side of full).
     var isNearFull: Bool { phase >= 0.475 && phase < 0.525 }
+}
+
+struct MoonCrossing: Identifiable, Hashable, Sendable {
+    let time: Date
+    let isRise: Bool
+    var id: Self { self }
 }
 
 /// Live lists keep a full, new or special moon through the night after its date

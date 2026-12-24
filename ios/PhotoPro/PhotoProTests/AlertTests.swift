@@ -60,7 +60,7 @@ struct GoodLightAlertTests {
         #expect(alert.fireDate == golden.addingTimeInterval(-3 * 3600))
         #expect(alert.title.hasPrefix("Sunset scores "))
         #expect(alert.body.hasPrefix("Golden hour starts at \(Formatting.formatTime(golden, format: .twentyFourHour, timeZone: place.timeZone)) in New York."))
-        #expect(alert.target == AlertTarget(page: .sun, time: golden))
+        #expect(alert.target == place.target(.sun, at: golden))
     }
 
     @Test func aDullForecastSendsNothing() throws {
@@ -114,7 +114,7 @@ struct GoodLightAlertTests {
         #expect(sunrise.fireDate == ISODate.parse("2026-12-23T01:00:00Z")) // 20:00 on the 22nd
         #expect(sunrise.title.hasPrefix("Tomorrow's sunrise scores "))
         #expect(sunrise.body.hasPrefix("Golden hour starts at \(Formatting.formatTime(golden, format: .twentyFourHour, timeZone: zone)) in New York."))
-        #expect(sunrise.target == AlertTarget(page: .sun, time: golden))
+        #expect(sunrise.target == spot.target(.sun, at: golden))
         // The sunset of the 22nd keeps its own alert, and each is sent once.
         #expect(alerts.contains { $0.id == "goodLight-2026-12-22" })
         #expect(!plan([spot], sent: ["sunrise-2026-12-23"]).contains { $0.id == sunrise.id })
@@ -128,6 +128,26 @@ struct GoodLightAlertTests {
         let fresh = try place({ (6...9).contains(hour($0)) ? .colourful : .overcast }, fetchedAt: half)
         #expect(plan([fresh], catchUp: true, now: half).first?.fireDate == half)
         #expect(!plan([fresh], catchUp: true, now: half.addingTimeInterval(3600)).contains { $0.id == sunrise.id })
+    }
+
+    @Test func aSunWithoutAStartOfItsGoldenHourIsAnnouncedByItsOwnTime() throws {
+        func alerts(_ latitude: Double, _ longitude: Double, _ zone: String, _ now: String) throws -> [PlannedAlert] {
+            let now = ISODate.parse(now)!
+            return plan([AlertPlace(name: "Here", latitude: latitude, longitude: longitude, timeZoneIdentifier: zone, forecast: try makeForecast(
+                latitude: latitude, longitude: longitude, zone: zone, from: now.addingTimeInterval(-86_400), fetchedAt: now) { _ in .colourful })], now: now)
+        }
+        // In December the Sun of Reykjavik stays in the golden hour from morning to evening, and in June
+        // all night.
+        let winter = try alerts(64.147, -21.94, "Atlantic/Reykjavik", "2026-12-24T09:00:00Z")
+        let sunset = try #require(winter.first { $0.id == "goodLight-2026-12-24" })
+        #expect(sunset.title.hasPrefix("Sunset scores ") && sunset.body.hasPrefix("Sunset is at 15:31 in Here."))
+        #expect(winter.contains { $0.id == "goodLight-sunrise-2026-12-25" && $0.body.hasPrefix("Golden hour starts at 10:31 in Here.") })
+        let summer = try alerts(64.147, -21.94, "Atlantic/Reykjavik", "2027-06-20T12:00:00Z")
+        #expect(summer.contains { $0.id == "goodLight-sunrise-2027-06-21" && $0.body.hasPrefix("Sunrise is at 02:55 in Here.") })
+        // The sunrise of 18 May comes at 23:59 on the 17th in Kirkenes: not tomorrow.
+        let kirkenes = try alerts(69.73, 30.05, "Europe/Oslo", "2027-05-17T12:00:00Z")
+        let early = try #require(kirkenes.first { $0.id == "goodLight-sunrise-2027-05-18" })
+        #expect(early.title.hasPrefix("Sunrise scores ") && early.body.hasPrefix("Sunrise is at 23:59 in Here."))
     }
 
     @Test func anOldForecastIsNotTrusted() throws {
@@ -203,6 +223,62 @@ struct RareEventAlertTests {
         #expect(abs(rise.target.time.timeIntervalSince(ISODate.parse("2026-12-24T01:28:00Z")!)) < 13 * 3600)
     }
 
+    /// The day an alert is sent on.
+    private func day(_ alert: PlannedAlert, at place: AlertPlace) -> String {
+        Formatting.string(from: alert.fireDate, pattern: "yyyy-MM-dd HH:mm", timeZone: place.timeZone)
+    }
+
+    @Test func aNightThatGetsDarkAfterMidnightIsAnnouncedTheDayBeforeItsEvening() throws {
+        // The Perseids of 12–13 August 2027: in Anchorage it gets dark at 00:34 on the 13th.
+        let anchorage = AlertPlace(name: "Anchorage", latitude: 61.218, longitude: -149.9, timeZoneIdentifier: "America/Anchorage")
+        let alerts = plan(anchorage, "2027-08-01T12:00:00Z").filter { $0.id.hasPrefix("meteors-Perseids-2027-08-12") }
+        #expect(alerts.map(\.title) == ["Perseids peak tomorrow night", "Perseids peak tonight"])
+        #expect(alerts.first.map { day($0, at: anchorage) } == "2027-08-11 10:00")
+        #expect(alerts.last.map { day($0, at: anchorage) } == "2027-08-12 23:34")
+    }
+
+    @Test func aSupermoonRisesOnTheEveningHomeNames() throws {
+        // Full at 07:17 on 22 January 2027 in New York: the night of the 21st.
+        let newYork = AlertPlace(name: newYork.name, latitude: newYork.latitude, longitude: newYork.longitude, timeZoneIdentifier: newYork.zone)
+        let january = plan(newYork, "2027-01-10T12:00:00Z").filter { $0.id.hasPrefix("supermoon-2027-01-22") }
+        #expect(january.map(\.title) == ["Supermoon tomorrow night", "Supermoon rises in 1 hour"])
+        #expect(january.first.map { day($0, at: newYork) } == "2027-01-20 10:00")
+        #expect(january.last.map { day($0, at: newYork).hasPrefix("2027-01-21") } == true)
+
+        // Far north the Moon of that night can rise after midnight.
+        let fairbanks = AlertPlace(name: "Fairbanks", latitude: 64.84, longitude: -147.7, timeZoneIdentifier: "America/Anchorage")
+        for place in [newYork, fairbanks, azores] {
+            for full in FullMoonFinder.findFullMoons(startDate: ISODate.parse("2027-01-10T12:00:00Z")!, months: 36, timeZone: place.timeZone) where full.isSupermoon {
+                let evening = FullMoonNight.evening(of: full.date, in: place.timeZone)
+                let now = evening.addingTimeInterval(-5 * 86_400)
+                let date = Formatting.string(from: full.date, pattern: "yyyy-MM-dd", timeZone: place.timeZone)
+                let alerts = AlertPlanner.rareEvents(at: place, format: .twentyFourHour, now: now).filter { $0.id.hasPrefix("supermoon-\(date)") }
+                guard let first = alerts.first, let last = alerts.last else { continue }
+                #expect(AstroDateHelper.isSameDay(first.fireDate.addingTimeInterval(86_400), evening, in: place.timeZone))
+                #expect(last.target.time >= evening && last.target.time < AstroDateHelper.addDays(1, to: evening, in: place.timeZone))
+            }
+        }
+    }
+
+    @Test @MainActor func aTappedMeteorAlertShowsItsShowerFirst() throws {
+        let alerts = plan(azores, "2027-07-01T12:00:00Z").filter { $0.id.hasPrefix("meteors-Perseids") }
+        #expect(alerts.count == 2)
+        for alert in alerts {
+            // At once, late in that night, and a day later, with another day pinned before.
+            for wait: TimeInterval in [60, 10 * 3600, 30 * 3600] {
+                let now = alert.fireDate.addingTimeInterval(wait)
+                let plan = PlanningStore(now: now)
+                plan.select(ISODate.parse("2027-12-20T12:00:00Z")!, in: azores.timeZone)
+                plan.showNight(of: alert.target, in: azores.timeZone, now: now)
+                let showers = MeteorCalculator.getUpcomingMeteorShowers(
+                    fromDate: plan.eventsStart(in: azores.timeZone), months: 12, userLatitude: azores.latitude,
+                    timeZone: azores.timeZone, includingRecentPeaks: true
+                )
+                #expect(showers.first?.name == "Perseids")
+            }
+        }
+    }
+
     @Test(arguments: [(37.741, -25.67, "Atlantic/Azores"), (69.65, 18.96, "Europe/Oslo"), (-41.29, 174.78, "Pacific/Auckland"), (90, 0, "UTC")])
     func everyAlertIsAheadUniqueAndWithinTheLimit(latitude: Double, longitude: Double, zone: String) {
         let place = AlertPlace(name: "Here", latitude: latitude, longitude: longitude, timeZoneIdentifier: zone)
@@ -225,6 +301,20 @@ struct RareEventAlertTests {
         let tromso = AlertPlace(name: "Tromsø", latitude: 69.65, longitude: 18.96, timeZoneIdentifier: "Europe/Oslo")
         #expect(AlertPlanner.goldenHours(at: tromso, format: .twentyFourHour, now: ISODate.parse("2026-12-10T12:00:00Z")!).count < 30)
     }
+
+    @Test func aGoldenHourOfYesterdayThatStartsAfterMidnightKeepsItsAlert() throws {
+        let utqiagvik = AlertPlace(name: "Utqiagvik", latitude: 71.29, longitude: -156.79, timeZoneIdentifier: "America/Anchorage")
+        var late = 0
+        for offset in 0..<90 {
+            let evening = AstroDateHelper.addDays(offset, to: ISODate.parse("2027-05-01T20:00:00Z")!, in: utqiagvik.timeZone)
+            let midnight = AstroDateHelper.localMidnight(for: AstroDateHelper.addDays(1, to: evening, in: utqiagvik.timeZone), in: utqiagvik.timeZone)
+            let before = AlertPlanner.goldenHours(at: utqiagvik, format: .twentyFourHour, now: evening)
+            guard let alert = before.first(where: { $0.fireDate > midnight && $0.fireDate < midnight.addingTimeInterval(4 * 3600) }) else { continue }
+            late += 1
+            #expect(AlertPlanner.goldenHours(at: utqiagvik, format: .twentyFourHour, now: midnight.addingTimeInterval(1)).contains(alert))
+        }
+        #expect(late > 0)
+    }
 }
 
 /// Stands in for iOS: remembers what is waiting to be sent.
@@ -232,6 +322,7 @@ struct RareEventAlertTests {
 private final class FakeCenter: AlertCenter {
     var allowed: Bool?
     var answer = true
+    var accepts = true
     private(set) var waiting: [PlannedAlert] = []
     private(set) var schedules = 0
 
@@ -242,15 +333,27 @@ private final class FakeCenter: AlertCenter {
         allowed = allowed ?? answer
         return allowed!
     }
-    func schedule(_ alerts: [PlannedAlert]) async {
+    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] {
+        guard accepts else { return [] }
         waiting = alerts
         schedules += 1
+        return alerts
     }
 }
 
 private actor Loads {
     private(set) var latitudes: [Double] = []
+    private(set) var mostAtOnce = 0
+    private var running = 0
+
     func add(_ latitude: Double) { latitudes.append(latitude) }
+
+    func run(for duration: Duration) async throws {
+        running += 1
+        mostAtOnce = max(mostAtOnce, running)
+        defer { running -= 1 }
+        try await Task.sleep(for: duration)
+    }
 }
 
 @MainActor
@@ -349,7 +452,7 @@ struct AlertStoreTests {
             store.update { $0.savedPlaceIDs = ["beach", "twin"] }
             let context = context(here, saved: [twin, beach, other])
             await store.refresh(context, inBackground: true, now: morning)
-            #expect(await loads.latitudes == [40.713, 40.58])
+            #expect(await loads.latitudes.sorted() == [40.58, 40.713])
             // Three hours have not passed, so nothing is loaded again.
             await store.refresh(context, inBackground: true, now: morning.addingTimeInterval(3600))
             #expect(await loads.latitudes.count == 2)
@@ -393,6 +496,135 @@ struct AlertStoreTests {
         }
     }
 
+    /// Loads a good sunset for every place, each time after `duration`, as if just made then.
+    private func slowStore(
+        _ defaults: UserDefaults, _ center: FakeCenter, _ loads: Loads = Loads(), now: Date, takes duration: Duration, limit: Duration = .seconds(20)
+    ) -> AlertStore {
+        let started = Date()
+        return AlertStore(defaults: defaults, center: center, loadingLimit: limit) { latitude, longitude in
+            await loads.add(latitude)
+            try await loads.run(for: duration)
+            return try makeForecast(
+                latitude: latitude, longitude: longitude, zone: newYork.zone, from: midnight,
+                fetchedAt: now.addingTimeInterval(Date().timeIntervalSince(started))
+            ) { isAfternoon($0) ? .colourful : .overcast }
+        }
+    }
+
+    @Test func aForecastLoadedAfterTheTimeOfItsAlertIsAnnouncedAtOnce() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            await store(defaults, center).setOn(true)
+            // 14:00: the alert was due at about 12:50 and golden hour starts at 15:50.
+            let now = morning.addingTimeInterval(5 * 3600)
+            await slowStore(defaults, center, now: now, takes: .milliseconds(200)).refresh(context(here), inBackground: true, now: now)
+            let alert = try #require(center.waiting.first { $0.id == "goodLight-2026-12-22" })
+            #expect(alert.fireDate > now && alert.fireDate < now.addingTimeInterval(30))
+        }
+    }
+
+    @Test func theNewerOfTwoOverlappingPlansCounts() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let store = slowStore(defaults, center, now: morning, takes: .milliseconds(300))
+            await store.setOn(true)
+            let older = Task { await store.refresh(context(here), inBackground: true, now: morning) }
+            try await Task.sleep(for: .milliseconds(100))
+            store.update { $0.goodLight = false }
+            await store.refresh(context(beach), now: morning)
+            await older.value
+            #expect(center.schedules == 1)
+            #expect(!center.waiting.isEmpty && center.waiting.allSatisfy { $0.target.place?.name == "Beach" })
+        }
+    }
+
+    @Test func anAlertThatNeverReachedIOSIsNotCountedAsSent() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            await store(defaults, center).setOn(true)
+            center.accepts = false
+            await store(defaults, center).refresh(context(here), inBackground: true, now: morning)
+            center.accepts = true
+            await store(defaults, center).refresh(context(here), inBackground: true, now: morning.addingTimeInterval(5 * 3600))
+            #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+        }
+    }
+
+    @Test func aGoldenHourAlertIsSentOnceAlsoWhenThePlaceMovesOrAForecastLoads() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter(), id = "goldenHour-2026-12-22"
+            let first = store(defaults, center)
+            await first.setOn(true)
+            first.update { $0.goldenHour = true; $0.rareEvents = false; $0.currentPlace = false }
+            await first.refresh(context(here), now: morning)
+            let due = try #require(center.waiting.first { $0.id == id }).fireDate
+
+            // 20 km to the west golden hour starts a minute later.
+            var west = here
+            west.longitude -= 0.25
+            await store(defaults, center).refresh(context(west), now: due.addingTimeInterval(10))
+            #expect(!center.waiting.contains { $0.id == id })
+            #expect(center.waiting.contains { $0.id == "goldenHour-2026-12-23" })
+
+            // It comes due while the forecast of a saved place loads.
+            await first.refresh(context(here), now: morning)
+            let now = due.addingTimeInterval(-0.2)
+            let slow = slowStore(defaults, center, now: now, takes: .milliseconds(600))
+            slow.update { $0.savedPlaceIDs = ["beach"] }
+            await slow.refresh(context(here, saved: [beach]), now: now)
+            #expect(!center.waiting.contains { $0.id == id })
+        }
+    }
+
+    @Test func anAlertWellPastDueIsNotHandedOver() {
+        let alert = PlannedAlert(id: "a", fireDate: morning, title: "", body: "", target: AlertTarget(page: .sun, time: morning))
+        #expect(alert.delay(at: morning.addingTimeInterval(-90)) == 90)
+        #expect(alert.delay(at: morning.addingTimeInterval(5)) == 1)
+        #expect(alert.delay(at: morning.addingTimeInterval(600)) == nil)
+    }
+
+    @Test func aFewForecastsLoadAtOnceAndAStalledOneDoesNotHoldUpThePlan() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter(), loads = Loads()
+            let places = (1...9).map { SavedLocation(id: "\($0)", name: "\($0)", latitude: 40 + Double($0) / 10, longitude: -74, timeZoneIdentifier: newYork.zone) }
+            let store = slowStore(defaults, center, loads, now: morning, takes: .milliseconds(50))
+            await store.setOn(true)
+            store.update { $0.savedPlaceIDs = Set(places.map(\.id)) }
+            await store.refresh(context(here, saved: places), inBackground: true, now: morning)
+            #expect(await loads.latitudes.count == 10)
+            #expect(await loads.mostAtOnce == 4)
+
+            // At 12:30 nothing arrives. The forecasts from before still count.
+            let later = morning.addingTimeInterval(3.5 * 3600), stalledLoads = Loads()
+            let start = ContinuousClock.now
+            let stalled = slowStore(defaults, center, stalledLoads, now: later, takes: .seconds(60), limit: .milliseconds(200))
+            await stalled.refresh(context(here, saved: places), inBackground: true, now: later)
+            #expect(await stalledLoads.latitudes.count == 4)
+            #expect(center.schedules == 2)
+            #expect(ContinuousClock.now - start < .seconds(20))
+            #expect(center.waiting.contains { $0.id == "goodLight-2026-12-22" })
+        }
+    }
+
+    @Test func iOSIsAskedToRunTheAppForWhatIsOn() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            await store(defaults, center).setOn(true)
+            // A launch in the background, before iOS said whether alerts are allowed.
+            let store = store(defaults, center)
+            #expect(store.isAllowed == nil)
+            #expect(store.nextRefresh(after: morning) == morning.addingTimeInterval(WeatherForecast.refreshAge))
+            store.update { $0.goodLight = false }
+            #expect(store.nextRefresh(after: morning) == morning.addingTimeInterval(7 * 86_400))
+            store.update { $0.rareEvents = false }
+            #expect(store.nextRefresh(after: morning) == nil)
+            store.update { $0.goodLight = true }
+            center.allowed = false
+            await store.checkPermission()
+            #expect(store.nextRefresh(after: morning) == nil)
+        }
+    }
+
     @Test func unreadableSettingsKeepTheirDefaults() throws {
         let stored = Data(#"{"isOn":true,"minimumScore":400,"savedPlaceIDs":"x","goldenHour":true}"#.utf8)
         let settings = try JSONDecoder().decode(AlertSettings.self, from: stored)
@@ -410,5 +642,32 @@ struct AlertStoreTests {
         router.open(target)
         #expect(router.take() == target)
         #expect(router.take() == nil)
+        // One planned by an earlier build names no place.
+        let old = AlertRouter.target(in: ["target": #"{"page":"night","time":800000000,"savedPlaceID":"beach"}"#])
+        #expect(old == AlertTarget(page: .night, time: Date(timeIntervalSinceReferenceDate: 800_000_000), savedPlaceID: "beach"))
+    }
+
+    @Test func aTappedAlertLeadsToItsPlaceAlsoWhenThatIsGone() {
+        func destination(_ target: AlertTarget, from here: SavedLocation, gps: Bool = false) -> SavedLocation? {
+            target.destination(saved: [beach], latitude: here.latitude, longitude: here.longitude, followsGPS: gps)
+        }
+        func target(_ place: SavedLocation, savedID: String? = nil) -> AlertTarget {
+            AlertPlace(savedPlaceID: savedID, name: place.name, latitude: place.latitude, longitude: place.longitude, timeZoneIdentifier: place.timeZoneIdentifier)
+                .target(.sun, at: morning)
+        }
+        let removed = SavedLocation(id: "gone", name: "Lisbon", latitude: 38.72, longitude: -9.14, timeZoneIdentifier: "Europe/Lisbon")
+        #expect(destination(target(beach, savedID: "beach"), from: here) == beach)
+        #expect(destination(target(removed, savedID: "gone"), from: here) == removed)
+        #expect(destination(target(removed), from: here)?.name == "Lisbon")
+        #expect(destination(target(here), from: here) == nil)
+        // A saved place that moved since counts as it is now, and an old alert without a place stays.
+        #expect(destination(AlertTarget(page: .sun, time: morning, savedPlaceID: "beach"), from: here) == beach)
+        #expect(destination(AlertTarget(page: .sun, time: morning), from: here) == nil)
+        // GPS keeps following a small move, and gives way to a place far away or chosen by hand.
+        var near = here
+        near.longitude -= 0.1
+        #expect(destination(target(here), from: near, gps: true) == nil)
+        #expect(destination(target(here), from: near)?.name == "New York")
+        #expect(destination(target(removed), from: here, gps: true)?.name == "Lisbon")
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct NightMeteorsTab: View {
     @Environment(PlanningStore.self) private var plan
     @Environment(LocationStore.self) private var location
+    private var stores = AppStores()
 
     var body: some View {
         let zone = location.timeZone
@@ -42,6 +43,7 @@ struct NightMeteorsTab: View {
                         .navigationTitle(shower.name)
                         .navigationSubtitle(location.displayName)
                         .toolbarTitleDisplayMode(.inline)
+                        .environment(stores)
                     } label: {
                         ObservatoryRow(shower.name, value: MeteorCalculator.nightLabel(for: shower, longitude: location.longitude, timeZone: location.timeZone),
                                        symbol: "sparkles", accent: Theme.moonAccent, compact: true)

@@ -12,6 +12,7 @@ struct MapTimeControl: View {
     let isLive: Bool
     let isDraggingPin: Bool
     let bodyType: SkyPath.Body
+    let events: [PlannerEvent]
     let preview: (Date) -> Void
     let resume: () -> Void
 
@@ -25,10 +26,6 @@ struct MapTimeControl: View {
         Formatting.repeatedTimeOffset(at: ray.time, in: day.timeZone)
             ?? Formatting.timeZoneAbbreviation(day.timeZone, at: ray.time)
     }
-
-    private var accent: Color { bodyType == .sun ? Theme.sunAccent : Theme.moonAccent }
-
-    private static let voiceOverStep = 10.0
 
     var body: some View {
         let clockLayout = typeSize.isAccessibilitySize
@@ -53,25 +50,9 @@ struct MapTimeControl: View {
                 .disabled(isLive)
             }
 
-            HStack(spacing: Theme.spacingXS) {
+            HStack(alignment: .top, spacing: Theme.spacingXS) {
                 stepButton(-1)
-                Slider(value: Binding(
-                    get: { minute },
-                    set: { preview(day.time(at: $0)) }
-                ), in: 0...day.lastMinute, step: 1)
-                .tint(accent)
-                .accessibilityIdentifier("mapTimeSlider")
-                .accessibilityLabel("Preview time")
-                .accessibilityValue("\(clock) \(zoneLabel)")
-                .accessibilityAdjustableAction { direction in
-                    // A swipe moves to the next whole 10 minutes; the step buttons keep single minutes.
-                    let step = Self.voiceOverStep
-                    switch direction {
-                    case .increment: preview(day.time(at: (floor(minute / step) + 1) * step))
-                    case .decrement: preview(day.time(at: (ceil(minute / step) - 1) * step))
-                    @unknown default: break
-                    }
-                }
+                LightTrack(day: day, events: events, minute: minute, spoken: "\(clock) \(zoneLabel)") { preview(day.time(at: $0)) }
                 stepButton(1)
             }
 

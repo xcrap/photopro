@@ -31,7 +31,7 @@ final class AlertStore {
         }
     }
 
-    private(set) var settings: AlertSettings
+    private(set) var settings = AlertSettings()
     /// Whether iOS may show the alerts; `nil` until the user has been asked.
     private(set) var isAllowed: Bool?
 
@@ -42,30 +42,53 @@ final class AlertStore {
     var isActive: Bool { settings.isOn && isAllowed == true }
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let file: URL?
+    @ObservationIgnored private var isRead = false
     @ObservationIgnored private let cache: ForecastCache
     @ObservationIgnored private let center: any AlertCenter
     @ObservationIgnored private let countdowns: any CountdownCenter
     @ObservationIgnored private let load: WeatherStore.Loader
-    /// When each evening's and morning's good light alert is sent, to send no second one after it.
-    @ObservationIgnored private var goodLightDates: [String: Date]
+    /// How long a refresh waits for forecasts: a background run gets about 30 seconds in all.
+    @ObservationIgnored private let loadingLimit: Duration
+    /// When each alert is sent, to send no second one after it.
+    @ObservationIgnored private var sendDates: [String: Date] = [:]
+    /// Counts the refreshes: one of the app and one in the background can overlap, and the newer one counts.
+    @ObservationIgnored private var refreshes = 0
 
+    /// Forecasts loaded at once.
+    private static let downloads = 4
     private static let settingsKey = "photopro-alerts"
-    private static let goodLightKey = "photopro-alerts-good-light"
+    private static let sendDatesKey = "photopro-alerts-good-light"
     private static let countdownKey = "photopro-countdowns"
 
     init(
-        defaults: UserDefaults = .standard, center: any AlertCenter = SystemAlertCenter(),
-        countdowns: any CountdownCenter = SystemCountdownCenter(),
+        defaults: UserDefaults = .standard, storedIn file: URL? = nil, center: any AlertCenter = SystemAlertCenter(),
+        countdowns: any CountdownCenter = SystemCountdownCenter(), loadingLimit: Duration = .seconds(20),
         load: @escaping WeatherStore.Loader = { try await WeatherService.fetchForecast(latitude: $0, longitude: $1) }
     ) {
         self.defaults = defaults
+        self.file = file
         self.center = center
         self.countdowns = countdowns
+        self.loadingLimit = loadingLimit
         self.load = load
         cache = ForecastCache(defaults: defaults)
-        settings = defaults.data(forKey: Self.settingsKey)
-            .flatMap { try? JSONDecoder().decode(AlertSettings.self, from: $0) } ?? AlertSettings()
-        goodLightDates = defaults.dictionary(forKey: Self.goodLightKey) as? [String: Date] ?? [:]
+        readStored()
+    }
+
+    /// Reads the stored settings, unless that is done. Until it succeeds nothing is planned: the alerts look
+    /// switched off, which would take back those already waiting.
+    /// - Returns: `false` while they are locked (see `StoredData`).
+    @discardableResult
+    func readStored() -> Bool {
+        guard !isRead else { return true }
+        do {
+            let stored = try StoredData.value(forKey: Self.settingsKey, in: defaults, file: file) as? Data
+            settings = stored.flatMap { try? JSONDecoder().decode(AlertSettings.self, from: $0) } ?? AlertSettings()
+            sendDates = try StoredData.value(forKey: Self.sendDatesKey, in: defaults, file: file) as? [String: Date] ?? [:]
+        } catch { return false }
+        isRead = true
+        return true
     }
 
     // MARK: - Settings
@@ -94,14 +117,39 @@ final class AlertStore {
 
     // MARK: - Planning
 
+    /// When iOS should next run the app in the background, or `nil` when there is nothing to do.
+    func nextRefresh(after now: Date = Date()) -> Date? {
+        guard readStored() else { return now.addingTimeInterval(3600) }
+        // Before iOS has been asked, `isAllowed` is nil. Only a refusal means that nothing is sent.
+        let isOn = settings.isOn && isAllowed != false
+        let wait: TimeInterval? = if isOn && settings.goodLight {
+            WeatherForecast.refreshAge
+        } else if isOn && (settings.goldenHour || settings.rareEvents) {
+            // These are planned for weeks ahead.
+            7 * 86_400
+        } else {
+            nil
+        }
+        return [wait.map(now.addingTimeInterval), nextCountdownEnd].compactMap { $0 }.min()
+    }
+
     /// - Parameter inBackground: also loads the current place's forecast, which `WeatherStore` does while
     ///   the app is open, and sends an alert whose time has just passed.
-    func refresh(_ context: Context, inBackground: Bool = false, now: Date = Date()) async {
+    func refresh(_ context: Context, inBackground: Bool = false, now start: Date = Date()) async {
+        guard readStored() else { return }
+        // Time goes on while forecasts load, and by hours when iOS suspends the app meanwhile.
+        let offset = start.timeIntervalSinceNow
+        func now() -> Date { Date(timeIntervalSinceNow: offset) }
+        refreshes += 1
+        let refresh = refreshes
+        func isOutdated() -> Bool { Task.isCancelled || refresh != refreshes }
+
         await checkPermission()
-        guard !Task.isCancelled else { return }
+        guard !isOutdated() else { return }
         guard settings.isOn else {
-            remember([], now: now)
-            return await center.schedule([])
+            remember([], taken: [], now: now())
+            _ = await center.schedule([])
+            return
         }
         // Until the new place's time zone is known, the alerts already waiting stay.
         guard isActive, let shown = context.current else { return }
@@ -109,50 +157,62 @@ final class AlertStore {
         let current = place(shown, savedID: nil)
         var watched: [AlertPlace] = []
         if settings.goodLight {
-            let chosen = context.saved.filter { settings.savedPlaceIDs.contains($0.id) }
-            if settings.currentPlace {
-                watched.append(inBackground ? await withForecast(current, now: now) : current)
-            }
-            for saved in chosen {
-                guard !Task.isCancelled else { return }
+            if settings.currentPlace { watched.append(current) }
+            for saved in context.saved where settings.savedPlaceIDs.contains(saved.id) {
                 let place = place(saved, savedID: saved.id)
                 // The current place may be a saved one too: it counts once.
                 guard !watched.contains(where: { Self.key($0) == Self.key(place) }) else { continue }
-                watched.append(await withForecast(place, now: now))
+                watched.append(place)
             }
+            await loadForecasts(of: &watched, currentToo: inBackground, now: now())
+            guard !isOutdated() else { return }
         }
 
-        let sent = Set(goodLightDates.filter { $0.value <= now }.keys)
+        let planned = now()
         let plan = await Self.plan(
-            settings: settings, watched: watched, current: current, sentDays: sent, catchUp: inBackground,
-            format: context.timeFormat, now: now
+            settings: settings, watched: watched, current: current, sent: sendDates.filter { $0.value <= planned },
+            catchUp: inBackground, format: context.timeFormat, now: planned
         )
-        guard !Task.isCancelled else { return }
-        await center.schedule(plan.goodLight + plan.others)
-        remember(plan.goodLight, now: now)
+        guard !isOutdated() else { return }
+        // iOS has just sent those that came due meanwhile, from the plan before.
+        let late = now()
+        let alerts = plan.filter { $0.fireDate > late || sendDates[Self.key($0)].map { $0 > late } ?? true }
+        remember(alerts, taken: await center.schedule(alerts), now: now())
     }
 
-    /// A year of eclipses and moonrises takes a moment, so it is worked out off the main thread.
+    /// The soonest first. A year of eclipses and moonrises takes a moment, so it is worked out off the main
+    /// thread.
     @concurrent
     private static func plan(
-        settings: AlertSettings, watched: [AlertPlace], current: AlertPlace, sentDays: Set<String>, catchUp: Bool,
+        settings: AlertSettings, watched: [AlertPlace], current: AlertPlace, sent: [String: Date], catchUp: Bool,
         format: TimeFormat, now: Date
-    ) async -> (goodLight: [PlannedAlert], others: [PlannedAlert]) {
+    ) async -> [PlannedAlert] {
         let goodLight = AlertPlanner.goodLight(
-            places: watched, minimumScore: settings.minimumScore, sunrises: settings.sunrises, sentDays: sentDays,
+            places: watched, minimumScore: settings.minimumScore, sunrises: settings.sunrises, sentDays: Set(sent.keys),
             catchUp: catchUp, format: format, now: now
         )
         var others: [PlannedAlert] = []
         if settings.rareEvents { others += AlertPlanner.rareEvents(at: current, format: format, now: now) }
         if settings.goldenHour { others += AlertPlanner.goldenHours(at: current, format: format, now: now) }
-        return (goodLight, others)
+        // A move of the GPS position can put an alert that was just sent a little later again.
+        others.removeAll { alert in sent[key(alert)].map { alert.fireDate.timeIntervalSince($0) < 1800 } ?? false }
+        return (goodLight + others).sorted { $0.fireDate < $1.fireDate }
     }
 
-    private func remember(_ goodLight: [PlannedAlert], now: Date) {
-        let sent = goodLightDates.filter { $0.value <= now && $0.value > now.addingTimeInterval(-3 * 86_400) }
-        let planned = goodLight.map { ($0.id.replacingOccurrences(of: "goodLight-", with: ""), $0.fireDate) }
-        goodLightDates = sent.merging(planned) { $1 }
-        defaults.set(goodLightDates, forKey: Self.goodLightKey)
+    /// Good light goes by its evening or morning.
+    nonisolated private static func key(_ alert: PlannedAlert) -> String {
+        alert.id.replacingOccurrences(of: "goodLight-", with: "")
+    }
+
+    private func remember(_ planned: [PlannedAlert], taken: [PlannedAlert], now: Date) {
+        let taken = Set(taken.map(\.id))
+        var dates = sendDates.filter { $0.value <= now && $0.value > now.addingTimeInterval(-3 * 86_400) }
+        for alert in planned {
+            // Instead of one that iOS did not take, that of the plan before still waits.
+            dates[Self.key(alert)] = taken.contains(alert.id) ? alert.fireDate : sendDates[Self.key(alert)]
+        }
+        sendDates = dates
+        defaults.set(dates, forKey: Self.sendDatesKey)
     }
 
     // MARK: - Golden hour countdown
@@ -163,6 +223,7 @@ final class AlertStore {
     /// Plans the countdowns of the coming days and removes those that are over or of another place.
     /// - Parameter inBackground: iOS does not let the app plan new ones then.
     func refreshCountdown(_ context: Context, inBackground: Bool = false, now: Date = Date()) async {
+        guard readStored() else { return }
         isCountdownAllowed = countdowns.isAvailable
         var wanted: [GoldenHourCountdown] = []
         if settings.countdown {
@@ -176,7 +237,7 @@ final class AlertStore {
         let outdated = planned.filter { !wanted.contains(where: $0.isSame) }
         // One that is gone although its time has not passed was swiped away: it does not come back. One
         // taken away here does, when its place is shown again.
-        var starts = settings.countdown ? defaults.array(forKey: Self.countdownKey) as? [Date] ?? [] : []
+        var starts = settings.countdown ? (try? StoredData.value(forKey: Self.countdownKey, in: defaults, file: file)) as? [Date] ?? [] : []
         starts.removeAll { start in
             start < now.addingTimeInterval(-86_400) || outdated.contains { abs($0.golden.start.timeIntervalSince(start)) < 60 }
         }
@@ -210,14 +271,35 @@ final class AlertStore {
         )
     }
 
-    /// Loads the forecast if the saved one is more than three hours old. If that fails, the saved one
-    /// still counts until it is a day old.
-    private func withForecast(_ place: AlertPlace, now: Date) async -> AlertPlace {
-        if place.forecast?.isWithin(WeatherForecast.refreshAge, at: now) == true { return place }
-        guard let forecast = try? await load(place.latitude, place.longitude) else { return place }
-        cache.save(forecast)
-        var place = place
-        place.forecast = forecast
-        return place
+    /// Loads the forecasts that are more than three hours old, a few at once. A saved one whose load fails
+    /// or takes too long still counts until it is a day old.
+    private func loadForecasts(of places: inout [AlertPlace], currentToo: Bool, now: Date) async {
+        var stale = places.enumerated().filter { _, place in
+            (currentToo || place.savedPlaceID != nil) && place.forecast?.isWithin(WeatherForecast.refreshAge, at: now) != true
+        }[...]
+        guard !stale.isEmpty else { return }
+        let load = load, limit = loadingLimit
+        var loaded: [Int: WeatherForecast] = [:]
+        await withTaskGroup(of: (index: Int, forecast: WeatherForecast?)?.self) { group in
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            var loading = 0
+            repeat {
+                while loading < Self.downloads, let (index, place) = stale.popFirst() {
+                    group.addTask { (index, try? await load(place.latitude, place.longitude)) }
+                    loading += 1
+                }
+                guard let result = await group.next(), let result else { break }
+                loading -= 1
+                loaded[result.index] = result.forecast
+            } while loading > 0
+            group.cancelAll()
+        }
+        for (index, forecast) in loaded {
+            cache.save(forecast)
+            places[index].forecast = forecast
+        }
     }
 }

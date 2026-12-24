@@ -18,7 +18,8 @@ struct LightSnapshot: Sendable {
 
     /// The highest of them, the sunset and then the night on a tie.
     var best: (profile: WeatherProfile, score: Int)? {
-        let scores: [(profile: WeatherProfile, score: Int?)] = [(.sunrise, sunrise), (.night, night), (.sunset, sunset)]
+        // `max` keeps the first of equals.
+        let scores: [(profile: WeatherProfile, score: Int?)] = [(.sunset, sunset), (.night, night), (.sunrise, sunrise)]
         return scores.compactMap { option in option.score.map { (option.profile, $0) } }.max { $0.1 < $1.1 }
     }
 
@@ -66,7 +67,7 @@ struct LightSnapshot: Sendable {
     }
 
     /// When a widget must be drawn again over the next day: at each change of light, when a golden hour
-    /// ends, and each hour of the next twelve, as the scores drop the hours gone by.
+    /// ends, and when a score is over: at each forecast hour of the next twelve and as the light goes.
     static func instants(place: WidgetPlace, forecast: WeatherForecast?, from now: Date) -> [Date] {
         let zone = zone(of: place, forecast: forecast)
         let sun = LocalSunDay(day: PlannerDay(containing: now, in: zone), lat: place.latitude, lon: place.longitude)
@@ -76,8 +77,8 @@ struct LightSnapshot: Sendable {
             times.append(hour.end)
             golden = GoldenHour.next(sun, after: hour.end)
         }
-        let hour = AstroDateHelper.calendar(for: zone).dateInterval(of: .hour, for: now)?.end ?? now
-        times += (0..<12).map { hour.addingTimeInterval(Double($0) * 3600) }
+        times += days(forecast, at: now, zone: zone).flatMap(\.windows).map(\.end)
+        times += (1...12).map { WeatherForecast.hourStart(of: now).addingTimeInterval(Double($0) * 3600) }
         return [now] + Set(times).filter { $0 > now && $0 <= now.addingTimeInterval(86_400) }.sorted()
     }
 }

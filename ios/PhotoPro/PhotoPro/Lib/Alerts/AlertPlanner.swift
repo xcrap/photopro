@@ -14,6 +14,12 @@ struct AlertPlace: Sendable {
     var timeZone: TimeZone {
         timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? forecast?.timeZone ?? .current
     }
+
+    func target(_ page: AlertTarget.Page, at time: Date) -> AlertTarget {
+        AlertTarget(page: page, time: time, savedPlaceID: savedPlaceID, place: SavedLocation(
+            id: savedPlaceID ?? "current", name: name, latitude: latitude, longitude: longitude, timeZoneIdentifier: timeZoneIdentifier
+        ))
+    }
 }
 
 /// Decides which alerts to send and when (ALGORITHM.md → "Alerts"). It only calculates: `AlertStore`
@@ -60,9 +66,9 @@ enum AlertPlanner {
                        (other.score, -other.moment.timeIntervalSince1970) >= (window.score, -moment.timeIntervalSince1970) { continue }
                     best[key] = (window.score, moment, PlannedAlert(
                         id: "goodLight-\(key)", fireDate: fireDate,
-                        title: "\(goodLightTitle(window.profile)) scores \(window.score)",
+                        title: "\(goodLightTitle(window, sentAt: fireDate, in: place.timeZone)) scores \(window.score)",
                         body: goodLightText(window, moment: moment, at: place, format: format),
-                        target: AlertTarget(page: .sun, time: moment, savedPlaceID: place.savedPlaceID)
+                        target: place.target(.sun, at: moment)
                     ))
                 }
             }
@@ -70,9 +76,10 @@ enum AlertPlanner {
         return best.values.map(\.alert).sorted { $0.fireDate < $1.fireDate }
     }
 
-    private static func goodLightTitle(_ profile: WeatherProfile) -> String {
-        switch profile {
-        case .sunrise: "Tomorrow's sunrise"
+    private static func goodLightTitle(_ window: PhotoWindow, sentAt fireDate: Date, in zone: TimeZone) -> String {
+        switch window.profile {
+        // Far north the Sun can rise again just before midnight.
+        case .sunrise: AstroDateHelper.isSameDay(window.bestTime, fireDate, in: zone) ? "Sunrise" : "Tomorrow's sunrise"
         case .sunset: "Sunset"
         default: "Night sky"
         }
@@ -104,20 +111,27 @@ enum AlertPlanner {
 
     private static func goodLightText(_ window: PhotoWindow, moment: Date, at place: AlertPlace, format: TimeFormat) -> String {
         let time = Formatting.formatTime(moment, format: format, timeZone: place.timeZone)
-        let start = window.profile.isSunEvent ? "Golden hour starts at \(time)" : "Best around \(time)"
-        return "\(start) in \(place.name). \(window.conditions.summary)."
+        let start = if !window.profile.isSunEvent {
+            "Best around"
+        } else if moment == window.bestTime {
+            // The golden hour has no start: it lasts all day or all night.
+            "\(window.profile.label) is at"
+        } else {
+            "Golden hour starts at"
+        }
+        return "\(start) \(time) in \(place.name). \(window.conditions.summary)."
     }
 
     // MARK: - Rare events
 
     /// Visible eclipses, strong meteor showers and supermoons of the next 12 months, each announced on
-    /// the morning of the day before and again an hour before it starts.
+    /// the morning before its day or its night and again an hour before it starts.
     static func rareEvents(at place: AlertPlace, format: TimeFormat, now: Date) -> [PlannedAlert] {
         let alerts = (eclipses(at: place, now: now) + meteorNights(at: place, format: format, now: now) + supermoons(at: place, now: now))
             .flatMap { event -> [PlannedAlert] in
                 let time = Formatting.formatTime(event.start, format: format, timeZone: place.timeZone)
                 let body = "\(event.verb) at \(time) in \(place.name).\(event.detail.isEmpty ? "" : " ")\(event.detail)"
-                let dayBefore = AstroDateHelper.addDays(-1, to: AstroDateHelper.localNoon(for: event.start, in: place.timeZone), in: place.timeZone)
+                let dayBefore = AstroDateHelper.addDays(-1, to: AstroDateHelper.localNoon(for: event.day, in: place.timeZone), in: place.timeZone)
                 return [
                     clock(dayBeforeHour, on: dayBefore, in: place.timeZone).map {
                         PlannedAlert(id: "\(event.id)-day", fireDate: $0, title: event.tomorrow,
@@ -137,6 +151,8 @@ enum AlertPlanner {
         /// The titles of its two alerts.
         let tomorrow: String
         let soon: String
+        /// Its date, or the evening of its night: what starts after midnight still belongs to that night.
+        let day: Date
         let verb: String
         let start: Date
         let detail: String
@@ -153,16 +169,18 @@ enum AlertPlanner {
         .compactMap { eclipse in
             if let solar = eclipse.local {
                 return RareEvent(
-                    id: "eclipse-\(eclipse.id)", tomorrow: "Solar eclipse tomorrow", soon: "Solar eclipse in 1 hour", verb: "It starts", start: solar.start,
+                    id: "eclipse-\(eclipse.id)", tomorrow: "Solar eclipse tomorrow", soon: "Solar eclipse in 1 hour",
+                    day: solar.start, verb: "It starts", start: solar.start,
                     detail: "The Moon covers up to \(Int(solar.coverage.rounded()))% of the Sun. Use a solar filter.",
-                    target: AlertTarget(page: .sun, time: solar.peak)
+                    target: place.target(.sun, at: solar.peak)
                 )
             }
             return eclipse.lunar.map { lunar in
                 RareEvent(
-                    id: "eclipse-\(eclipse.id)", tomorrow: "Lunar eclipse tomorrow", soon: "Lunar eclipse in 1 hour", verb: "It starts", start: lunar.start,
+                    id: "eclipse-\(eclipse.id)", tomorrow: "Lunar eclipse tomorrow", soon: "Lunar eclipse in 1 hour",
+                    day: lunar.start, verb: "It starts", start: lunar.start,
                     detail: lunar.type == .total ? "It is total here." : "It is \(lunar.type.rawValue) here.",
-                    target: AlertTarget(page: .moon, time: lunar.peak)
+                    target: place.target(.moon, at: lunar.peak)
                 )
             }
         }
@@ -183,34 +201,34 @@ enum AlertPlanner {
             return RareEvent(
                 id: "meteors-\(shower.name)-\(Formatting.string(from: night.evening, pattern: "yyyy-MM-dd", timeZone: place.timeZone))",
                 tomorrow: "\(shower.name) peak tomorrow night", soon: "\(shower.name) peak tonight",
-                verb: "It gets dark", start: dark,
+                day: night.evening, verb: "It gets dark", start: dark,
                 detail: "Up to \(shower.zhr) meteors an hour under a perfect sky.\(until)",
-                target: AlertTarget(page: .night, time: dark)
+                target: place.target(.night, at: night.evening)
             )
         }
     }
 
-    /// The moonrise nearest the full moon, when it stands low and large on the horizon.
+    /// The moonrise of the night Home names, when the Moon stands low and large on the horizon. Far north
+    /// it can come after midnight, or not at all.
     private static func supermoons(at place: AlertPlace, now: Date) -> [RareEvent] {
         let start = AstroDateHelper.addDays(-1, to: now, in: place.timeZone)
         return FullMoonFinder.findFullMoons(startDate: start, months: 12, timeZone: place.timeZone)
             .filter(\.isSupermoon)
             .compactMap { full in
-                let rise = (-1...1)
-                    .flatMap { day in
-                        MoonCalculator.getMoonCrossings(
-                            date: AstroDateHelper.addDays(day, to: AstroDateHelper.localNoon(for: full.date, in: place.timeZone), in: place.timeZone),
-                            lat: place.latitude, lon: place.longitude, timeZone: place.timeZone
-                        ).rises
-                    }
-                    .min { abs($0.timeIntervalSince(full.date)) < abs($1.timeIntervalSince(full.date)) }
+                let evening = FullMoonNight.evening(of: full.date, in: place.timeZone)
+                let rise = (0...1).lazy.compactMap { day in
+                    FullMoonNight.moonrise(of: full.date, moon: MoonCalculator.getMoonData(
+                        date: AstroDateHelper.addDays(day, to: evening, in: place.timeZone),
+                        lat: place.latitude, lon: place.longitude, timeZone: place.timeZone
+                    ), in: place.timeZone)
+                }.first
                 return rise.map { rise in
                     RareEvent(
                         id: "supermoon-\(Formatting.string(from: full.date, pattern: "yyyy-MM-dd", timeZone: place.timeZone))",
-                        tomorrow: "Supermoon tomorrow", soon: "Supermoon rises in 1 hour",
-                        verb: "The Moon rises", start: rise,
+                        tomorrow: "Supermoon tomorrow night", soon: "Supermoon rises in 1 hour",
+                        day: evening, verb: "The Moon rises", start: rise,
                         detail: full.distance.map { "It is \(Formatting.formatDistance($0)) away, closer than most full moons." } ?? "",
-                        target: AlertTarget(page: .moon, time: rise)
+                        target: place.target(.moon, at: rise)
                     )
                 }
             }
@@ -220,7 +238,8 @@ enum AlertPlanner {
 
     static func goldenHours(at place: AlertPlace, format: TimeFormat, now: Date) -> [PlannedAlert] {
         let today = AstroDateHelper.localNoon(for: now, in: place.timeZone)
-        return (0..<goldenHourDays).compactMap { offset in
+        // Far north yesterday's can still start after midnight.
+        return (-1..<goldenHourDays).compactMap { offset in
             let day = AstroDateHelper.addDays(offset, to: today, in: place.timeZone)
             let sun = SunCalculator.getSunTimes(date: day, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone)
             guard let start = sun.goldenHourStart, start.addingTimeInterval(-goldenHourLead) > now else { return nil }
@@ -229,7 +248,7 @@ enum AlertPlanner {
                 id: "goldenHour-\(Formatting.string(from: day, pattern: "yyyy-MM-dd", timeZone: place.timeZone))",
                 fireDate: start.addingTimeInterval(-goldenHourLead), title: "Golden hour in 30 minutes",
                 body: "It starts at \(Formatting.formatTime(start, format: format, timeZone: place.timeZone)) in \(place.name)\(until).",
-                target: AlertTarget(page: .sun, time: start)
+                target: place.target(.sun, at: start)
             )
         }
     }

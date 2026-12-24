@@ -18,9 +18,11 @@ struct MapPlannerPage: View {
     private let eventTime: Date?
     @State private var bodies: Bodies
     @State private var preview = MapPreview()
-    @State private var tracks = MapTrackMemo()
+    @State private var tracks = Memo<MapTrack.Key, MapTrack>()
     @State private var position: MapCameraPosition = .automatic
     @State private var visibleRegion: MKCoordinateRegion?
+    /// The same view on the flat map. `nil` until MapKit reports it.
+    @State private var visibleRect: MKMapRect?
     @State private var metersPerPoint: Double?
     @State private var camera: MapCamera?
     /// Resets when the drag ends or the system cancels it.
@@ -78,7 +80,7 @@ struct MapPlannerPage: View {
                                    longitude: locationStore.longitude, radius: skyRadius(mapSize: size))
             // Built in this pass, so a Sun/Moon switch or a zoom never renders without a track.
             // While the pin moves, the day's geometry still belongs to the old spot.
-            let current = dragCoordinate == nil ? tracks.track(for: key) : nil
+            let current = dragCoordinate == nil ? tracks.value(for: key, make: MapTrack.init) : nil
             let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 map(track: current, ray: ray, radius: key.radius)
@@ -185,6 +187,14 @@ struct MapPlannerPage: View {
             // A fix refreshed on return to the app changes no status, but it moves the pin.
             recenter()
         }
+        .onChange(of: MapPlace(key: locationStore.terrainKey, zone: zone)) { old, new in
+            preview.placeChanged(from: old, to: new, shared: sharedPlan)
+            // A place chosen elsewhere, as by an alert. A pin set on this map is in view.
+            if old.key != new.key, visibleRect?.shows(pin) != true {
+                visibleRect = nil
+                recenter(span: Self.defaultSpan)
+            }
+        }
         .task(id: locationStore.terrainKey) {
             await horizonStore.load(latitude: locationStore.latitude, longitude: locationStore.longitude)
         }
@@ -239,6 +249,15 @@ struct MapPlannerPage: View {
                         .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 }
 
+                if let track {
+                    ForEach(track.rays) { fixed in
+                        Annotation(fixed.event.label, coordinate: fixed.label, anchor: .center) {
+                            rayLabel(fixed.event)
+                        }
+                        .annotationTitles(.hidden)
+                    }
+                }
+
                 if !ray.isDashed, let disc = line.last {
                     Annotation(ray.label, coordinate: disc, anchor: .center) {
                         Circle()
@@ -276,6 +295,7 @@ struct MapPlannerPage: View {
             .environment(\.colorScheme, .dark)
             .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region
+                visibleRect = context.rect
                 camera = context.camera
                 search.region = context.region
                 if let scale = Self.metersPerPoint(proxy, around: context.camera.centerCoordinate) {
@@ -305,6 +325,22 @@ struct MapPlannerPage: View {
             .accessibilityLabel("Map at \(locationStore.displayName)")
             .accessibilityHint("Search for a place, choose a saved spot or drag the pin.")
         }
+    }
+
+    /// The time of a rise or set, on its line. The rows in the panel carry it for VoiceOver.
+    private func rayLabel(_ event: PlannerEvent) -> some View {
+        HStack(spacing: Theme.spacingXS) {
+            Image(systemName: event.kind.symbol)
+            Text(Formatting.formatTime(event.time, format: settingsStore.timeFormat, timeZone: locationStore.timeZone))
+        }
+        .font(.caption.weight(.semibold).monospacedDigit())
+        .foregroundStyle(.black)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(PlannerColors.color(for: event.kind), in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var pinView: some View {
@@ -362,7 +398,7 @@ struct MapPlannerPage: View {
                     .environment(plan)
                 MapTimeControl(
                     day: day, ray: ray, isLive: plan.isLive && preview.instant == nil, isDraggingPin: dragCoordinate != nil,
-                    bodyType: bodies.sky, preview: show, resume: { preview.resume(sharedPlan) }
+                    bodyType: bodies.sky, events: events ?? [], preview: show, resume: { preview.resume(sharedPlan) }
                 )
                 MapSpotControls { recenter(span: Self.defaultSpan) }
                     .padding(.vertical, Theme.spacingMD)
@@ -474,6 +510,20 @@ struct MapPreviewDay {
     }
 }
 
+extension MKMapRect {
+    /// Exact on a zoomed-out or tilted map too, where a region in degrees leaves out some of the corners.
+    func shows(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        let point = MKMapPoint(coordinate), world = MKMapSize.world.width
+        // A view across 180° goes on past the edge of the flat map.
+        return [-world, 0, world].contains { contains(MKMapPoint(x: point.x + $0, y: point.y)) }
+    }
+}
+
+struct MapPlace: Equatable {
+    let key: TerrainKey
+    let zone: TimeZone
+}
+
 /// The map's own time. The day comes from the shared plan, or from a private day when an event
 /// opens on another date. Showing a time (an event row, the slider, the step buttons) never
 /// re-pins either day: only the date navigator, Today and Now change it.
@@ -481,6 +531,8 @@ struct MapPreviewDay {
 struct MapPreview {
     private(set) var day: MapPreviewDay?
     private(set) var instant: (time: Date, zone: TimeZone)?
+    /// The pin moved after the time was chosen, so only its clock time still counts.
+    private var hasMoved = false
 
     func plan(shared: PlanningStore) -> PlanningStore { day?.store ?? shared }
 
@@ -489,11 +541,25 @@ struct MapPreview {
         if !AstroDateHelper.isSameDay(time, shared.date(in: zone), in: zone) {
             day = MapPreviewDay(time: time, in: zone, now: shared.now)
         }
-        instant = (time, zone)
+        show(time, in: zone)
     }
 
     mutating func show(_ time: Date, in zone: TimeZone) {
         instant = (time, zone)
+        hasMoved = false
+    }
+
+    /// The zone of a place can become known after a time was chosen there. That time is an instant:
+    /// it stays, and its day follows the zone.
+    mutating func placeChanged(from old: MapPlace, to new: MapPlace, shared: PlanningStore) {
+        guard old.key == new.key else {
+            hasMoved = true
+            return
+        }
+        let shownDay = PlannerDay(containing: plan(shared: shared).date(in: old.zone), in: old.zone)
+        guard let time = instant?.time, !hasMoved, shownDay.contains(time) else { return }
+        day = nil
+        open(time, in: new.zone, shared: shared)
     }
 
     /// The shown instant, kept by clock time on another day; otherwise the plan's own time.
@@ -528,20 +594,6 @@ struct MapPreview {
     }
 }
 
-/// Builds the track for a key once, in the pass that first needs it, and keeps it for slider
-/// changes and live clock ticks. A Sun/Moon switch or a zoom then never renders an empty map.
-@MainActor
-private final class MapTrackMemo {
-    private var last: MapTrack?
-
-    func track(for key: MapTrack.Key) -> MapTrack {
-        if let last, last.key == key { return last }
-        let track = MapTrack(key: key)
-        last = track
-        return track
-    }
-}
-
 /// MapKit geometry is reused across slider changes and live clock ticks.
 private struct MapTrack {
     struct Key: Equatable {
@@ -555,16 +607,16 @@ private struct MapTrack {
     struct Ray: Identifiable {
         let event: PlannerEvent
         let path: MKPolyline
+        /// Where the time stands on the line (see `SkyPath.labelShares`).
+        let label: CLLocationCoordinate2D
         var id: String { event.id }
     }
 
-    let key: Key
     let paths: [MKPolyline]
     let rays: [Ray]
     var events: [PlannerEvent] { rays.map(\.event) }
 
-    init(key: Key) {
-        self.key = key
+    init(_ key: Key) {
         let pin = CLLocationCoordinate2D(latitude: key.latitude, longitude: key.longitude)
         let runs = SkyPath.runs(key.body, from: key.day.start, to: key.day.end, lat: key.latitude, lon: key.longitude)
         paths = runs.map { run in
@@ -574,9 +626,11 @@ private struct MapTrack {
             }
             return MKPolyline(coordinates: points, count: points.count)
         }
-        rays = PlannerRays.events(key.body, day: key.day, lat: key.latitude, lon: key.longitude).map { event in
+        let events = PlannerRays.events(key.body, day: key.day, lat: key.latitude, lon: key.longitude)
+        rays = zip(events, SkyPath.labelShares(azimuths: events.map(\.azimuth))).map { event, share in
             let points = Geodesy.bearingLine(from: pin, bearing: event.azimuth, meters: key.radius)
-            return Ray(event: event, path: MKPolyline(coordinates: points, count: points.count))
+            return Ray(event: event, path: MKPolyline(coordinates: points, count: points.count),
+                       label: Geodesy.destination(from: pin, bearing: event.azimuth, meters: key.radius * share))
         }
     }
 }

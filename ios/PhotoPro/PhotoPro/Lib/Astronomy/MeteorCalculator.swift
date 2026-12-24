@@ -91,20 +91,24 @@ enum MeteorCalculator {
     /// How long a list keeps a shower after its peak: the night forecast looks up to 12 hours past it.
     static let listedAfterPeak: TimeInterval = 12 * 3600
 
-    /// Showers peaking in `[fromDate, fromDate + months × 30 days]`, computed for years Y−1, Y, Y+1
+    /// The next peak of each shower in `[fromDate, fromDate + months]`, computed for years Y−1, Y, Y+1
     /// (Y = the reference date's year in the location time zone) so New-Year showers are found.
     /// Lists pass `includingRecentPeaks` to keep a shower until `listedAfterPeak` after its peak.
     static func getUpcomingMeteorShowers(
         fromDate: Date, months: Int, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
     ) -> [MeteorShowerEvent] {
-        let year = AstroDateHelper.calendar(for: timeZone).component(.year, from: fromDate)
+        let calendar = AstroDateHelper.calendar(for: timeZone)
+        let year = calendar.component(.year, from: fromDate)
         let startDate = includingRecentPeaks ? fromDate.addingTimeInterval(-listedAfterPeak) : fromDate
-        let endDate = fromDate.addingTimeInterval(Double(months) * 30 * 86400)
+        let endDate = calendar.date(byAdding: .month, value: months, to: fromDate) ?? fromDate
 
+        // Twelve months can hold a peak and the one a year later.
+        var listed: Set<String> = []
         return ((year - 1)...(year + 1))
             .flatMap { getMeteorShowers(year: $0, userLatitude: userLatitude, referenceDate: fromDate) }
             .filter { $0.peakDate >= startDate && $0.peakDate <= endDate }
             .sorted { $0.peakDate < $1.peakDate }
+            .filter { listed.insert($0.name).inserted }
     }
 
     /// The next meteor shower with a dark sky at its peak. Without `includingRecentPeaks` its peak is

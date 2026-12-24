@@ -51,6 +51,10 @@ final class PlaceSearchModel: NSObject {
     /// Created by the first query, so a screen that never searches allocates no completer.
     @ObservationIgnored private var completer: MKLocalSearchCompleter?
 
+    /// Search was pressed before MapKit answered: every keystroke clears the suggestions, so
+    /// this is the usual case for a quick typist.
+    @ObservationIgnored private var pickWhenAnswered: (() -> Void)?
+
     private func updateQuery() {
         cancelSelection()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -59,12 +63,16 @@ final class PlaceSearchModel: NSObject {
         errorMessage = nil
         foundNothing = false
         if trimmed.isEmpty {
-            completer?.delegate = nil
-            completer?.cancel()
-            completer = nil
+            dropCompleter()
         } else {
             activeCompleter().queryFragment = trimmed
         }
+    }
+
+    private func dropCompleter() {
+        completer?.delegate = nil
+        completer?.cancel()
+        completer = nil
     }
 
     private func activeCompleter() -> MKLocalSearchCompleter {
@@ -83,10 +91,14 @@ final class PlaceSearchModel: NSObject {
             Suggestion(id: index, title: completion.title, subtitle: completion.subtitle, completion: completion)
         }
         foundNothing = results.isEmpty
+        let pick = pickWhenAnswered
+        pickWhenAnswered = nil
+        pick?()
     }
 
     /// Drop the previous text's suggestions, so they never sit beside an error.
     func fail(_ error: Error) {
+        pickWhenAnswered = nil
         suggestions = []
         errorMessage = nil
         foundNothing = false
@@ -107,6 +119,23 @@ final class PlaceSearchModel: NSObject {
             noMatches
         default:
             "Search isn't available. Check your connection and try again."
+        }
+    }
+
+    /// The Search key: picks the first suggestion, now or when MapKit answers.
+    func submit(in location: LocationStore, apply: @escaping (PlaceResult) -> Void) {
+        guard !isSearching else { return }
+        if let first = suggestions.first { return resolve(first, in: location, apply: apply) }
+        if feedback != nil {
+            // Try again. A completer does not repeat a text it has answered.
+            dropCompleter()
+            updateQuery()
+        }
+        let revision = location.selectionRevision
+        pickWhenAnswered = { [weak self] in
+            // A place chosen in the meantime is the later choice.
+            guard let self, revision == location.selectionRevision, let first = suggestions.first else { return }
+            resolve(first, in: location, apply: apply)
         }
     }
 
@@ -152,6 +181,7 @@ final class PlaceSearchModel: NSObject {
     }
 
     func cancelSelection() {
+        pickWhenAnswered = nil
         selectionID = nil
         request?.cancel()
         request = nil
