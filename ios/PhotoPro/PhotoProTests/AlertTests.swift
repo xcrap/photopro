@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import PhotoPro
 
@@ -484,14 +485,16 @@ struct AlertStoreTests {
         }
     }
 
-    @Test func anOfflineRefreshKeepsCalendarAlertsOnlyForTheSamePin() async throws {
+    @Test(arguments: [true, false], [true, false])
+    func anOfflineRefreshKeepsCalendarAlertsOnlyForTheSamePin(watchesBeach: Bool, background: Bool) async throws {
         try await withDefaults { defaults in
             let center = FakeCenter()
             let alerts = store(defaults, center)
             await alerts.setOn(true)
             alerts.update {
                 $0.currentPlace = false
-                $0.savedPlaceIDs = [beach.id]
+                $0.savedPlaceIDs = watchesBeach ? [beach.id] : []
+                $0.goodLight = watchesBeach
                 $0.rareEvents = false
                 $0.goldenHour = true
             }
@@ -500,11 +503,11 @@ struct AlertStoreTests {
             #expect(original.count == AlertPlanner.goldenHourDays)
             var unknown = here
             unknown.timeZoneIdentifier = nil
-            await alerts.refresh(context(unknown, saved: [beach]), inBackground: true, now: morning)
-            #expect(center.waiting.contains { $0.target.savedPlaceID == beach.id })
+            await alerts.refresh(context(unknown, saved: [beach]), inBackground: background, now: morning)
+            #expect(center.waiting.contains { $0.target.savedPlaceID == beach.id } == watchesBeach)
             #expect(center.waiting.filter { $0.id.hasPrefix("goldenHour") } == original)
             unknown.latitude += 3
-            await alerts.refresh(context(unknown, saved: [beach]), inBackground: true, now: morning)
+            await alerts.refresh(context(unknown, saved: [beach]), inBackground: background, now: morning)
             #expect(!center.waiting.contains { $0.id.hasPrefix("goldenHour") })
         }
     }
@@ -542,6 +545,44 @@ struct AlertStoreTests {
             } else {
                 #expect(golden == nil)
             }
+        }
+    }
+
+    @Test func aSuspendedSceneDoesNotReplaceTheScheduledBackgroundPlan() async throws {
+        try await withDefaults { defaults in
+            let location = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+            let settings = SettingsStore(defaults: defaults)
+            let weather = WeatherStore(latitude: location.latitude, longitude: location.longitude, timeZone: location.timeZone, defaults: defaults)
+            let center = FakeCenter()
+            let alerts = store(defaults, center)
+            await alerts.setOn(true)
+            alerts.update { $0.goodLight = false; $0.goldenHour = true; $0.rareEvents = false }
+            @MainActor func root(_ phase: ScenePhase) -> some View {
+                Color.clear.modifier(AlertSync(widgetData: nil))
+                    .environment(location).environment(settings).environment(weather).environment(alerts)
+                    .environment(\.scenePhase, phase)
+            }
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: root(.active))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            for _ in 0..<100 where center.schedules == 0 { try await Task.sleep(for: .milliseconds(50)) }
+            try #require(!center.waiting.isEmpty)
+            // The final edit must be flushed once, even with no saved places and a failed lookup.
+            location.useManualCoordinates(latitude: 37.741, longitude: -25.6756)
+            host.rootView = root(.background)
+            for _ in 0..<100 where !center.waiting.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(center.waiting.isEmpty)
+            let flushed = center.schedules
+            // A later result must not wake the suspended foreground observer to schedule again.
+            location.applyForecastTimeZone("Atlantic/Azores", latitude: location.latitude, longitude: location.longitude)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(center.schedules == flushed)
+            host.rootView = root(.active)
+            for _ in 0..<100 where center.waiting.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(center.waiting.first?.target.place?.latitude == location.latitude)
         }
     }
 

@@ -178,7 +178,8 @@ final class AlertStore {
             return
         }
         // The foreground observer runs again after geocoding. A cold background launch gets one pass.
-        guard isActive, let shown = context.current, inBackground || !context.isResolvingTimeZone else { return }
+        guard isActive, let shown = context.current,
+              inBackground || location != nil || !context.isResolvingTimeZone else { return }
         let settings = settings
         let forecasts = cache.all(at: now())
         var current = place(shown, savedID: nil, forecasts: forecasts, fallback: context.fallbackTimeZoneIdentifier)
@@ -207,7 +208,9 @@ final class AlertStore {
             }
             if needsForecasts(watched, currentToo: inBackground, now: now()) {
                 // Loading can take a while, and an alert that was just switched off must not come meanwhile.
-                if !inBackground || current.timeZoneIdentifier != nil { await apply(watched, catchUp: false) }
+                if current.timeZoneIdentifier != nil || (!inBackground && current.placeTimeZone != nil) {
+                    await apply(watched, catchUp: false)
+                }
                 guard !isOutdated() else { return }
                 let loaded = await loadForecasts(of: watched, currentToo: inBackground, now: now())
                 guard !isOutdated() else { return }
@@ -233,33 +236,29 @@ final class AlertStore {
         }
         // The lookup runs alongside the downloads. Allow a short grace period for a cached or
         // fast forecast, without letting a stalled lookup consume the background task's budget.
-        if inBackground {
-            if let location {
-                for _ in 0..<20 {
-                    if !location.isResolvingTimeZone || current.placeTimeZone != nil { break }
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard !isOutdated() else { return }
-                }
-                guard !isOutdated(), location.latitude == shown.latitude, location.longitude == shown.longitude else { return }
-                current.timeZoneIdentifier = location.coordinateTimeZoneIdentifier
-                current.fallbackTimeZoneIdentifier = location.timeZoneIdentifier
-                current.name = location.name ?? ""
-                current.publicLabel = location.publicPlaceName
-                // Reverse geocoding also fills the saved copy, even when only that copy is watched.
-                if let zone = current.timeZoneIdentifier {
-                    for index in watched.indices where Self.key(watched[index]) == shown.key {
-                        watched[index].timeZoneIdentifier = zone
-                    }
-                }
+        if let location {
+            for _ in 0..<20 {
+                if !location.isResolvingTimeZone || current.placeTimeZone != nil { break }
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !isOutdated() else { return }
             }
-            if current.placeTimeZone == nil {
-                // Never schedule a distant pin in the phone's time zone. Independent saved places
-                // still qualify, even if the current pin could not be resolved before suspension.
-                let saved = watched.filter { $0.savedPlaceID != nil }
-                if !saved.isEmpty { await apply(saved, catchUp: true, includeCurrent: false) }
-                return
+            guard !isOutdated(), location.latitude == shown.latitude, location.longitude == shown.longitude else { return }
+            current.timeZoneIdentifier = location.coordinateTimeZoneIdentifier
+            current.fallbackTimeZoneIdentifier = location.timeZoneIdentifier
+            current.name = location.name ?? ""
+            current.publicLabel = location.publicPlaceName
+            // Reverse geocoding also fills the saved copy, even when only that copy is watched.
+            if let zone = current.timeZoneIdentifier {
+                for index in watched.indices where Self.key(watched[index]) == shown.key {
+                    watched[index].timeZoneIdentifier = zone
+                }
             }
             if let index = watched.firstIndex(where: { $0.savedPlaceID == nil }) { watched[index] = current }
+        }
+        if current.placeTimeZone == nil {
+            // Even an empty saved list must remove disabled reminders and those for an old pin.
+            await apply(watched.filter { $0.savedPlaceID != nil }, catchUp: inBackground, includeCurrent: false)
+            return
         }
         await apply(watched, catchUp: inBackground)
     }
@@ -334,6 +333,7 @@ final class AlertStore {
             // Until the new place's time zone is known, the countdowns already waiting stay.
             guard !context.isResolvingTimeZone, let shown = context.current else { return }
             var current = place(shown, savedID: nil, forecasts: cache.all(at: now), fallback: context.fallbackTimeZoneIdentifier)
+            guard current.placeTimeZone != nil else { return }
             current.publicLabel = context.publicLabel
             wanted = GoldenHourCountdown.upcoming(
                 at: current,

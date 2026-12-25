@@ -154,10 +154,11 @@ final class ScoringPresetFlowTests: XCTestCase {
         let toggle = app.switches["sunsetUsesSunrise"].firstMatch
         let wind = app.sliders["presetWeight.wind"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        scroll(to: wind, in: app)
+        let needsScroll = !wind.exists || !wind.isHittable
+        if needsScroll { scroll(to: wind, in: app) }
         let separate = wind.value as? String
-        // A partially visible switch can be hittable at its label but covered at the trailing edge.
-        dragForm(in: app, from: 0.24, to: 0.87)
+        // Only undo a scroll we made. Pulling down from the top dismisses the editor sheet.
+        if needsScroll { dragForm(in: app, from: 0.24, to: 0.87) }
         XCTAssertNotNil(separate)
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()

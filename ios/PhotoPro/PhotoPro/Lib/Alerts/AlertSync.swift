@@ -55,19 +55,27 @@ struct AlertSync: ViewModifier {
         for await next in Observations({ self.input }) {
             guard !Task.isCancelled else { return }
             guard last != next else { continue }
+            // Flush a last edit once on leaving. A later name or zone can still update the
+            // widget without cancelling the system's scheduled background refresh.
+            if phase == .background, last != nil {
+                last = next
+                updateWidgets()
+                continue
+            }
             last = next
             refresh?.cancel()
             // A last change made just before leaving the app still counts.
             guard phase == .active || applied != next else { continue }
             refresh = Task {
                 if phase == .active { try? await Task.sleep(for: .seconds(1)) }
-                guard !Task.isCancelled, next == input else { return }
+                guard !Task.isCancelled else { return }
+                let latest = input
                 // A cancelled refresh may already have published the widget's new rules.
                 applied = nil
                 updateWidgets()
-                await alerts.refreshCountdown(next.context, inBackground: phase == .background)
-                await alerts.refresh(next.context)
-                if !Task.isCancelled { applied = next }
+                await alerts.refreshCountdown(latest.context, inBackground: phase == .background)
+                await alerts.refresh(latest.context, resolvingWith: phase == .background ? location : nil)
+                if !Task.isCancelled { applied = latest }
             }
         }
     }
