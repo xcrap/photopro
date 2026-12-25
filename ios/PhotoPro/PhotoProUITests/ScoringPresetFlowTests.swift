@@ -2,6 +2,27 @@ import XCTest
 
 @MainActor
 final class ScoringPresetFlowTests: XCTestCase {
+    func testSwitchProfileWithLargeText() {
+        let app = launchApp("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL")
+        let settings = app.buttons["locationSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        let presets = app.descendants(matching: .any)["scoringPresets"].firstMatch
+        scroll(to: presets, in: app)
+        presets.tap()
+        let options = app.buttons["presetMenu.PhotoPro"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        app.buttons["Edit"].tap()
+        let profile = app.descendants(matching: .any)["scoringProfile"].firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        profile.tap()
+        app.buttons["Night"].firstMatch.tap()
+        let darkness = app.sliders["presetWeight.darkness"]
+        scroll(to: darkness, in: app)
+        XCTAssertTrue(darkness.isHittable)
+    }
+
     func testEditingInactivePhotoProRespectsSelectionAndResetCancellation() {
         let app = launchApp()
         let sunset = app.buttons["homeForecast.sunset"]
@@ -235,9 +256,18 @@ final class ScoringPresetFlowTests: XCTestCase {
         save.tap()
         let copy = app.buttons["selectPreset.Coast Copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        app.buttons["presetMenu.Coast Copy"].tap()
+        let copyOptions = app.buttons["presetMenu.Coast Copy"]
+        copyOptions.tap()
         app.buttons["Delete"].tap()
-        app.buttons["Delete Preset"].tap()
+        let confirmDelete = app.alerts.buttons["Delete Preset"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmDelete.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(copy.isSelected)
+        copyOptions.tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
         XCTAssertTrue(standard.isSelected)
         goBack(app)

@@ -194,6 +194,20 @@ final class PlanningFlowTests: XCTestCase {
         capture("NightMilkyWayPeriod")
     }
 
+    func testMoonSectionMenu() {
+        let app = launchApp()
+        app.buttons["Moon"].firstMatch.tap()
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let moons = app.buttons["Full moons"].firstMatch
+        XCTAssertTrue(moons.waitForExistence(timeout: 5))
+        moons.tap()
+        XCTAssertTrue(moons.isSelected)
+        app.buttons["Overview"].firstMatch.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+    }
+
     func testSharedDayAndEventPreview() {
         let app = launchApp()
         let date = app.buttons["planningDate"].firstMatch

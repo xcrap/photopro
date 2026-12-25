@@ -21,7 +21,7 @@ enum FullMoonNight {
             return !DaySky(DaySky.Key(start: evening, end: nextNoon, latitude: latitude, longitude: longitude)).moonUp.isEmpty
         case 1:
             let noon = AstroDateHelper.localNoon(for: date, in: timeZone)
-            return live && date < noon && (moon.altitude > 0 || moon.moonrises.contains { $0 > date && $0 < noon })
+            return live && date < noon && (moon.isUp || moon.moonrises.contains { $0 > date && $0 < noon })
         default: return false
         }
     }
@@ -48,7 +48,7 @@ enum FullMoonNight {
         let minutes = Formatting.minutes(from: sunset, to: rise)
         guard abs(minutes) <= 60 else { return nil }
         let isAhead = now.map { $0 < rise } ?? true
-        if now != nil, isAhead, moon.altitude > 0 { return nil }
+        if now != nil, isAhead, moon.isUp { return nil }
         let verb = isAhead ? "Rises" : "Rose"
         return minutes == 0 ? "\(verb) at sunset" : "\(verb) \(abs(minutes)) min \(minutes < 0 ? "before" : "after") sunset"
     }

@@ -238,6 +238,24 @@ struct ScreenTests {
         #expect(FullMoonNight.evening(of: instant, in: tokyo) == AstroDateHelper.localNoon(for: try utc("2026-12-24T03:00:00Z"), in: tokyo))
     }
 
+    @Test func theFullMoonHeadlineLastsUntilTheUpperLimbSets() throws {
+        let full = try utc("2026-12-24T01:28:00Z")
+        let morning = try utc("2026-12-24T13:00:00Z")
+        let set = try #require(moon(morning).moonset)
+        let sunset = SunCalculator.getSunTimes(date: morning, lat: newYork.lat, lon: newYork.lon, timeZone: newYork.zone).sunset
+        for offset in [-30.0, 30.0] {
+            let now = set.addingTimeInterval(offset)
+            let data = moon(now)
+            #expect(data.altitude < 0)
+            #expect(data.isUp == (offset < 0))
+            let tonight = FullMoonNight.contains(now, of: full, live: true, moon: data, latitude: newYork.lat,
+                                                 longitude: newYork.lon, in: newYork.zone)
+            #expect(tonight == (offset < 0))
+            let nextRise = FullMoonNight.riseAgainstSunset(data, sunset: sunset, now: now)
+            #expect((nextRise == nil) == (offset < 0))
+        }
+    }
+
     @Test func aFullMoonThatRisesAfterMidnightKeepsItsNight() throws {
         let fairbanks = (lat: 64.84, lon: -147.72, zone: try #require(TimeZone(identifier: "America/Anchorage")))
         let full = try #require(FullMoonFinder.findFullMoons(startDate: try utc("2027-05-15T00:00:00Z"), months: 1, timeZone: fairbanks.zone).first)

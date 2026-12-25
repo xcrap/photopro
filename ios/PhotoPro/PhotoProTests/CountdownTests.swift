@@ -13,6 +13,7 @@ private final class FakeCountdownCenter: CountdownCenter {
     private(set) var planned: [GoldenHourCountdown] = []
     private(set) var followed: [GoldenHourCountdown] = []
     private(set) var requests = 0
+    var beforeRemoval: (@MainActor () async -> Void)?
 
     func plan(_ countdown: GoldenHourCountdown, now: Date) -> Bool {
         guard accepts, planned.count < limit else { return false }
@@ -21,7 +22,12 @@ private final class FakeCountdownCenter: CountdownCenter {
         return true
     }
     func followToEnd(_ countdown: GoldenHourCountdown) async { followed.append(countdown) }
-    func remove(_ countdown: GoldenHourCountdown) async { planned.removeAll { $0 == countdown } }
+    func remove(_ countdown: GoldenHourCountdown) async {
+        let pause = beforeRemoval
+        beforeRemoval = nil
+        await pause?()
+        planned.removeAll { $0 == countdown }
+    }
 }
 
 @MainActor
@@ -87,6 +93,51 @@ struct CountdownTests {
             store.update { $0.countdown = false }
             await store.refreshCountdown(context(newYork), now: morning)
             #expect(center.planned.isEmpty)
+        }
+    }
+
+    @Test func turningOffDuringAMoveStopsTheOldCountdownPlan() async throws {
+        try await withStore { store, center in
+            store.update { $0.countdown = true }
+            await store.refreshCountdown(context(newYork), now: morning)
+            let azores = SavedLocation(id: "a", name: "Ponta Delgada", latitude: 37.741, longitude: -25.67, timeZoneIdentifier: "Atlantic/Azores")
+            let (removals, signal) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+            center.beforeRemoval = {
+                await withCheckedContinuation { pending in signal.yield(pending) }
+            }
+            let move = Task {
+                await store.refreshCountdown(context(azores), now: morning)
+                signal.finish()
+            }
+            var iterator = removals.makeAsyncIterator()
+            let pending = try #require(await iterator.next())
+            store.update { $0.countdown = false }
+            // Resume the in-flight removal only once the newer refresh yields the main actor.
+            Task { @MainActor in pending.resume() }
+            await store.refreshCountdown(context(azores), now: morning)
+            await move.value
+            #expect(center.requests == 3)
+            #expect(center.planned.isEmpty)
+        }
+    }
+
+    @Test func anInterruptedMovePreservesDismissalsOfRetainedCountdowns() async throws {
+        try await withStore { store, center in
+            store.update { $0.countdown = true }
+            await store.refreshCountdown(context(newYork), now: morning)
+            let azores = SavedLocation(id: "a", name: "Ponta Delgada", latitude: 37.741, longitude: -25.67, timeZoneIdentifier: "Atlantic/Azores")
+            // Return to New York while iOS is ending the first of three activities.
+            center.beforeRemoval = { withUnsafeCurrentTask { $0?.cancel() } }
+            await store.refreshCountdown(context(azores), now: morning)
+            #expect(center.planned.count == 2)
+            let retained = try #require(center.planned.first)
+            await store.refreshCountdown(context(newYork), now: morning)
+            #expect(center.planned.count == 3)
+
+            // Swipe away one that never needed to be replaced, after it appears.
+            await center.remove(retained)
+            await store.refreshCountdown(context(newYork), now: retained.appears.addingTimeInterval(60))
+            #expect(!center.planned.contains { $0.isSame(as: retained) })
         }
     }
 

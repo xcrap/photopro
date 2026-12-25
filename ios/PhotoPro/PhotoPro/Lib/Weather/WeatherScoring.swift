@@ -109,12 +109,13 @@ enum WeatherScoring {
         if rain >= rainWarning { return "Rain or snow may spoil the shoot" }
         if blockingCloudScore < 45 { return "Lower clouds may block \(event) color" }
         if rain >= lightRain { return "Light rain or snow is possible" }
-        let blocked = 0.6 * Double(100 - blockingCloudScore)
-        let colorless = 0.3 * Double(100 - highCloudScore)
-        let windy = 0.1 * Double(100 - windScore)
-        let lost = blocked + colorless + windy
+        // Keep the standard losses in tenths of a point so exact ties and cutoffs stay exact.
+        let blocked = 6 * (100 - blockingCloudScore)
+        let colorless = 3 * (100 - highCloudScore)
+        let windy = 100 - windScore
+        let lostTenths = blocked + colorless + windy
         if windScore < 50 && windy > max(blocked, colorless) { return "Wind may shake a long lens" }
-        if (highCloudScore >= 75 && blockingCloudScore >= 70 && lost <= 30) || lost <= 15 {
+        if (highCloudScore >= 75 && blockingCloudScore >= 70 && lostTenths <= 300) || lostTenths <= 150 {
             return windScore >= 70 ? "Light wind and high clouds favor \(event) color" : "High clouds favor \(event) color"
         }
         if highCloud <= 15 && blockingCloudScore >= 85 { return "Clear sky with little \(event) color" }
@@ -123,7 +124,8 @@ enum WeatherScoring {
     }
 
     static func summarizeNight(clearSkyScore: Int, windScore: Int, humidityScore: Int, moonScore: Int = 100, precipitation: Double? = nil) -> String {
-        let rain = precipitation ?? 0
+        // Averaging up to six hourly amounts can put a value just below the warning threshold.
+        let rain = (precipitation ?? 0) + 1e-12
         if rain >= rainWarning { return "Rain or snow may spoil the shoot" }
         if clearSkyScore < 55 { return "Clouds likely limit night visibility" }
         if moonScore < 50 { return "Bright moonlight hides the fainter stars" }

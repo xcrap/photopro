@@ -86,8 +86,7 @@ extension AlertTarget {
     /// the iPhone is.
     func destination(saved: [SavedLocation], latitude: Double, longitude: Double, followsGPS: Bool) -> SavedLocation? {
         guard let destination = saved.first(where: { $0.id == savedPlaceID }) ?? place,
-              LocationKey.make(latitude: destination.latitude, longitude: destination.longitude)
-                != LocationKey.make(latitude: latitude, longitude: longitude) else { return nil }
+              destination.latitude != latitude || destination.longitude != longitude else { return nil }
         let distance = CLLocation(latitude: latitude, longitude: longitude)
             .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
         return savedPlaceID == nil && followsGPS && distance < 20_000 ? nil : destination

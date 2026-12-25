@@ -379,10 +379,13 @@ final class LocationStore {
 
     // MARK: - Saved Locations
 
-    /// Whether a saved location shares the 3-decimal key of these coordinates.
+    /// Two pins can share a forecast and time zone while having different skylines.
     func isSaved(latitude: Double, longitude: Double) -> Bool {
-        let key = LocationKey.make(latitude: latitude, longitude: longitude)
-        return savedLocations.contains { LocationKey.make(latitude: $0.latitude, longitude: $0.longitude) == key }
+        savedLocations.contains { $0.latitude == latitude && $0.longitude == longitude }
+    }
+
+    private func isCurrentSpot(_ saved: SavedLocation) -> Bool {
+        saved.latitude == latitude && saved.longitude == longitude
     }
 
     func addSavedLocation(name: String, latitude: Double, longitude: Double, timeZoneIdentifier: String? = nil) {
@@ -395,26 +398,26 @@ final class LocationStore {
         )
         savedLocations.append(location)
         // The spot on screen takes the name it was just given. A GPS position keeps the name of its place.
-        if !gpsEnabled, location.key == coordinateKey { rename(to: name) }
+        if !gpsEnabled, isCurrentSpot(location) { rename(to: name) }
         saveToStorage()
     }
 
     func updateSavedLocation(id: String, name: String, latitude: Double, longitude: Double) {
         if let index = savedLocations.firstIndex(where: { $0.id == id }) {
             let old = savedLocations[index]
-            let sameCoordinates = old.key == LocationKey.make(latitude: latitude, longitude: longitude)
+            let sameZoneKey = old.key == LocationKey.make(latitude: latitude, longitude: longitude)
             savedLocations[index] = SavedLocation(
                 id: id,
                 name: name,
                 latitude: latitude,
                 longitude: longitude,
-                timeZoneIdentifier: sameCoordinates ? old.timeZoneIdentifier : nil
+                timeZoneIdentifier: sameZoneKey ? old.timeZoneIdentifier : nil
             )
             // The place in use follows the change. A GPS position only takes the new name.
-            if self.name == old.name, coordinateKey == old.key {
+            if self.name == old.name, isCurrentSpot(old) {
                 if !gpsEnabled {
                     setLocation(lat: latitude, lon: longitude, name: name, timeZoneIdentifier: savedLocations[index].timeZoneIdentifier)
-                } else if sameCoordinates {
+                } else if isCurrentSpot(savedLocations[index]) {
                     rename(to: name)
                 }
             }

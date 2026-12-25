@@ -53,7 +53,7 @@ enum AlertPlanner {
     ) -> [PlannedAlert] {
         var best: [String: (score: Int, moment: Date, alert: PlannedAlert)] = [:]
         for place in places {
-            guard let forecast = place.forecast else { continue }
+            guard let forecast = place.forecast, forecast.isWithin(WeatherForecast.trustedAge, at: now) else { continue }
             for day in WeatherScoring.buildDailyPhotoScores(forecast, now: now, timeZone: place.timeZone, rules: rules) {
                 for window in day.windows where window.score >= minimumScore && (sunrises || window.profile != .sunrise) {
                     let key = window.profile == .sunrise ? "sunrise-\(day.date)" : day.date

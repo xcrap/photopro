@@ -69,20 +69,23 @@ final class WeatherStore {
     func prepare(latitude: Double, longitude: Double, timeZone: TimeZone?, now: Date = Date()) {
         let key = LocationKey.make(latitude: latitude, longitude: longitude)
         resolvedZone = timeZone
-        if currentKey != key {
+        let moved = currentKey != key
+        if moved {
             request?.cancel()
             request = nil
             isLoading = false
             currentKey = key
             error = nil
-            let saved = cache.all()
+        }
+        let saved = cache.all(at: now)
+        if moved || (forecast?.fetchedAt ?? 0) > now.timeIntervalSince1970 {
             if let own = saved[key] {
                 apply(own, now: now)
             } else {
                 let nearby = nearbyForecast(latitude, longitude, in: saved, now: now)
                 apply(nearby?.forecast, borrowedFrom: nearby?.distance, now: now)
             }
-        } else if let own = cache.all()[key],
+        } else if let own = saved[key],
                   borrowedFrom != nil || forecast == nil || own.fetchedAt > (forecast?.fetchedAt ?? 0) {
             // A widget or background alert may have newer data even while ours is still fresh.
             apply(own, now: now)

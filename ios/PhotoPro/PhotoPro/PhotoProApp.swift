@@ -106,6 +106,11 @@ private struct WeatherSync: ViewModifier {
         let active: Bool
     }
 
+    private struct RefreshSchedule: Equatable {
+        let context: Context
+        let lastUpdated: Date?
+    }
+
     private var zone: TimeZone? { locationStore.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) }
 
     private var forecastSignature: String? {
@@ -126,7 +131,9 @@ private struct WeatherSync: ViewModifier {
                 locationStore.readStored()
                 weatherStore.prepare(latitude: locationStore.latitude, longitude: locationStore.longitude, timeZone: zone)
             }
-            .task(id: context) {
+            // A successful retry or pull to refresh can introduce an earlier deadline
+            // (for example, dusk before the offline retry timer would have fired).
+            .task(id: RefreshSchedule(context: context, lastUpdated: weatherStore.lastUpdated)) {
                 guard context.active else { return }
                 while !Task.isCancelled {
                     await weatherStore.fetchForecast(
@@ -137,7 +144,10 @@ private struct WeatherSync: ViewModifier {
                 }
             }
             .task(id: context.active) {
-                guard context.active else { return }
+                guard context.active else {
+                    reconnections = 0
+                    return
+                }
                 locationStore.retryPlaceLookup()
                 var connection = ConnectionReturn()
                 for await path in NWPathMonitor() {
@@ -148,6 +158,7 @@ private struct WeatherSync: ViewModifier {
                 // Another return restarts the wait, so a flapping link makes one request.
                 guard reconnections > 0 else { return }
                 try? await Task.sleep(for: .seconds(weatherStore.reconnectDelay(after: Date())))
+                guard !Task.isCancelled, scenePhase == .active else { return }
                 locationStore.retryPlaceLookup()
                 // The location may have changed during the wait, so `context` can be out of date.
                 await weatherStore.fetchForecast(

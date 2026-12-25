@@ -52,32 +52,33 @@ struct WidgetData {
         defaults.data(forKey: Self.placeKey).flatMap { try? JSONDecoder().decode(WidgetPlace.self, from: $0) }
     }
 
-    /// The forecast for `place`, never one left from another place.
-    func forecast(for place: WidgetPlace) -> WeatherForecast? {
+    /// Ignore another place's forecast and a timestamp made invalid by a clock correction.
+    func forecast(for place: WidgetPlace, at now: Date = .now) -> WeatherForecast? {
         guard let data = defaults.data(forKey: Self.forecastKey),
               let forecast = try? JSONDecoder().decode(WeatherForecast.self, from: data),
-              forecast.cacheKey == place.key else { return nil }
+              forecast.cacheKey == place.key, forecast.fetchedAt <= now.timeIntervalSince1970 else { return nil }
         return forecast
     }
 
-    func save(_ forecast: WeatherForecast) {
-        if let data = try? JSONEncoder().encode(forecast) { defaults.set(data, forKey: Self.forecastKey) }
+    @discardableResult
+    private func saveIfNewer(_ candidate: WeatherForecast, for place: WidgetPlace, now: Date) -> Bool {
+        guard candidate.cacheKey == place.key, candidate.fetchedAt <= now.timeIntervalSince1970,
+              candidate.fetchedAt > (forecast(for: place, at: now)?.fetchedAt ?? 0),
+              let data = try? JSONEncoder().encode(candidate) else { return false }
+        defaults.set(data, forKey: Self.forecastKey)
+        return true
     }
 
     /// Saves what the app shows. A widget may have loaded a newer forecast itself, which stays.
     /// - Returns: whether anything changed, so the widgets need to be drawn again.
-    func publish(_ newPlace: WidgetPlace, forecast newForecast: WeatherForecast?) -> Bool {
+    func publish(_ newPlace: WidgetPlace, forecast newForecast: WeatherForecast?, now: Date = .now) -> Bool {
         var changed = false
         if place != newPlace, let data = try? JSONEncoder().encode(newPlace) {
             defaults.set(data, forKey: Self.placeKey)
             changed = true
         }
-        if let newForecast, newForecast.cacheKey == newPlace.key,
-           newForecast.fetchedAt > (forecast(for: newPlace)?.fetchedAt ?? 0) {
-            save(newForecast)
-            changed = true
-        }
-        return changed
+        guard let newForecast else { return changed }
+        return saveIfNewer(newForecast, for: newPlace, now: now) || changed
     }
 
     /// The drawings of a widget for the next day and when to make new ones, or `nil` without a place. Loads
@@ -86,18 +87,14 @@ struct WidgetData {
         load: (Double, Double) async throws -> WeatherForecast = { try await WeatherService.fetchForecast(latitude: $0, longitude: $1) }
     ) async -> (snapshots: [LightSnapshot], refresh: Date)? {
         guard let place else { return nil }
-        var forecast = forecast(for: place)
-        if forecast?.isWithin(WeatherForecast.refreshAge, at: .now) != true, let newer = try? await load(place.latitude, place.longitude) {
-            forecast = newer
-            // The app may have moved on to another place while this loaded.
-            if self.place?.key == place.key, newer.fetchedAt > (self.forecast(for: place)?.fetchedAt ?? 0) { save(newer) }
+        if forecast(for: place)?.isWithin(WeatherForecast.refreshAge, at: .now) != true,
+           let newer = try? await load(place.latitude, place.longitude), self.place?.key == place.key {
+            saveIfNewer(newer, for: place, now: .now)
         }
-        // A scoring change during the download must not restore a previous configuration.
+        // The app may have changed place, rules or forecast during the download.
         guard let current = self.place else { return nil }
-        let saved = self.forecast(for: current)
-        if current.key != place.key || (saved?.fetchedAt ?? 0) > (forecast?.fetchedAt ?? 0) { forecast = saved }
-        // Only now: a drawing from before the forecast was loaded would show none of its scores.
         let now = Date.now
+        let forecast = self.forecast(for: current, at: now)
         let snapshots = LightSnapshot.instants(place: current, forecast: forecast, from: now).map {
             LightSnapshot(place: current, forecast: forecast, at: $0)
         }

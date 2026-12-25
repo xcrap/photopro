@@ -172,7 +172,7 @@ private struct MoonRow: View {
                                                longitude: location.longitude, in: location.timeZone) else { return phase }
         let name = full.isSupermoon ? "Supermoon" : "Full moon"
         if let rise = FullMoonNight.moonrise(of: full.date, moon: moon, in: location.timeZone),
-           !plan.isLive || (rise > date && moon.altitude <= 0) {
+           !plan.isLive || (rise > date && !moon.isUp) {
             return "\(name) rises \(Formatting.formatTime(rise, format: settings.timeFormat, timeZone: location.timeZone))"
         }
         return plan.isLive ? "\(name) tonight" : name

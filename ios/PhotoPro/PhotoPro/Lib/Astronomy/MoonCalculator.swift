@@ -93,6 +93,7 @@ enum MoonCalculator {
             distance: MoonEphemeris.distanceKm(at: date),
             emoji: getPhaseEmoji(phase),
             altitude: altitudeDeg,
+            isUp: position.upperLimbAltitude > 0,
             azimuth: azimuthDeg,
             tiltAngle: tiltAngle,
             axisTilt: position.parallacticAngle * 180 / .pi + northAngle(at: date),

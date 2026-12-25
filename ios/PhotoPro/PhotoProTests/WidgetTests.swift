@@ -115,6 +115,40 @@ struct WidgetTests {
         #expect(empty.refresh < .now.addingTimeInterval(3601))
     }
 
+    @Test func aClockCorrectionDoesNotBlockWidgetDownloadsOrDelayRetries() async throws {
+        let suite = "WidgetTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let data = WidgetData(defaults: defaults)
+        let now = Date.now, tomorrow = now.addingTimeInterval(86_400)
+        let future = try forecast(fetchedAt: tomorrow)
+        #expect(data.publish(place, forecast: future, now: tomorrow))
+        #expect(data.forecast(for: place, at: now) == nil)
+
+        let offline = try #require(await data.timeline { _, _ in throw URLError(.notConnectedToInternet) })
+        #expect(offline.snapshots.first?.best == nil)
+        #expect(offline.refresh <= Date.now.addingTimeInterval(3600))
+
+        var current = try forecast(fetchedAt: now)
+        current.hourly.time = (0..<72).map { WeatherForecast.hourStart(of: now).timeIntervalSince1970 + Double($0 - 8) * 3600 }
+        let timeline = try #require(await data.timeline { _, _ in current })
+        #expect(timeline.snapshots.first?.best != nil)
+        #expect(timeline.refresh == Date(timeIntervalSince1970: current.fetchedAt + WeatherForecast.refreshAge))
+        #expect(data.forecast(for: place)?.fetchedAt == current.fetchedAt)
+    }
+
+    @Test func aClockCorrectionAllowsTheAppToReplaceTheWidgetsForecast() throws {
+        try withData { data in
+            let tomorrow = morning.addingTimeInterval(86_400)
+            let future = try forecast(fetchedAt: tomorrow)
+            let current = try forecast(fetchedAt: morning)
+            #expect(data.publish(place, forecast: future, now: tomorrow))
+            #expect(data.publish(place, forecast: current, now: morning))
+            #expect(!data.publish(place, forecast: future, now: morning))
+            #expect(data.forecast(for: place, at: morning)?.fetchedAt == current.fetchedAt)
+        }
+    }
+
     @Test func unreadableRulesKeepTheWidgetsPlace() throws {
         var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(place)) as? [String: Any])
         fields["scoringRules"] = ["unknown": true]
@@ -217,23 +251,24 @@ struct WidgetTests {
     @Test func theAppHandsOverOnlyWhatChanged() throws {
         try withData { data in
             let old = try forecast(fetchedAt: morning)
-            #expect(data.publish(place, forecast: old))
-            #expect(!data.publish(place, forecast: old))
+            #expect(data.publish(place, forecast: old, now: morning))
+            #expect(!data.publish(place, forecast: old, now: morning))
             #expect(data.place == place)
-            #expect(data.forecast(for: place)?.fetchedAt == old.fetchedAt)
+            #expect(data.forecast(for: place, at: morning)?.fetchedAt == old.fetchedAt)
 
             // The widget loaded a newer one itself: the app's older one does not replace it.
-            let newer = try forecast(fetchedAt: morning.addingTimeInterval(600))
-            data.save(newer)
-            #expect(!data.publish(place, forecast: old))
-            #expect(data.forecast(for: place)?.fetchedAt == newer.fetchedAt)
+            let later = morning.addingTimeInterval(600)
+            let newer = try forecast(fetchedAt: later)
+            #expect(data.publish(place, forecast: newer, now: later))
+            #expect(!data.publish(place, forecast: old, now: later))
+            #expect(data.forecast(for: place, at: later)?.fetchedAt == newer.fetchedAt)
 
             // Another place never shows the first one's weather.
             var moved = place
             moved.latitude = 41
-            #expect(data.publish(moved, forecast: nil))
-            #expect(data.forecast(for: moved) == nil)
-            #expect(!data.publish(moved, forecast: old))
+            #expect(data.publish(moved, forecast: nil, now: later))
+            #expect(data.forecast(for: moved, at: later) == nil)
+            #expect(!data.publish(moved, forecast: old, now: later))
         }
     }
 }

@@ -15,10 +15,17 @@ struct ForecastCache {
         return saved
     }
 
+    /// A clock correction can put a saved forecast in the future. It must not
+    /// hide a valid download or stand in for a nearby place.
+    func all(at now: Date) -> [String: WeatherForecast] {
+        all().filter { $0.value.fetchedAt <= now.timeIntervalSince1970 }
+    }
+
     /// The widgets load forecasts too. The scores and alerts then use the same one.
-    func adopt(_ forecast: WeatherForecast?) {
-        guard let forecast, forecast.fetchedAt > all()[forecast.cacheKey]?.fetchedAt ?? 0 else { return }
-        save(forecast)
+    func adopt(_ forecast: WeatherForecast?, now: Date = .now) {
+        guard let forecast, forecast.fetchedAt <= now.timeIntervalSince1970,
+              forecast.fetchedAt > (all(at: now)[forecast.cacheKey]?.fetchedAt ?? 0) else { return }
+        save(forecast, now: now)
     }
 
     func save(_ forecast: WeatherForecast, now: Date = Date()) {

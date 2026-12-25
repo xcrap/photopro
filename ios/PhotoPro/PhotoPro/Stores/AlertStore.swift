@@ -61,6 +61,7 @@ final class AlertStore {
     @ObservationIgnored private var refreshes = 0
     /// The latest refresh that actually changed the pending notifications.
     @ObservationIgnored private var scheduledRefresh = 0
+    @ObservationIgnored private var countdownRefresh: Task<Void, Never>?
 
     /// Forecasts loaded at once.
     private static let downloads = 4
@@ -170,7 +171,8 @@ final class AlertStore {
         // Until the new place's time zone is known, the alerts already waiting stay.
         guard isActive, let shown = context.current else { return }
         let settings = settings
-        var current = place(shown, savedID: nil)
+        let forecasts = cache.all(at: now())
+        var current = place(shown, savedID: nil, forecasts: forecasts)
         /// Plans with the forecasts at hand and hands the plan to iOS.
         func apply(_ watched: [AlertPlace], catchUp: Bool) async {
             let planned = now()
@@ -188,7 +190,7 @@ final class AlertStore {
         if settings.goodLight {
             if settings.currentPlace { watched.append(current) }
             for saved in context.saved where settings.savedPlaceIDs.contains(saved.id) {
-                let place = place(saved, savedID: saved.id)
+                let place = place(saved, savedID: saved.id, forecasts: forecasts)
                 // The current place may be a saved one too: it counts once.
                 guard !watched.contains(where: { Self.key($0) == Self.key(place) }) else { continue }
                 watched.append(place)
@@ -201,14 +203,15 @@ final class AlertStore {
                 guard !isOutdated() else { return }
                 // A faster foreground request may have refreshed any of these places while the
                 // slowest one loaded. Keep the latest forecast for both the cache and this plan.
-                let saved = cache.all()
                 let finished = now()
+                let saved = cache.all(at: finished)
                 for index in watched.indices {
                     let key = Self.key(watched[index])
-                    if let latest = saved[key] { watched[index].forecast = latest }
-                    guard let fresh = loaded[index], fresh.cacheKey == key else { continue }
-                    if let latest = watched[index].forecast, latest.fetchedAt <= finished.timeIntervalSince1970,
-                       latest.fetchedAt >= fresh.fetchedAt { continue }
+                    // A clock correction during the download can also invalidate the old copy.
+                    watched[index].forecast = saved[key]
+                    guard let fresh = loaded[index], fresh.cacheKey == key,
+                          fresh.fetchedAt <= finished.timeIntervalSince1970 else { continue }
+                    if let latest = watched[index].forecast, latest.fetchedAt >= fresh.fetchedAt { continue }
                     cache.save(fresh, now: finished)
                     watched[index].forecast = fresh
                 }
@@ -264,14 +267,34 @@ final class AlertStore {
     /// Plans the countdowns of the coming days and removes those that are over or of another place.
     /// - Parameter inBackground: iOS does not let the app plan new ones then.
     func refreshCountdown(_ context: Context, inBackground: Bool = false, now: Date = Date()) async {
-        guard readStored() else { return }
+        guard !Task.isCancelled, readStored() else { return }
+        // An ActivityKit removal already in progress can finish even after cancellation.
+        // Let it finish before the next refresh reads the activities and dismissal history.
+        let previous = countdownRefresh
+        previous?.cancel()
+        let refresh = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await applyCountdown(context, inBackground: inBackground, now: now)
+        }
+        countdownRefresh = refresh
+        await withTaskCancellationHandler {
+            await refresh.value
+        } onCancel: {
+            refresh.cancel()
+        }
+        if countdownRefresh == refresh { countdownRefresh = nil }
+    }
+
+    private func applyCountdown(_ context: Context, inBackground: Bool, now: Date) async {
         isCountdownAllowed = countdowns.isAvailable
         var wanted: [GoldenHourCountdown] = []
         if settings.countdown {
             // Until the new place's time zone is known, the countdowns already waiting stay.
             guard let shown = context.current else { return }
             wanted = GoldenHourCountdown.upcoming(
-                at: place(shown, savedID: nil), mornings: settings.morningCountdown, format: context.timeFormat, now: now
+                at: place(shown, savedID: nil, forecasts: cache.all(at: now)),
+                mornings: settings.morningCountdown, format: context.timeFormat, now: now
             )
         }
         let planned = countdowns.planned
@@ -285,19 +308,27 @@ final class AlertStore {
         // One that is gone although its time has not passed was swiped away: it does not come back. One
         // taken away here does, when its place is shown again.
         var starts = settings.countdown ? (try? StoredData.value(forKey: Self.countdownKey, in: defaults, file: file)) as? [Date] ?? [] : []
-        starts.removeAll { start in
-            start < now.addingTimeInterval(-86_400) || outdated.contains { abs($0.golden.start.timeIntervalSince(start)) < 60 }
-        }
-        defaults.set(starts, forKey: Self.countdownKey)
+        starts.removeAll { $0 < now.addingTimeInterval(-86_400) }
         // Those with a successor go once that is planned.
         var replaced = outdated.filter { old in wanted.contains(where: old.isNear) }
-        for countdown in outdated where !replaced.contains(countdown) { await countdowns.remove(countdown) }
+        for countdown in outdated where !replaced.contains(countdown) {
+            guard !Task.isCancelled else { break }
+            await countdowns.remove(countdown)
+            // A move can be interrupted between removals. Keep tracking any activity
+            // still on the phone so a later swipe is remembered.
+            starts.removeAll { abs(countdown.golden.start.timeIntervalSince($0)) < 60 }
+        }
+        defaults.set(starts, forKey: Self.countdownKey)
         for countdown in planned where countdown.golden.start <= now && !outdated.contains(countdown) {
+            guard !Task.isCancelled else { break }
             await countdowns.followToEnd(countdown)
         }
-        guard !inBackground else { return }
+        guard !inBackground, !Task.isCancelled else { return }
 
+        // A nearby replacement may share its predecessor's start time.
+        starts.removeAll { start in replaced.contains { abs($0.golden.start.timeIntervalSince(start)) < 60 } }
         for countdown in wanted where !planned.contains(where: { covers($0, countdown) }) {
+            guard !Task.isCancelled else { break }
             let known = starts.contains { abs($0.timeIntervalSince(countdown.golden.start)) < 60 }
             guard !known || countdown.appears > now else { continue }
             let old = replaced.first(where: countdown.isNear)
@@ -305,11 +336,13 @@ final class AlertStore {
             if !isPlanned, !Task.isCancelled, let old {
                 // iOS allows only so many at once.
                 await countdowns.remove(old)
+                replaced.removeAll { $0 == old }
+                guard !Task.isCancelled else { break }
                 isPlanned = countdowns.plan(countdown, now: now)
             }
             guard isPlanned else { break }
             if !known { starts.append(countdown.golden.start) }
-            if let old {
+            if let old, replaced.contains(old) {
                 await countdowns.remove(old)
                 replaced.removeAll { $0 == old }
             }
@@ -325,11 +358,11 @@ final class AlertStore {
         LocationKey.make(latitude: place.latitude, longitude: place.longitude)
     }
 
-    private func place(_ saved: SavedLocation, savedID: String?) -> AlertPlace {
+    private func place(_ saved: SavedLocation, savedID: String?, forecasts: [String: WeatherForecast]) -> AlertPlace {
         AlertPlace(
             savedPlaceID: savedID, name: saved.name, latitude: saved.latitude, longitude: saved.longitude,
             timeZoneIdentifier: saved.timeZoneIdentifier,
-            forecast: cache.all()[LocationKey.make(latitude: saved.latitude, longitude: saved.longitude)]
+            forecast: forecasts[saved.key]
         )
     }
 

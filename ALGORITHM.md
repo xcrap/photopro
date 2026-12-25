@@ -10,7 +10,7 @@ All "local" times and calendar days use the **location's** time zone, not the de
 | Rule | Value |
 |------|-------|
 | Location time zone | First available: (1) the zone found from the coordinates by reverse geocoding, a searched place's time zone or a saved location's; (2) the IANA `timezone` returned by Open-Meteo (`timezone=auto`) |
-| Saved locations | Persist only a zone of kind (1); the forecast's zone is never copied onto a saved location |
+| Saved locations | Persist only a zone of kind (1). Saving and renaming use the exact pin coordinates. Nearby pins can share a forecast and time zone while having separate names and skylines. |
 | Provisional | After a move of less than 20 km, the zone found for the previous coordinates stays until (1) or (2) is known for the new ones. A provisional zone is not saved with a place and is not kept through a second move. If reverse geocoding finds no zone and no forecast has arrived, the provisional zone stays and Home warns that the time zone is not confirmed. A lookup that found nothing is tried again when the app opens and when the connection returns. |
 | Fallback | Device time zone (only until one of the above is known) |
 | While resolving | When no zone is known and reverse geocoding is still running, the annual alignment scan waits and Home does not warn about device time |
@@ -258,6 +258,8 @@ The Moon comes from Meeus, *Astronomical Algorithms* (2nd ed.), implemented once
 - **Weather evening:** a full moon is scored at the 22:00 local nearest its instant, which is on the evening before when the moon is full before 10:00. When that hour is over, it is scored at 22:00 on its own date if that is still ahead, and otherwise has no weather score. The card names the date when the evening is not the full moon's own.
 
 ### The night of a full moon
+
+The Moon counts as up while its upper limb is above the apparent horizon, matching the listed moonrise and moonset. Position readouts use the centre.
 
 - A full moon belongs to the night that holds the 22:00 local nearest its instant, named by the date on which that night starts. The full moon of 24 December 2026, 01:28 UTC, belongs to the evening of the 23rd in New York.
 - Home and the Moon tab say "Full moon tonight" or "Supermoon tonight" on that date, if the Moon is above the horizon at any time between its noon and the next. Far north a summer full moon can stay down, and then they name the phase as on any other day. Home names the time of moonrise instead while it is still ahead. Live, they keep saying so after midnight until the Moon sets, also when it only rises after midnight, and at the latest until noon. The moonrise is the one between the noon that starts the night and the next. The Moon tab gives the time of the exact full moon while it is ahead, with the weekday when that is another date.
@@ -523,7 +525,7 @@ The app plans local notifications and iOS sends them. Every plan replaces the on
 - When a background forecast first supplies a missing local time zone, use it for the final golden hour and rare event plan in the same refresh.
 - Do not hand iOS an alert more than 1 minute past its time. Only one that iOS has taken counts as sent.
 - After a golden hour or rare event alert was sent, leave out the same one planned less than 30 minutes later, as after a small move of the place.
-- A tapped alert opens the place it names, also when that is no longer saved or shown. With GPS on, a position less than 20 km from it stays. Sunrise and sunset scores open the Sun track on the map. A night score opens the Moon track at the start of the selected window. A meteor alert opens the Night tab, on the day of its evening once that is past.
+- A tapped alert opens the exact pin it names, even if a nearby pin shares its forecast. A removed place uses the coordinates in the alert. For a current location alert with GPS on, a position less than 20 km from it stays. Sunrise and sunset scores open the Sun track on the map. A night score opens the Moon track at the start of the selected window. A meteor alert opens the Night tab, on the day of its evening once that is past.
 
 ### Good light
 
@@ -559,11 +561,11 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 2. Show each from 1 hour before its start, or at once when that has passed. iOS plays its alert then.
 3. Count down to the start, then to the end. The bar runs from 1 hour before to the end, with the golden hour as its brighter part.
 4. iOS draws it again only when its content goes stale: at the start of the golden hour, and at the end if the app ran in between.
-5. Plan again when the app opens and when the place or a setting changes. iOS accepts new ones only while the app is open. Starts less than 1 minute apart count as the same one, so a small move of the GPS position changes nothing. Until a new place's time zone is known, keep those already planned.
+5. Plan again when the app opens and when the place or a setting changes. If refreshes overlap, finish any removal already in progress before applying the latest plan. iOS accepts new ones only while the app is open. Starts less than 1 minute apart count as the same one, so a small move of the GPS position changes nothing. Until a new place's time zone is known, keep those already planned.
    - In the background, and while the new place's name is still being looked up, a planned one stays when it starts less than 5 minutes from that of the new place: an old name is better than no countdown.
    - Plan the new one before removing the one it replaces. If iOS refuses it because there are too many, remove the old one first and try again.
 6. Remove one that is over when the app opens or iOS runs it in the background, which the app asks for at the end of the golden hour. Until then a finished one can stay on screen.
-7. One that the user swiped away does not come back, unless the countdown is turned off and on. One that made way for another place comes back when its place is shown again.
+7. One that the user swiped away does not come back, unless the countdown is turned off and on. One that made way for another place comes back when its place is shown again. If a location change is interrupted, keep the start times of the countdowns that remain on the phone so a later swipe still counts.
 
 ## Widgets
 
@@ -746,8 +748,9 @@ Check against IMO's published peaks: Perseids 2024 (140.0°) 2024-08-12 13:43 UT
 - **Cache:** UserDefaults, 3-hour TTL.
   - Key = the **requested** coordinates rounded to 3 decimals. Open-Meteo snaps responses to its grid, so the coordinates it returns never match.
   - Keep every forecast of the last 24 hours, and older ones only among the 20 most recent. The alerts share this cache, so a place is loaded once, and one they loaded in the background shows as soon as the app opens.
+  - After a clock correction, ignore forecasts with a retrieval time in the future. A valid forecast can replace one immediately in the app or widget. Good light alerts check the forecast age both when planning and at the scheduled delivery time.
   - A location without an entry borrows the nearest saved forecast within 5 km that still has hours ahead. A borrowed forecast always counts as stale, says how far away its spot is, and is replaced as soon as a live one arrives. Its time zone is not used for the new location.
-- **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current.
+- **Refetch** whenever the current location changes. Ignore responses for a location that is no longer current. Every successful refresh resets the next check to account for the new forecast's expiry and the end of each shooting window.
 - **Connection back:** when the network returns while the app is active, run the automatic check 2 s later, and not within 30 s of the last request. It joins a request already in progress.
 - **Saved weather:** show the retrieval date and time in the location zone when stale or after a failed refresh, including on event scores and their breakdowns.
 - **Failed refresh:** with a cached forecast, warn that it is shown instead of live weather. The next automatic check clears the warning if the cache is still fresh; a new fetch also clears it. After a failed automatic fetch the next check comes within 30 minutes. A failed manual refresh does not reschedule the check already waiting, which comes when the scores change or the cache expires, at most an hour later.

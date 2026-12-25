@@ -168,6 +168,13 @@ struct GoodLightAlertTests {
         #expect(plan([AlertPlace(name: "None", latitude: 0, longitude: 0)]).isEmpty)
     }
 
+    @Test func aForecastFromTheFutureIsNotTrustedEvenForALaterAlert() throws {
+        let later = morning.addingTimeInterval(3600)
+        let future = try place({ isAfternoon($0) ? .colourful : .overcast }, fetchedAt: later)
+        #expect(plan([future], now: morning).isEmpty)
+        #expect(plan([future], now: later).first?.id == "goodLight-2026-12-22")
+    }
+
     @Test func aSentAlertIsNotRepeated() throws {
         let place = try place { isAfternoon($0) ? .colourful : .overcast }
         #expect(!plan([place], sent: ["2026-12-22"]).contains { $0.id == "goodLight-2026-12-22" })
@@ -569,8 +576,9 @@ struct AlertStoreTests {
     private func slowStore(
         _ defaults: UserDefaults, _ center: FakeCenter, _ loads: Loads = Loads(), now: Date, takes duration: Duration, limit: Duration = .seconds(20)
     ) -> AlertStore {
-        let started = Date()
-        return AlertStore(defaults: defaults, center: center, loadingLimit: limit) { latitude, longitude in
+        AlertStore(defaults: defaults, center: center, loadingLimit: limit) { latitude, longitude in
+            // Count only this download; the store can exist long before a simulated refresh starts.
+            let started = Date()
             await loads.add(latitude)
             try await loads.run(for: duration)
             return try makeForecast(
@@ -828,6 +836,13 @@ struct AlertStoreTests {
         }
         let removed = SavedLocation(id: "gone", name: "Lisbon", latitude: 38.72, longitude: -9.14, timeZoneIdentifier: "Europe/Lisbon")
         #expect(destination(target(beach, savedID: "beach"), from: here) == beach)
+        // A different pin can share the weather grid but sit on the other side of a cliff.
+        var nearbyPin = beach
+        nearbyPin.latitude += 0.0003
+        #expect(nearbyPin.key == beach.key)
+        #expect(destination(target(beach, savedID: "beach"), from: nearbyPin) == beach)
+        #expect(destination(target(beach, savedID: "beach"), from: nearbyPin, gps: true) == beach)
+        #expect(destination(target(beach), from: nearbyPin, gps: true) == nil)
         #expect(destination(target(removed, savedID: "gone"), from: here) == removed)
         #expect(destination(target(removed), from: here)?.name == "Lisbon")
         #expect(destination(target(here), from: here) == nil)

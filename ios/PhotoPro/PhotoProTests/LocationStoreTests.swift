@@ -391,6 +391,31 @@ struct LocationStoreTests {
         }
     }
 
+    @Test func nearbySavedSpotsKeepTheirOwnPinsAndNames() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let lat = 37.741012345678, lon = -25.675612345678
+            location.addSavedLocation(name: "Cabin", latitude: lat, longitude: lon, timeZoneIdentifier: "Atlantic/Azores")
+            let cabin = try #require(location.savedLocations.first)
+            location.useSavedLocation(cabin)
+            let nearby = lat + 0.0003
+            location.useMapPoint(latitude: nearby, longitude: lon)
+            #expect(location.coordinateKey == cabin.key && location.displayName == cabin.name)
+            #expect(!location.isSaved(latitude: nearby, longitude: lon))
+
+            location.updateSavedLocation(id: cabin.id, name: "Old cabin", latitude: lat, longitude: lon)
+            #expect(location.latitude == nearby && location.displayName == cabin.name)
+            location.addSavedLocation(name: "Deck", latitude: nearby, longitude: lon)
+            #expect(location.displayName == "Deck" && location.isSaved(latitude: nearby, longitude: lon))
+            location.addSavedLocation(name: "Gate", latitude: nearby, longitude: lon + 0.00005)
+            #expect(location.displayName == "Deck")
+
+            let restored = makeStore(defaults)
+            #expect(restored.latitude == nearby && restored.longitude == lon)
+            #expect(restored.savedLocations.first?.latitude == lat && restored.savedLocations.first?.longitude == lon)
+        }
+    }
+
     @Test func aSpotSavedWhileInUseShowsItsNewName() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)

@@ -9,7 +9,10 @@ struct MoonData: Sendable {
     /// Geocentric distance from the Meeus ephemeris (km).
     var distance: Double
     var emoji: String
+    /// Apparent altitude of the centre in degrees, for the position readout.
     var altitude: Double
+    /// The upper limb is above the horizon, matching the listed rise and set.
+    var isUp: Bool
     var azimuth: Double
     /// Degrees clockwise that the lit edge leans, seen from the place.
     var tiltAngle: Double

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ScoringPresetsPage: View {
     @Environment(SettingsStore.self) private var settings
+    @State private var optionsID: String?
     @State private var draft: ScoringPreset?
     @State private var deletion: ScoringPreset?
     @State private var resettingDefault = false
@@ -43,9 +44,10 @@ struct ScoringPresetsPage: View {
         } message: {
             Text("This restores all four scoring profiles and unlinks sunset from sunrise. Your other presets stay the same.")
         }
-        .confirmationDialog("Delete \(deletion?.name ?? "preset")?", isPresented: Binding(
+        .alert("Delete \(deletion?.name ?? "preset")?", isPresented: Binding(
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), titleVisibility: .visible, presenting: deletion) { preset in
+        ), presenting: deletion) { preset in
+            Button("Cancel", role: .cancel) {}
             Button("Delete Preset", role: .destructive) { settings.deletePreset(preset) }
         } message: { preset in
             if settings.activePreset.id == preset.id { Text("PhotoPro will become active again.") }
@@ -80,15 +82,8 @@ struct ScoringPresetsPage: View {
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("selectPreset.\(preset.name)")
 
-            Menu {
-                Button("Edit", systemImage: "pencil") { draft = preset }
-                Button("Duplicate", systemImage: "doc.on.doc") { draft = duplicate(preset) }
-                if preset.isStandard {
-                    Button("Reset to Original", systemImage: "arrow.counterclockwise", role: .destructive) { resettingDefault = true }
-                        .disabled(preset.rules == .standard)
-                } else {
-                    Button("Delete", systemImage: "trash", role: .destructive) { deletion = preset }
-                }
+            Button {
+                optionsID = preset.id
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.title3)
@@ -97,6 +92,19 @@ struct ScoringPresetsPage: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("Options for \(preset.name)")
             .accessibilityIdentifier("presetMenu.\(preset.name)")
+            .confirmationDialog(preset.name, isPresented: Binding(
+                get: { optionsID == preset.id }, set: { if !$0 { optionsID = nil } }
+            ), titleVisibility: .visible) {
+                Button("Edit") { draft = preset }
+                Button("Duplicate") { draft = duplicate(preset) }
+                if preset.isStandard {
+                    Button("Reset to Original", role: .destructive) { resettingDefault = true }
+                        .disabled(preset.rules == .standard)
+                } else {
+                    Button("Delete", role: .destructive) { deletion = preset }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 
@@ -154,6 +162,7 @@ private struct ScoringEditor: View {
                 Section {
                     if typeSize >= .xxLarge {
                         profilePicker.pickerStyle(.menu)
+                            .accessibilityIdentifier("scoringProfile")
                     } else {
                         profilePicker.pickerStyle(.segmented)
                     }

@@ -466,6 +466,33 @@ struct WeatherWarningTests {
         }
     }
 
+    @Test func aClockCorrectionLetsTheAppAdoptTheWidgetsValidForecast() async throws {
+        try await withSavedForecasts([]) { defaults in
+            let now = try Date("2026-12-22T14:00:00Z", strategy: .iso8601)
+            let tomorrow = now.addingTimeInterval(86_400)
+            var current = try WeatherService.decodeForecast(try forecastBody(), latitude: 37.75, longitude: -25.67)
+            current.fetchedAt = now.timeIntervalSince1970
+            current.hourly.time = [tomorrow.timeIntervalSince1970]
+            var future = current
+            future.fetchedAt = tomorrow.timeIntervalSince1970
+            let cache = ForecastCache(defaults: defaults)
+            let store = WeatherStore(defaults: defaults)
+            cache.save(future, now: tomorrow)
+            store.prepare(latitude: 37.75, longitude: -25.67, timeZone: nil, now: tomorrow)
+            #expect(store.forecast?.fetchedAt == future.fetchedAt)
+            let nearby = WeatherStore(defaults: defaults)
+            nearby.prepare(latitude: 37.747, longitude: -25.67, timeZone: nil, now: now)
+            #expect(nearby.forecast == nil)
+
+            cache.adopt(current, now: now)
+            cache.adopt(future, now: now)
+            #expect(cache.all()[current.cacheKey]?.fetchedAt == current.fetchedAt)
+            store.prepare(latitude: 37.75, longitude: -25.67, timeZone: nil, now: now)
+            #expect(store.forecast?.fetchedAt == current.fetchedAt)
+            #expect(!store.isStale)
+        }
+    }
+
     @Test func forecastsOfTheLastDayNeverPushEachOtherOut() async throws {
         let now = Date()
         func forecast(_ index: Int, hoursOld: Double) throws -> WeatherForecast {

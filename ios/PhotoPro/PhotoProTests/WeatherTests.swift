@@ -231,6 +231,28 @@ struct WeatherTests {
         #expect([nil, 12, 25, 50, 100].map(result) == [100, 100, 100, 97, 90])
     }
 
+    @Test func aNightMeanAtTheRainThresholdStillWarns() {
+        func summary(_ rain: [Double]) -> String {
+            score(.night, hour(rain: rain.reduce(0, +) / Double(rain.count))).summary
+        }
+        #expect(summary([0.3, 0.3, 0]) == "Light rain or snow is possible")
+        #expect(summary([0.7, 1.4, 0.9]) == "Rain or snow may spoil the shoot")
+        #expect(summary([0.19999]) == "Mostly clear with light wind")
+        #expect(summary([0.99999]) == "Light rain or snow is possible")
+    }
+
+    @Test func theSunsetSummaryHonorsExactPointLosses() {
+        // 4.2 + 8.4 + 2.4 is exactly the 15 point cutoff. A tenth more falls outside it.
+        let edge = score(.sunset, hour(wind: 17.2, low: 7, high: 41))
+        #expect(edge.score == 85)
+        #expect(edge.summary == "Light wind and high clouds favor sunset color")
+        #expect(score(.sunset, hour(wind: 17.5, low: 7, high: 41)).summary == "Few high clouds to catch sunset color")
+
+        // At 7.8 points each, wind does not cost more than the lower clouds.
+        #expect(score(.sunset, hour(wind: 33.4, low: 13, high: 55)).summary == "High clouds favor sunset color")
+        #expect(score(.sunset, hour(wind: 33.7, low: 13, high: 55)).summary == "Wind may shake a long lens")
+    }
+
     @Test func windNeverOutvotesTheSky() {
         // New York, 25 and 27 December 2026: clear with 32 km/h against overcast and calm.
         let clear = score(.sunset, hour(wind: 31.9, low: 5, gusts: 53.6, rain: 0))
