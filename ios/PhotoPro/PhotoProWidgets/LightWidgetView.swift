@@ -51,6 +51,7 @@ private struct PlaceName: View {
 
     var body: some View {
         Text(snapshot.place.name)
+            .privacySensitive()
             .font(.caption2)
             .foregroundStyle(Theme.mutedForeground)
             .lineLimit(1)

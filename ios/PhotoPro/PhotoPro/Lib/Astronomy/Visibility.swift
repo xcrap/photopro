@@ -28,14 +28,13 @@ enum Visibility {
         90 - abs(userLatitude - objectDeclination)
     }
 
-    /// The highest altitude an object reaches in the darkest part of the night around `date`, or nil
-    /// when the Sun never gets below −6°. The Sun moves only about 1° a day through the stars, so
-    /// one position stands for the night and the longitude does not matter.
+    /// The highest altitude an object reaches in the darkest part of the night, or nil when the Sun
+    /// never gets below −6°. One Sun position stands for the night.
     static func getMaxAltitudeInDarkness(
-        userLatitude: Double, objectRightAscension: Double, objectDeclination: Double, date: Date
+        userLatitude: Double, objectRightAscension: Double, objectDeclination: Double,
+        sun: (rightAscension: Double, declination: Double)
     ) -> (altitude: Double, darkness: NightDarkness)? {
         let rad = Double.pi / 180
-        let sun = SolarLongitude.getSunEquatorial(date)
         let latitude = userLatitude * rad
         // The Sun's hour angle when the object is highest.
         let transit = objectRightAscension - sun.rightAscension

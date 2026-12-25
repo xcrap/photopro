@@ -86,12 +86,14 @@ struct GoldenHour: Codable, Hashable, Sendable {
         case .allDay:
             guard let start = times.goldenHourMorningStart, let end = times.goldenHourEnd else { return nil }
             return GoldenHour(start: start, end: end, crossing: times.sunset, isMorning: false)
-        case .throughTheNight:
-            guard let start = times.goldenHourStart,
+        case .throughTheNight, .morningAndEvening:
+            // On the first bright night the Sun still rose through −4° this morning.
+            // What matters now is whether it crosses −4° again this evening.
+            guard times.goldenHourEnd == nil, let start = times.goldenHourStart,
                   let end = days.compactMap(\.goldenHourMorningEnd).filter({ $0 > start }).min(),
                   end.timeIntervalSince(start) < 86_400 else { return nil }
             return GoldenHour(start: start, end: end, crossing: times.sunset, isMorning: false)
-        case .morningAndEvening, .allDayAndNight, .none:
+        case .allDayAndNight, .none:
             return nil
         }
     }

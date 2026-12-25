@@ -10,15 +10,21 @@ struct AlertPlace: Sendable {
     /// `nil` until known: the forecast's zone counts then.
     var timeZoneIdentifier: String?
     var forecast: WeatherForecast?
+    var fallbackTimeZoneIdentifier: String? = nil
 
-    var timeZone: TimeZone {
-        timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? forecast?.timeZone ?? .current
+    /// Overrides the visible name for unnamed GPS positions. The route keeps the original name.
+    var publicLabel: String?
+    var publicName: String { publicLabel ?? SavedLocation.publicName(name) }
+
+    var placeTimeZone: TimeZone? {
+        .forPlace(verified: timeZoneIdentifier, forecast: forecast, fallback: fallbackTimeZoneIdentifier)
     }
+    var timeZone: TimeZone { placeTimeZone ?? .current }
 
     func target(_ page: AlertTarget.Page, at time: Date) -> AlertTarget {
         AlertTarget(page: page, time: time, savedPlaceID: savedPlaceID, place: SavedLocation(
             id: savedPlaceID ?? "current", name: name, latitude: latitude, longitude: longitude, timeZoneIdentifier: timeZoneIdentifier
-        ))
+        ), eveningTimeZoneIdentifier: page == .night ? placeTimeZone?.identifier : nil)
     }
 }
 
@@ -119,7 +125,7 @@ enum AlertPlanner {
         } else {
             "Golden hour starts at"
         }
-        return "\(start) \(time) in \(place.name). \(window.conditions.summary)."
+        return "\(start) \(time) in \(place.publicName). \(window.conditions.summary)."
     }
 
     // MARK: - Rare events
@@ -130,7 +136,7 @@ enum AlertPlanner {
         let alerts = (eclipses(at: place, now: now) + meteorNights(at: place, format: format, now: now) + supermoons(at: place, now: now))
             .flatMap { event -> [PlannedAlert] in
                 let time = Formatting.formatTime(event.start, format: format, timeZone: place.timeZone)
-                let body = "\(event.verb) at \(time) in \(place.name).\(event.detail.isEmpty ? "" : " ")\(event.detail)"
+                let body = "\(event.verb) at \(time) in \(place.publicName).\(event.detail.isEmpty ? "" : " ")\(event.detail)"
                 let dayBefore = AstroDateHelper.addDays(-1, to: AstroDateHelper.localNoon(for: event.day, in: place.timeZone), in: place.timeZone)
                 return [
                     clock(dayBeforeHour, on: dayBefore, in: place.timeZone).map {
@@ -188,22 +194,30 @@ enum AlertPlanner {
 
     private static func meteorNights(at place: AlertPlace, format: TimeFormat, now: Date) -> [RareEvent] {
         MeteorCalculator.getUpcomingMeteorShowers(
-            fromDate: now, months: 12, userLatitude: place.latitude, timeZone: place.timeZone, includingRecentPeaks: true
+            fromDate: now, months: 12, userLatitude: place.latitude, longitude: place.longitude,
+            timeZone: place.timeZone, includingRecentPeaks: true
         )
         .filter { $0.zhr >= minimumMeteorRate && $0.maxRadiantAltitude != nil }
-        .map { shower in
+        .compactMap { shower in
             let night = MeteorCalculator.nightNearPeak(of: shower, longitude: place.longitude)
             let evening = SunCalculator.getSunTimes(date: night.evening, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone)
+            let id = "meteors-\(shower.name)-\(Formatting.string(from: night.evening, pattern: "yyyy-MM-dd", timeZone: place.timeZone))"
+            let rate = "Up to \(shower.zhr) meteors an hour under a perfect sky."
+            let target = place.target(.night, at: night.evening)
+            guard let dark = evening.nauticalDusk ?? evening.dusk else {
+                // In continuous darkness there is no dusk to announce. Use the actual peak.
+                guard let noon = evening.noonAltitude, noon < -6 else { return nil }
+                return RareEvent(
+                    id: id, tomorrow: "\(shower.name) peak tomorrow", soon: "\(shower.name) peak in 1 hour",
+                    day: shower.peakDate, verb: "The shower peaks", start: shower.peakDate, detail: rate, target: target
+                )
+            }
             let morning = SunCalculator.getSunTimes(date: night.morning, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone)
-            let dark = evening.nauticalDusk ?? evening.dusk ?? night.evening
             let light = morning.nauticalDawn ?? morning.dawn
             let until = light.map { " It stays dark until \(Formatting.formatTime($0, format: format, timeZone: place.timeZone))." } ?? ""
             return RareEvent(
-                id: "meteors-\(shower.name)-\(Formatting.string(from: night.evening, pattern: "yyyy-MM-dd", timeZone: place.timeZone))",
-                tomorrow: "\(shower.name) peak tomorrow night", soon: "\(shower.name) peak tonight",
-                day: night.evening, verb: "It gets dark", start: dark,
-                detail: "Up to \(shower.zhr) meteors an hour under a perfect sky.\(until)",
-                target: place.target(.night, at: night.evening)
+                id: id, tomorrow: "\(shower.name) peak tomorrow night", soon: "\(shower.name) peak tonight",
+                day: night.evening, verb: "It gets dark", start: dark, detail: rate + until, target: target
             )
         }
     }
@@ -247,7 +261,7 @@ enum AlertPlanner {
             return PlannedAlert(
                 id: "goldenHour-\(Formatting.string(from: day, pattern: "yyyy-MM-dd", timeZone: place.timeZone))",
                 fireDate: start.addingTimeInterval(-goldenHourLead), title: "Golden hour in 30 minutes",
-                body: "It starts at \(Formatting.formatTime(start, format: format, timeZone: place.timeZone)) in \(place.name)\(until).",
+                body: "It starts at \(Formatting.formatTime(start, format: format, timeZone: place.timeZone)) in \(place.publicName)\(until).",
                 target: place.target(.sun, at: start)
             )
         }

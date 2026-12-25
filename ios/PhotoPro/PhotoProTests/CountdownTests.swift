@@ -56,6 +56,13 @@ struct CountdownTests {
         )
     }
 
+    @Test func anOldCoordinateLabelIsNeverPublishedInActivityAttributes() throws {
+        var pin = newYork
+        pin.name = "40.7130°, −74.0060°"
+        let first = try #require(upcoming(pin, now: morning).first)
+        #expect(first.attributes.placeName == "Selected location")
+    }
+
     @Test func theComingEveningsArePlannedAndMorningsOnRequest() throws {
         let evenings = upcoming(newYork, now: morning)
         #expect(evenings.count == 3)
@@ -277,7 +284,7 @@ struct CountdownTests {
 private struct NoAlertCenter: AlertCenter {
     func isAllowed() async -> Bool? { nil }
     func askPermission() async -> Bool { false }
-    func schedule(_ alerts: [PlannedAlert]) async -> [PlannedAlert] { [] }
+    func schedule(_ alerts: [PlannedAlert], preserving events: PendingEvents?) async -> Set<String> { [] }
 }
 
 /// A saved forecast gives a new place its time zone in the same frame, as `WeatherSync` does.

@@ -75,9 +75,10 @@ struct AlignmentTests {
     @Test func liveModeKeepsAnAlignmentUntilFifteenMinutesAfterItEnds() async throws {
         let zone = try #require(TimeZone(identifier: "America/Anchorage"))
         // After midnight the live query is for 18 July, while the pair belongs to 17 July.
-        let query = OpportunityQuery(day: try Date("2027-07-18T20:00:00Z", strategy: .iso8601), coordinateKey: "fairbanks", zone: zone)
+        let pin = TerrainKey(latitude: fairbanks.lat, longitude: fairbanks.lon)
+        let query = OpportunityQuery(day: try Date("2027-07-18T20:00:00Z", strategy: .iso8601), place: pin, zone: zone)
         let store = OpportunityStore()
-        await store.load(query, latitude: fairbanks.lat, longitude: fairbanks.lon)
+        await store.load(query)
         let all = try #require(store.upcoming(for: query, from: query.start.addingTimeInterval(-86_400), live: true))
         let event = try #require(fairbanksPair(in: all).first)
         let start = min(event.moonTime, event.sunTime)
@@ -94,19 +95,47 @@ struct AlignmentTests {
     }
 
     @MainActor
+    @Test func nearbyPinsInOneWeatherCellUseTheirOwnMoonsetOnTheMap() async throws {
+        let suite = "AlignmentTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let location = LocationStore(defaults: defaults, usesGPS: false, reverseGeocode: { _, _ in nil })
+        let zone = try #require(TimeZone(identifier: "America/Anchorage"))
+        let plan = PlanningStore(now: try Date("2027-06-20T20:00:00Z", strategy: .iso8601))
+        let store = OpportunityStore()
+        location.setLocation(lat: 64.83951, lon: -147.72049, timeZoneIdentifier: zone.identifier)
+        let first = OpportunityQuery(location: location, plan: plan)
+        let weatherKey = location.coordinateKey
+        await store.load(first)
+        let earlierScan = try #require(store.upcoming(for: first, from: first.start, live: false)?.first)
+
+        location.setLocation(lat: 64.84049, lon: -147.71951, timeZoneIdentifier: zone.identifier)
+        let second = OpportunityQuery(location: location, plan: plan)
+        #expect(location.coordinateKey == weatherKey)
+        #expect(first != second)
+        #expect(store.upcoming(for: second, from: second.start, live: false) == nil)
+        await store.load(second)
+        let alignment = try #require(store.upcoming(for: second, from: second.start, live: false)?.first)
+        #expect(alignment.type == .moonsetSunrise)
+        #expect(alignment.moonTime != earlierScan.moonTime)
+        let ray = PlannerRays.position(.moon, at: alignment.moonTime, lat: location.latitude, lon: location.longitude)
+        #expect(ray.onHorizon && !ray.isDashed)
+    }
+
+    @MainActor
     @Test func aNewDayShowsTheLastScanUntilItsOwnScanFinishes() async throws {
         let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
-        let key = "ponta-delgada"
+        let pin = TerrainKey(latitude: 37.741, longitude: -25.67)
         let noon = try Date("2027-01-21T13:00:00Z", strategy: .iso8601)
-        let today = OpportunityQuery(day: noon, coordinateKey: key, zone: zone)
-        let tomorrow = OpportunityQuery(day: AstroDateHelper.addDays(1, to: noon, in: zone), coordinateKey: key, zone: zone)
+        let today = OpportunityQuery(day: noon, place: pin, zone: zone)
+        let tomorrow = OpportunityQuery(day: AstroDateHelper.addDays(1, to: noon, in: zone), place: pin, zone: zone)
         // The 30-second clock tick keeps the query, so it never starts another scan.
-        #expect(OpportunityQuery(day: noon.addingTimeInterval(30), coordinateKey: key, zone: zone) == today)
+        #expect(OpportunityQuery(day: noon.addingTimeInterval(30), place: pin, zone: zone) == today)
         #expect(tomorrow != today)
 
         let store = OpportunityStore()
         #expect(store.upcoming(for: today, from: today.start, live: false) == nil)
-        await store.load(today, latitude: 37.741, longitude: -25.67)
+        await store.load(today)
         let current = try #require(store.upcoming(for: today, from: today.start, live: false))
         let standIn = try #require(store.upcoming(for: tomorrow, from: tomorrow.start, live: false))
         #expect(!standIn.isEmpty)
@@ -114,22 +143,23 @@ struct AlignmentTests {
 
         // Another place, another time zone or an earlier day has no stand-in.
         let utc = try #require(TimeZone(identifier: "UTC"))
-        #expect(store.upcoming(for: OpportunityQuery(day: tomorrow.start, coordinateKey: "elsewhere", zone: zone),
+        let nearby = TerrainKey(latitude: 37.7411, longitude: -25.67)
+        #expect(store.upcoming(for: OpportunityQuery(day: tomorrow.start, place: nearby, zone: zone),
                                from: tomorrow.start, live: false) == nil)
-        #expect(store.upcoming(for: OpportunityQuery(day: tomorrow.start, coordinateKey: key, zone: utc),
+        #expect(store.upcoming(for: OpportunityQuery(day: tomorrow.start, place: pin, zone: utc),
                                from: tomorrow.start, live: false) == nil)
-        let yesterday = OpportunityQuery(day: AstroDateHelper.addDays(-1, to: noon, in: zone), coordinateKey: key, zone: zone)
+        let yesterday = OpportunityQuery(day: AstroDateHelper.addDays(-1, to: noon, in: zone), place: pin, zone: zone)
         #expect(store.upcoming(for: yesterday, from: yesterday.start, live: false) == nil)
 
         // A day far ahead waits for its own scan: this one covers little of the year after it.
         let nextWeek = OpportunityQuery(
-            day: AstroDateHelper.addDays(OpportunityStore.standInDays, to: noon, in: zone), coordinateKey: key, zone: zone)
+            day: AstroDateHelper.addDays(OpportunityStore.standInDays, to: noon, in: zone), place: pin, zone: zone)
         #expect(store.upcoming(for: nextWeek, from: nextWeek.start, live: false) != nil)
         let later = OpportunityQuery(
-            day: AstroDateHelper.addDays(OpportunityStore.standInDays + 1, to: noon, in: zone), coordinateKey: key, zone: zone)
+            day: AstroDateHelper.addDays(OpportunityStore.standInDays + 1, to: noon, in: zone), place: pin, zone: zone)
         #expect(store.upcoming(for: later, from: later.start, live: false) == nil)
 
-        await store.load(tomorrow, latitude: 37.741, longitude: -25.67)
+        await store.load(tomorrow)
         let own = try #require(store.upcoming(for: tomorrow, from: tomorrow.start, live: false))
         #expect(own.prefix(standIn.count).map(\.id) == standIn.map(\.id))
     }
@@ -214,6 +244,22 @@ struct LightWindowTests {
         let noon = try #require(sun.noonAltitude)
         #expect(noon < 0 && noon > -0.833)
         #expect(sun.polarState == .alwaysUp)
+    }
+
+    @Test func theWidgetKeepsTheFirstOvernightGoldenHourAcrossMidnight() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        let place = WidgetPlace(name: "Reykjavik", latitude: reykjavik.lat, longitude: reykjavik.lon,
+                                timeZoneIdentifier: zone.identifier, timeFormat: .twentyFourHour)
+        let evening = try Date("2027-05-30T21:54:00Z", strategy: .iso8601)
+        let morning = try Date("2027-05-31T02:00:00Z", strategy: .iso8601)
+        let sun = LocalSunDay(day: PlannerDay(containing: evening, in: zone), lat: reykjavik.lat, lon: reykjavik.lon)
+        #expect(sun.solar.goldenHourMorningStart != nil && sun.solar.goldenHourEnd == nil)
+        let hour = try #require(LightSnapshot(place: place, forecast: nil, at: evening).golden)
+        #expect(hour.start == sun.solar.goldenHourStart)
+        #expect(hour.end == sun.tomorrow.solar.goldenHourMorningEnd)
+        #expect(hour.start < evening && hour.end > morning)
+        #expect(LightSnapshot(place: place, forecast: nil, at: morning).golden == hour)
+        #expect(LightSnapshot.instants(place: place, forecast: nil, from: evening).contains(hour.end))
     }
 
     /// Tromsø, spring 2026: on the one solar day after which the Sun no longer sinks to −4°, it rises

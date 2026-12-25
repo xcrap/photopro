@@ -68,8 +68,10 @@ struct NightTonightTab: View {
 
     @ViewBuilder
     private var shower: some View {
-        if let shower = MeteorCalculator.getNextMeteorShower(fromDate: plan.eventsStart(in: zone), userLatitude: location.latitude,
-                                                             timeZone: zone, includingRecentPeaks: true) {
+        if let shower = MeteorCalculator.getNextMeteorShower(
+            fromDate: plan.eventsStart(in: zone), userLatitude: location.latitude, longitude: location.longitude,
+            timeZone: zone, includingRecentPeaks: true
+        ) {
             ObservatoryHeading("Next meteor shower")
             Button(action: showMeteors) {
                 ObservatoryRow(shower.name, value: MeteorCalculator.nightLabel(for: shower, longitude: location.longitude, timeZone: zone),
@@ -78,7 +80,7 @@ struct NightTonightTab: View {
             }
             .buttonStyle(.plain)
             .observatoryPanel()
-            .accessibilityHint("Show meteor showers")
+            .accessibilityHint("Show the peak time and viewing conditions for \(shower.name)")
             .accessibilityIdentifier("nextShower")
         }
     }

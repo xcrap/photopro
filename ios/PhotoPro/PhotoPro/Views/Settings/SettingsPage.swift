@@ -80,7 +80,7 @@ struct SettingsPage: View {
                                 .coordinateField()
                             Button("Set") {
                                 if let coordinate = CoordinateInput.validated(latitude: manualLat, longitude: manualLon) {
-                                    locationStore.setLocation(lat: coordinate.latitude, lon: coordinate.longitude, name: "Manual")
+                                    locationStore.useManualCoordinates(latitude: coordinate.latitude, longitude: coordinate.longitude)
                                 }
                             }
                             .disabled(CoordinateInput.validated(latitude: manualLat, longitude: manualLon) == nil)

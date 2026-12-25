@@ -276,6 +276,18 @@ struct RareEventAlertTests {
         }
     }
 
+    @Test @MainActor func anEveningFromAForecastKeepsItsLocalDateWhenOpenedElsewhere() throws {
+        let evening = try #require(ISODate.parse("2027-08-13T03:59:00Z"))
+        let now = try #require(ISODate.parse("2027-08-13T08:45:00Z"))
+        let forecast = try makeForecast(latitude: 61.2, longitude: -149.9, zone: "America/Anchorage", from: evening, fetchedAt: evening) { _ in .overcast }
+        let place = AlertPlace(name: "Anchorage", latitude: 61.2, longitude: -149.9, forecast: forecast)
+        let target = try #require(AlertRouter.target(in: AlertRouter.userInfo(for: place.target(.night, at: evening))))
+        #expect(target.place?.timeZoneIdentifier == nil)
+        let plan = PlanningStore(now: now)
+        plan.showNight(of: target, in: .gmt, now: now)
+        #expect(plan.pinnedDay?.day == 12)
+    }
+
     @Test @MainActor func aTappedMeteorAlertShowsItsShowerFirst() throws {
         let alerts = plan(azores, "2027-07-01T12:00:00Z").filter { $0.id.hasPrefix("meteors-Perseids") }
         #expect(alerts.count == 2)
@@ -351,16 +363,17 @@ private final class FakeCenter: AlertCenter {
         allowed = allowed ?? answer
         return allowed!
     }
-    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert] {
+    func schedule(_ alerts: [PlannedAlert], preserving events: PendingEvents?) async throws -> Set<String> {
         guard !cancelBeforeScheduling else { throw CancellationError() }
         guard accepts else { return [] }
-        waiting = alerts
+        waiting = alerts + waiting.filter { events?.keeps($0.id, target: $0.target) == true }
+        let taken = Set(waiting.map(\.id))
         schedules += 1
         if let afterNextSchedule {
             self.afterNextSchedule = nil
             await afterNextSchedule()
         }
-        return alerts
+        return taken
     }
 }
 
@@ -402,6 +415,134 @@ struct AlertStoreTests {
 
     private func context(_ current: SavedLocation?, saved: [SavedLocation] = []) -> AlertStore.Context {
         .init(current: current, saved: saved, timeFormat: .twentyFourHour)
+    }
+
+    @Test func aNewForecastSupersedesOnlyProvisionalZonesInWidgetsAndAlerts() async throws {
+        try await withDefaults { defaults in
+            let location = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+            let settings = SettingsStore(defaults: defaults)
+            location.setGpsEnabled(false)
+            location.setLocation(lat: 38.88, lon: -7.16, name: "Elvas", timeZoneIdentifier: "Europe/Lisbon")
+            location.useManualCoordinates(latitude: 38.88, longitude: -6.97)
+            let forecast = try makeForecast(latitude: 38.88, longitude: -6.97, zone: "Europe/Madrid", from: midnight, fetchedAt: morning) { _ in .overcast }
+            let widget = WidgetPlace(location: location, settings: settings)
+            let decoded = try JSONDecoder().decode(WidgetPlace.self, from: JSONEncoder().encode(widget))
+            #expect(location.displayName.contains("°"))
+            #expect(decoded.name == "Selected location")
+            #expect(LightSnapshot(place: decoded, forecast: nil, at: morning).zone.identifier == "Europe/Lisbon")
+            #expect(LightSnapshot(place: decoded, forecast: forecast, at: morning).zone.identifier == "Europe/Madrid")
+            var legacy = widget
+            legacy.name = location.displayName
+            let restored = try JSONDecoder().decode(WidgetPlace.self, from: JSONEncoder().encode(legacy))
+            #expect(restored.name == decoded.name)
+
+            let center = FakeCenter()
+            let alerts = AlertStore(defaults: defaults, center: center) { _, _ in forecast }
+            await alerts.setOn(true)
+            alerts.update { $0.goldenHour = true; $0.rareEvents = false }
+            await alerts.refresh(.init(location: location, settings: settings), inBackground: true, now: morning)
+            let resolved = AlertPlace(name: "Selected location", latitude: 38.88, longitude: -6.97, timeZoneIdentifier: "Europe/Madrid")
+            let expected = try #require(AlertPlanner.goldenHours(at: resolved, format: settings.timeFormat, now: morning).first)
+            #expect(center.waiting.first?.body == expected.body)
+            #expect(center.waiting.allSatisfy { !$0.body.contains("°") })
+            let target = try #require(center.waiting.first?.target)
+            let destination = try #require(target.destination(saved: [], latitude: 40, longitude: -74, followsGPS: true))
+            let reopened = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+            reopened.useSavedLocation(destination)
+            #expect(reopened.displayName == location.displayName)
+
+            location.setLocation(lat: 38.88, lon: -6.97, name: "Verified", timeZoneIdentifier: "Europe/Lisbon")
+            let verified = WidgetPlace(location: location, settings: settings)
+            #expect(LightSnapshot(place: verified, forecast: forecast, at: morning).zone.identifier == "Europe/Lisbon")
+            await alerts.refresh(.init(location: location, settings: settings), inBackground: true, now: morning)
+            let fixed = AlertPlace(name: "Verified", latitude: 38.88, longitude: -6.97, timeZoneIdentifier: "Europe/Lisbon")
+            let pinned = try #require(AlertPlanner.goldenHours(at: fixed, format: settings.timeFormat, now: morning).first)
+            #expect(center.waiting.first?.body == pinned.body)
+        }
+    }
+
+    @Test func aLookupFinishingDuringTheDownloadOverridesTheForecast() async throws {
+        try await withDefaults { defaults in
+            let location = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+            location.setGpsEnabled(false)
+            location.setLocation(lat: 38.88, lon: -7.16, name: "Elvas", timeZoneIdentifier: "Europe/Lisbon")
+            location.useMapPoint(latitude: 38.88, longitude: -6.97)
+            let settings = SettingsStore(defaults: defaults)
+            let input = AlertStore.Context(location: location, settings: settings)
+            #expect(input.fallbackTimeZoneIdentifier == "Europe/Lisbon")
+            let center = FakeCenter()
+            let alerts = AlertStore(defaults: defaults, center: center) { latitude, longitude in
+                await location.setLocation(lat: latitude, lon: longitude, name: "Badajoz", timeZoneIdentifier: "Europe/Madrid")
+                return try makeForecast(latitude: latitude, longitude: longitude, zone: "Europe/Lisbon", from: midnight, fetchedAt: morning) { _ in .overcast }
+            }
+            await alerts.setOn(true)
+            alerts.update { $0.goldenHour = true; $0.rareEvents = false }
+            await alerts.refresh(input, inBackground: true, now: morning, resolvingWith: location)
+            let pin = AlertPlace(name: "Badajoz", latitude: 38.88, longitude: -6.97, timeZoneIdentifier: "Europe/Madrid")
+            let expected = try #require(AlertPlanner.goldenHours(at: pin, format: settings.timeFormat, now: morning).first)
+            #expect(center.waiting.first?.body == expected.body)
+        }
+    }
+
+    @Test func anOfflineRefreshKeepsCalendarAlertsOnlyForTheSamePin() async throws {
+        try await withDefaults { defaults in
+            let center = FakeCenter()
+            let alerts = store(defaults, center)
+            await alerts.setOn(true)
+            alerts.update {
+                $0.currentPlace = false
+                $0.savedPlaceIDs = [beach.id]
+                $0.rareEvents = false
+                $0.goldenHour = true
+            }
+            await alerts.refresh(context(here), inBackground: true, now: morning)
+            let original = center.waiting
+            #expect(original.count == AlertPlanner.goldenHourDays)
+            var unknown = here
+            unknown.timeZoneIdentifier = nil
+            await alerts.refresh(context(unknown, saved: [beach]), inBackground: true, now: morning)
+            #expect(center.waiting.contains { $0.target.savedPlaceID == beach.id })
+            #expect(center.waiting.filter { $0.id.hasPrefix("goldenHour") } == original)
+            unknown.latitude += 3
+            await alerts.refresh(context(unknown, saved: [beach]), inBackground: true, now: morning)
+            #expect(!center.waiting.contains { $0.id.hasPrefix("goldenHour") })
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func aColdBackgroundLaunchRefreshesSavedPlacesDuringTheLookup(resolves: Bool) async throws {
+        try await withDefaults { defaults in
+            let first = LocationStore(defaults: defaults, usesGPS: false) { _, _ in nil }
+            first.addSavedLocation(name: beach.name, latitude: beach.latitude, longitude: beach.longitude, timeZoneIdentifier: beach.timeZoneIdentifier)
+            first.useMapPoint(latitude: 37.741, longitude: -25.6756)
+            let location = LocationStore(defaults: defaults, usesGPS: false) { _, _ in
+                resolves ? .init(timeZoneIdentifier: "Atlantic/Azores", placeName: "Ponta Delgada") : nil
+            }
+            let settings = SettingsStore(defaults: defaults)
+            let input = AlertStore.Context(location: location, settings: settings)
+            #expect(input.isResolvingTimeZone)
+            let saved = try #require(input.saved.first)
+            let center = FakeCenter(), loads = Loads()
+            let alerts = store(defaults, center, loads)
+            await alerts.setOn(true)
+            alerts.update {
+                $0.currentPlace = false
+                $0.savedPlaceIDs = [saved.id]
+                $0.rareEvents = false
+                $0.goldenHour = true
+            }
+            await alerts.refresh(input, inBackground: true, now: morning, resolvingWith: location)
+            #expect(await loads.latitudes == [beach.latitude])
+            #expect(center.waiting.contains { $0.target.savedPlaceID == saved.id })
+            let golden = center.waiting.first { $0.id.hasPrefix("goldenHour") }
+            if resolves {
+                let pin = AlertPlace(name: "Ponta Delgada", latitude: 37.741, longitude: -25.6756, timeZoneIdentifier: "Atlantic/Azores")
+                let expected = try #require(AlertPlanner.goldenHours(at: pin, format: settings.timeFormat, now: morning).first)
+                #expect(golden?.body == expected.body)
+            } else {
+                #expect(golden == nil)
+            }
+        }
     }
 
     @Test func nothingHappensUntilTheUserTurnsAlertsOn() async throws {

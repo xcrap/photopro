@@ -64,9 +64,9 @@ enum Countdown {
         ]
     }
 
-    private static func meteorCandidate(now: Date, latitude: Double, timeZone: TimeZone) -> Candidate? {
+    private static func meteorCandidate(now: Date, latitude: Double, longitude: Double, timeZone: TimeZone) -> Candidate? {
         let shower = MeteorCalculator
-            .getUpcomingMeteorShowers(fromDate: now, months: 2, userLatitude: latitude, timeZone: timeZone)
+            .getUpcomingMeteorShowers(fromDate: now, months: 2, userLatitude: latitude, longitude: longitude, timeZone: timeZone)
             .first { shower in
                 let daysUntil = shower.peakDate.timeIntervalSince(now) / 86400
                 return shower.zhr >= meteorMinZhr && shower.maxRadiantAltitude != nil // nil: no dark sky at the peak
@@ -109,7 +109,7 @@ enum Countdown {
             candidates += sunCandidates(sun)
             candidates += moon.rises.map { (.moonrise, $0, nil) } + moon.sets.map { (.moonset, $0, nil) }
         }
-        if let meteor = meteorCandidate(now: now, latitude: latitude, timeZone: timeZone) {
+        if let meteor = meteorCandidate(now: now, latitude: latitude, longitude: longitude, timeZone: timeZone) {
             candidates.append(meteor)
         }
         return nearest(candidates, now: now)

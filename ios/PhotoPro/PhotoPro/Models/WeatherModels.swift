@@ -1,5 +1,14 @@
 import Foundation
 
+/// A forecast can supersede a provisional zone, but never a zone verified at the pin.
+extension TimeZone {
+    static func forPlace(verified: String?, forecast: WeatherForecast?, fallback: String?) -> TimeZone? {
+        verified.flatMap(TimeZone.init(identifier:))
+            ?? forecast.flatMap { TimeZone(identifier: $0.timezone) }
+            ?? fallback.flatMap(TimeZone.init(identifier:))
+    }
+}
+
 struct WeatherForecast: Codable, Sendable {
     /// The **requested** coordinates (Open-Meteo snaps its response to a grid, so those never match).
     var latitude: Double

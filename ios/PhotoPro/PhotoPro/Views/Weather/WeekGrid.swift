@@ -15,9 +15,9 @@ struct WeekGrid: View {
     private var isList: Bool { typeSize >= .xxLarge }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? Theme.spacingMD : Theme.spacingLG) {
+        VStack(alignment: .leading, spacing: compact ? Theme.spacingSM : Theme.spacingLG) {
             if let best = week.best { hero(best.day) }
-            VStack(spacing: isList ? Theme.spacingLG : 6) {
+            VStack(spacing: isList ? Theme.spacingLG : (compact ? 3 : 6)) {
                 if !isList { header }
                 ForEach(week.rows) { row in
                     if row.isUncertain, row.id == week.rows.first(where: \.isUncertain)?.id, row.id != week.rows.first?.id {
@@ -43,13 +43,17 @@ struct WeekGrid: View {
                     Text(moment.prefix(1).uppercased() + moment.dropFirst()).font(.title3.weight(.semibold))
                     Text(Formatting.formatDateTime(day.bestTime, format: settings.timeFormat, timeZone: zone))
                         .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.primary)
-                    Text(day.conditions.summary).font(.subheadline).foregroundStyle(Theme.mutedForeground)
+                    // Leave room for all seven rows on short screens. Conditions has the full summary.
+                    if !compact || isList {
+                        Text(day.conditions.summary).font(.subheadline).foregroundStyle(Theme.mutedForeground)
+                    }
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(compact ? Theme.spacingMD : Theme.spacingLG)
+            .padding(.horizontal, compact ? Theme.spacingMD : Theme.spacingLG)
+            .padding(.vertical, compact ? 6 : Theme.spacingLG)
             .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: Theme.radiusXL, style: .continuous))
             .contentShape(Rectangle())
         }

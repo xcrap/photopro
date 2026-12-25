@@ -118,11 +118,19 @@ struct EventTests {
     @Test func aShowerWithoutDarknessStaysListedButIsNotOffered() throws {
         let zone = try #require(TimeZone(identifier: "Arctic/Longyearbyen"))
         let now = try date("2027-07-20T10:00:00Z") // midnight sun, no Sun or Moon event for days
-        let listed = MeteorCalculator.getUpcomingMeteorShowers(fromDate: now, months: 12, userLatitude: 78.22, timeZone: zone)
+        let listed = MeteorCalculator.getUpcomingMeteorShowers(
+            fromDate: now, months: 12, userLatitude: 78.22, longitude: 15.65, timeZone: zone, includingRecentPeaks: true
+        )
         let perseids = try #require(listed.first)
         #expect(perseids.name == "Perseids")
         #expect(perseids.maxRadiantAltitude == nil)
-        #expect(MeteorCalculator.getNextMeteorShower(fromDate: now, userLatitude: 78.22, timeZone: zone)?.name == "Orionids")
+        let tonight = try #require(MeteorCalculator.getNextMeteorShower(
+            fromDate: now, userLatitude: 78.22, longitude: 15.65, timeZone: zone, includingRecentPeaks: true
+        ))
+        let featured = try #require(MeteorCalculator.nextVisibleIndex(in: listed))
+        #expect(tonight.name == "Orionids")
+        #expect(listed[featured].id == tonight.id)
+        #expect(listed.prefix(featured).map(\.name) == ["Perseids"])
         #expect(Countdown.getNextEvent(now: now, latitude: 78.22, longitude: 15.65, timeZone: zone)?.type != .meteorShower)
 
         // Reykjavik only gets nautical twilight, which is enough for bright Perseids.
@@ -130,6 +138,92 @@ struct EventTests {
         let morning = try date("2027-08-13T07:30:00Z")
         #expect(try shower("Perseids", latitude: 64.15)?.visibilityRating.hasPrefix("Twilight") == true)
         #expect(Countdown.getNextEvent(now: morning, latitude: 64.15, longitude: -21.94, timeZone: iceland)?.label == "Perseids")
+    }
+
+    @Test func aBrightLocalNightHasNoMeteorAlertOrCountdown() throws {
+        let now = try date("2027-07-20T10:00:00Z")
+        let place = AlertPlace(name: "Pin", latitude: 69.22, longitude: 19.29, timeZoneIdentifier: "Europe/Oslo")
+        // The peak-based estimate alone predicts darkness, but the actual night never reaches −6°.
+        let estimate = try #require(try shower("Perseids", latitude: place.latitude))
+        #expect(estimate.maxRadiantAltitude != nil)
+        let showers = MeteorCalculator.getUpcomingMeteorShowers(
+            fromDate: now, months: 12, userLatitude: place.latitude, longitude: place.longitude, timeZone: place.timeZone
+        )
+        let local = try #require(showers.first { $0.name == "Perseids" })
+        #expect(local.maxRadiantAltitude == nil)
+        let countdown = Countdown.getNextEvent(now: local.peakDate.addingTimeInterval(-15), latitude: place.latitude,
+                                               longitude: place.longitude, timeZone: place.timeZone)
+        #expect(countdown?.type != .meteorShower)
+        let alerts = AlertPlanner.rareEvents(at: place, format: .twentyFourHour, now: now)
+        #expect(!alerts.contains { $0.id.hasPrefix("meteors-Perseids-") })
+    }
+
+    @Test func aShortLocalTwilightRestoresTheShowerAndItsAlerts() throws {
+        let now = try date("2028-07-20T10:00:00Z")
+        let place = AlertPlace(name: "Pin", latitude: 69.35, longitude: 19.29, timeZoneIdentifier: "Europe/Oslo")
+        // At peak the estimate is too bright. The nearest local night reaches civil dusk after midnight.
+        let estimate = try #require(try shower("Perseids", latitude: place.latitude, year: 2028))
+        #expect(estimate.maxRadiantAltitude == nil)
+        let local = try #require(MeteorCalculator.getNextMeteorShower(
+            fromDate: now, userLatitude: place.latitude, longitude: place.longitude, timeZone: place.timeZone
+        ))
+        #expect(local.name == "Perseids")
+        #expect(local.visibilityRating.hasPrefix("Twilight"))
+        let night = MeteorCalculator.nightNearPeak(of: local, longitude: place.longitude)
+        let dusk = try #require(SunCalculator.getSunTimes(
+            date: night.evening, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone
+        ).dusk)
+        let dawn = try #require(SunCalculator.getSunTimes(
+            date: night.morning, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone
+        ).dawn)
+        #expect(AstroDateHelper.isSameDay(dusk, night.morning, in: place.timeZone))
+        #expect(abs(dawn.timeIntervalSince(dusk) / 60 - 39) < 1)
+        let countdown = Countdown.getNextEvent(now: local.peakDate.addingTimeInterval(-15), latitude: place.latitude,
+                                               longitude: place.longitude, timeZone: place.timeZone)
+        #expect(countdown?.label == "Perseids")
+        let alerts = AlertPlanner.rareEvents(at: place, format: .twentyFourHour, now: now)
+        let alert = try #require(alerts.first { $0.id == "meteors-Perseids-2028-08-12-hour" })
+        #expect(alert.fireDate == dusk.addingTimeInterval(-3600))
+    }
+
+    @Test(arguments: [(2027, 63.22, true), (2028, 63.35, false)])
+    func theTwilightRatingFollowsLocalNauticalDusk(year: Int, latitude: Double, twilight: Bool) throws {
+        let now = try date("\(year)-07-20T10:00:00Z")
+        let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
+        let showers = MeteorCalculator.getUpcomingMeteorShowers(
+            fromDate: now, months: 1, userLatitude: latitude, longitude: 19.29, timeZone: zone
+        )
+        let local = try #require(showers.first { $0.name == "Perseids" })
+        let night = MeteorCalculator.nightNearPeak(of: local, longitude: 19.29)
+        let sun = SunCalculator.getSunTimes(date: night.evening, lat: latitude, lon: 19.29, timeZone: zone)
+        #expect((sun.nauticalDusk == nil) == twilight)
+        #expect(local.visibilityRating.hasPrefix("Twilight") == twilight)
+    }
+
+    @Test func twilightMeteorAlertsUseTheRealCivilDusk() throws {
+        let now = try date("2027-07-20T10:00:00Z")
+        let place = AlertPlace(name: "Reykjavik", latitude: 64.15, longitude: -21.94, timeZoneIdentifier: "Atlantic/Reykjavik")
+        let alerts = AlertPlanner.rareEvents(at: place, format: .twentyFourHour, now: now)
+        let alert = try #require(alerts.first { $0.id == "meteors-Perseids-2027-08-12-hour" })
+        let sun = SunCalculator.getSunTimes(date: alert.target.time, lat: place.latitude, lon: place.longitude, timeZone: place.timeZone)
+        #expect(sun.nauticalDusk == nil)
+        #expect(sun.dusk == alert.fireDate.addingTimeInterval(3600))
+        #expect(alert.body.hasPrefix("It gets dark at 23:02"))
+    }
+
+    @Test func aMeteorShowerInContinuousDarknessAnnouncesItsPeakInsteadOfDusk() throws {
+        let now = try date("2027-01-01T12:00:00Z")
+        let place = AlertPlace(name: "Alert", latitude: 82.5, longitude: -62.33, timeZoneIdentifier: "America/Iqaluit")
+        let shower = try #require(MeteorCalculator.getNextMeteorShower(
+            fromDate: now, userLatitude: place.latitude, longitude: place.longitude, timeZone: place.timeZone
+        ))
+        #expect(shower.name == "Quadrantids")
+        let alerts = AlertPlanner.rareEvents(at: place, format: .twentyFourHour, now: now)
+            .filter { $0.id.hasPrefix("meteors-Quadrantids-") }
+        #expect(alerts.map(\.title) == ["Quadrantids peak tomorrow", "Quadrantids peak in 1 hour"])
+        #expect(alerts.allSatisfy { $0.body.hasPrefix("The shower peaks at ") && $0.target.page == .night })
+        #expect(alerts.first?.fireDate == (try date("2027-01-02T15:00:00Z")))
+        #expect(alerts.last?.fireDate == shower.peakDate.addingTimeInterval(-3600))
     }
 
     @Test func showersAreDatedByTheNightNearestTheirPeak() throws {

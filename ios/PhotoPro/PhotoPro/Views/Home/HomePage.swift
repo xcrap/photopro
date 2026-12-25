@@ -202,7 +202,8 @@ private struct UpcomingEventsList: View {
                                    icon: "moon.circle.fill", eventType: .fullMoon(full), evening: FullMoonNight.evening(of: full.date, in: zone)))
         }
         let showers = MeteorCalculator.getUpcomingMeteorShowers(
-            fromDate: reference, months: 12, userLatitude: location.latitude, timeZone: zone, includingRecentPeaks: true
+            fromDate: reference, months: 12, userLatitude: location.latitude, longitude: location.longitude,
+            timeZone: zone, includingRecentPeaks: true
         ).filter { $0.maxRadiantAltitude != nil }
         for meteor in showers {
             let evening = MeteorCalculator.nightNearPeak(of: meteor, longitude: location.longitude).evening

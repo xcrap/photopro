@@ -9,15 +9,18 @@ struct NightMeteorsTab: View {
         let zone = location.timeZone
         let showers = MeteorCalculator.getUpcomingMeteorShowers(
             fromDate: plan.eventsStart(in: zone), months: 12,
-            userLatitude: location.latitude, timeZone: zone, includingRecentPeaks: true
+            userLatitude: location.latitude, longitude: location.longitude, timeZone: zone, includingRecentPeaks: true
         )
 
-        if let next = showers.first {
+        if let index = MeteorCalculator.nextVisibleIndex(in: showers) ?? showers.indices.first {
+            let next = showers[index]
+            let later = showers.dropFirst(index + 1)
             VStack(alignment: .leading, spacing: 0) {
                 MeteorOverview(shower: next)
-                upcoming("Next showers", showers: showers.dropFirst().prefix(2))
+                upcoming("Next showers", showers: later.prefix(2))
                 MeteorPeakDetails(shower: next)
-                upcoming("Later showers", showers: showers.dropFirst(3))
+                upcoming("Earlier peaks without dark skies", showers: showers.prefix(index))
+                upcoming("Later showers", showers: later.dropFirst(2))
             }
         } else {
             ContentUnavailableView("No upcoming meteor showers", systemImage: "sparkles")
@@ -152,7 +155,7 @@ private struct MeteorPeakDetails: View {
                 Label("The peak falls in daylight or twilight here.", systemImage: "sun.horizon")
                     .foregroundStyle(Theme.sunAccent)
             }
-            if let forecast = weather.forecast,
+            if shower.maxRadiantAltitude != nil, let forecast = weather.forecast,
                let hour = WeatherScoring.nightNearPeak(forecast: forecast, shower: shower, now: plan.now, zone: zone) {
                 Text("Night forecast for \(Formatting.formatDateTime(hour.time, format: settings.timeFormat, timeZone: zone))")
                     .foregroundStyle(Theme.mutedForeground)

@@ -1,6 +1,19 @@
 import CoreLocation
 import UserNotifications
 
+/// A background refresh can update saved places before the current pin has a time zone.
+/// Leave its existing calendar reminders alone unless the user disabled them or moved.
+struct PendingEvents {
+    let pin: SavedLocation
+    let settings: AlertSettings
+
+    func keeps(_ id: String, target: AlertTarget?) -> Bool {
+        guard !id.hasPrefix("goodLight-"), let target, target.savedPlaceID == nil,
+              target.place?.latitude == pin.latitude, target.place?.longitude == pin.longitude else { return false }
+        return id.hasPrefix("goldenHour-") ? settings.goldenHour : settings.rareEvents
+    }
+}
+
 /// iOS's notifications, as `AlertStore` needs them. The tests use one of their own.
 @MainActor
 protocol AlertCenter {
@@ -8,10 +21,10 @@ protocol AlertCenter {
     func isAllowed() async -> Bool?
     /// Asks once. After a first answer iOS returns the same one without asking.
     func askPermission() async -> Bool
-    /// Makes `alerts` the only ones waiting to be sent.
+    /// Replaces the pending plan, optionally retaining this pin's calendar reminders.
     /// - Throws: CancellationError if interrupted before changing pending requests.
-    /// - Returns: those iOS has taken.
-    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert]
+    /// - Returns: IDs accepted or retained by iOS.
+    func schedule(_ alerts: [PlannedAlert], preserving events: PendingEvents?) async throws -> Set<String>
 }
 
 struct SystemAlertCenter: AlertCenter {
@@ -32,17 +45,25 @@ struct SystemAlertCenter: AlertCenter {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    func schedule(_ alerts: [PlannedAlert]) async throws -> [PlannedAlert] {
+    func schedule(_ alerts: [PlannedAlert], preserving events: PendingEvents?) async throws -> Set<String> {
         try Task.checkCancellation()
         Self.plans += 1
         let plan = Self.plans
         await removeOldOnes()
         let wanted = Set(alerts.map(\.id))
-        let waiting = await center.pendingNotificationRequests().map(\.identifier)
+        let waiting = await center.pendingNotificationRequests()
         guard !Task.isCancelled, plan == Self.plans else { throw CancellationError() }
         // After changing the pending requests, always return any alerts iOS accepted, even on cancellation.
-        center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !wanted.contains($0) })
-        var taken: [PlannedAlert] = []
+        var taken = Set<String>()
+        var obsolete: [String] = []
+        for request in waiting where !wanted.contains(request.identifier) {
+            if let events, events.keeps(request.identifier, target: AlertRouter.target(in: request.content.userInfo)) {
+                taken.insert(request.identifier)
+            } else {
+                obsolete.append(request.identifier)
+            }
+        }
+        center.removePendingNotificationRequests(withIdentifiers: obsolete)
         for alert in alerts {
             // A newer plan has taken over: it must not find this one's alerts added behind it.
             guard !Task.isCancelled, plan == Self.plans else { break }
@@ -56,7 +77,7 @@ struct SystemAlertCenter: AlertCenter {
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
             // The same identifier replaces the alert planned from an older forecast.
             if (try? await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))) != nil {
-                taken.append(alert)
+                taken.insert(alert.id)
             }
         }
         return taken
@@ -85,11 +106,14 @@ extension AlertTarget {
     /// The place to show for it, or `nil` to stay. A GPS position nearby stays: the alert was for wherever
     /// the iPhone is.
     func destination(saved: [SavedLocation], latitude: Double, longitude: Double, followsGPS: Bool) -> SavedLocation? {
-        guard let destination = saved.first(where: { $0.id == savedPlaceID }) ?? place,
-              destination.latitude != latitude || destination.longitude != longitude else { return nil }
+        guard let destination = saved.first(where: { $0.id == savedPlaceID }) ?? place else { return nil }
+        // A saved place stays put even if the last GPS fix happens to be on it. Selecting it
+        // turns off GPS before a pending fix can move the pin away.
+        if savedPlaceID != nil, followsGPS { return destination }
+        guard destination.latitude != latitude || destination.longitude != longitude else { return nil }
         let distance = CLLocation(latitude: latitude, longitude: longitude)
             .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
-        return savedPlaceID == nil && followsGPS && distance < 20_000 ? nil : destination
+        return followsGPS && distance < 20_000 ? nil : destination
     }
 }
 
@@ -99,7 +123,8 @@ extension PlanningStore {
     func showNight(of target: AlertTarget, in zone: TimeZone, now: Date = Date()) {
         refresh(at: now)
         today()
-        if target.time < now { choose(target.time, in: zone) }
+        let eveningZone = target.eveningTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? zone
+        if target.time < now { choose(target.time, in: eveningZone) }
     }
 }
 

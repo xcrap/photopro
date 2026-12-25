@@ -66,7 +66,7 @@ struct LightSnapshot: Sendable {
     }
 
     private static func zone(of place: WidgetPlace, forecast: WeatherForecast?) -> TimeZone {
-        place.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? forecast?.timeZone ?? .current
+        .forPlace(verified: place.timeZoneIdentifier, forecast: forecast, fallback: place.fallbackTimeZoneIdentifier) ?? .current
     }
 
     /// When a widget must be drawn again over the next day: at each change of light, when a golden hour

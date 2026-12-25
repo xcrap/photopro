@@ -55,6 +55,8 @@ struct AlertTarget: Codable, Equatable, Sendable {
     var savedPlaceID: String?
     /// The place the alert names, which can be gone or no longer shown. Alerts from earlier builds have none.
     var place: SavedLocation?
+    /// A meteor evening can cross midnight elsewhere. This zone is for routing only.
+    var eveningTimeZoneIdentifier: String?
 }
 
 struct PlannedAlert: Equatable, Sendable {

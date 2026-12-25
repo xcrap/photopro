@@ -84,7 +84,7 @@ struct PhotoProApp: App {
         await alertStore.checkPermission()
         await alertStore.refreshCountdown(context, inBackground: true)
         BackgroundRefresh.schedule(for: alertStore)
-        await alertStore.refresh(context, inBackground: true)
+        await alertStore.refresh(context, inBackground: true, resolvingWith: locationStore)
         // A foreground edit while the background request was running takes precedence.
         let current = WidgetPlace(location: locationStore, settings: settingsStore)
         widgetData?.update(current, forecast: forecasts.all()[current.key])

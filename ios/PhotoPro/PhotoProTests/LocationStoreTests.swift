@@ -152,7 +152,7 @@ struct LocationStoreTests {
             #expect(location.coordinateTimeZoneIdentifier == "America/New_York")
 
             // About 5.6 km north: the New York zone stays, but only as a provisional one.
-            location.setLocation(lat: 40.7628, lon: -74.006, name: "Manual")
+            location.useManualCoordinates(latitude: 40.7628, longitude: -74.006)
             #expect(location.timeZoneIdentifier == "America/New_York")
             #expect(location.coordinateTimeZoneIdentifier == nil)
             #expect(!location.isResolvingTimeZone)
@@ -166,7 +166,7 @@ struct LocationStoreTests {
     @Test func longMoveWaitsForTheZoneAndTheForecastNeverOverridesIt() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Atlantic/Azores", placeName: nil))
-            location.setLocation(lat: 37.741, lon: -25.6756, name: "Manual")
+            location.useManualCoordinates(latitude: 37.741, longitude: -25.6756)
             #expect(location.timeZoneIdentifier == nil)
             #expect(location.isResolvingTimeZone)
 
@@ -181,7 +181,7 @@ struct LocationStoreTests {
         try await withDefaults { defaults in
             // The geocoder finds no zone, as over open water or offline.
             let location = makeStore(defaults)
-            location.setLocation(lat: 40.7628, lon: -74.006, name: "Manual")
+            location.useManualCoordinates(latitude: 40.7628, longitude: -74.006)
             #expect(location.timeZoneIdentifier == "America/New_York")
             // No warning while the lookup is still running.
             #expect(!location.isTimeZoneUnconfirmed)
@@ -296,6 +296,37 @@ struct LocationStoreTests {
         }
     }
 
+    @Test func aFutureGpsFixIsStaleAfterAClockCorrection() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let taken = Date(timeIntervalSince1970: 1_800_000_000)
+            location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: taken, approximate: false)
+            #expect(location.isFixStale(now: taken.addingTimeInterval(-3600)))
+            #expect(!location.isFixStale(now: taken))
+            #expect(!location.isFixStale(now: taken.addingTimeInterval(599)))
+            #expect(location.isFixStale(now: taken.addingTimeInterval(600)))
+        }
+    }
+
+    @Test func aSavedAlertAtTheLastGpsFixStopsFollowingGps() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            let now = Date()
+            location.handleLocationUpdate(latitude: 37.741, longitude: -25.6756, accuracy: 10, takenAt: now, approximate: false)
+            location.addSavedLocation(name: "Harbour", latitude: location.latitude, longitude: location.longitude)
+            let spot = try #require(location.savedLocations.first)
+            let target = AlertTarget(page: .sun, time: now, savedPlaceID: spot.id, place: spot)
+            let destination = try #require(target.destination(
+                saved: location.savedLocations, latitude: location.latitude, longitude: location.longitude, followsGPS: location.gpsEnabled
+            ))
+            location.useSavedLocation(destination)
+            location.handleLocationUpdate(latitude: 37.77, longitude: -25.31, accuracy: 10, takenAt: now, approximate: false)
+            #expect(!location.gpsEnabled)
+            #expect(location.latitude == spot.latitude && location.longitude == spot.longitude)
+            #expect(location.displayName == "Harbour")
+        }
+    }
+
     @Test func aFixWithoutAPositionIsAFailure() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
@@ -319,7 +350,7 @@ struct LocationStoreTests {
     @Test func forecastReplacesAProvisionalZone() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
-            location.setLocation(lat: 40.7628, lon: -74.006, name: "Manual")
+            location.useManualCoordinates(latitude: 40.7628, longitude: -74.006)
             #expect(location.timeZoneIdentifier == "America/New_York")
             location.applyForecastTimeZone("America/Chicago", latitude: 40.7628, longitude: -74.006)
             #expect(location.timeZoneIdentifier == "America/Chicago")
@@ -327,9 +358,9 @@ struct LocationStoreTests {
 
             // The forecast's zone can stand in after a short move, but a provisional zone is not
             // kept through a second move.
-            location.setLocation(lat: 40.8, lon: -74.006, name: "Manual")
+            location.useManualCoordinates(latitude: 40.8, longitude: -74.006)
             #expect(location.timeZoneIdentifier == "America/Chicago")
-            location.setLocation(lat: 40.81, lon: -74.006, name: "Manual")
+            location.useManualCoordinates(latitude: 40.81, longitude: -74.006)
             #expect(location.timeZoneIdentifier == nil)
             #expect(location.isResolvingTimeZone)
             await waitUntil { !location.isResolvingTimeZone }
@@ -340,7 +371,7 @@ struct LocationStoreTests {
     @Test func forecastZoneIsNeverSavedWithAPlace() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
-            location.setLocation(lat: 37.741, lon: -25.6756, name: "Manual")
+            location.useManualCoordinates(latitude: 37.741, longitude: -25.6756)
             location.addSavedLocation(name: "Ponta Delgada", latitude: 37.741, longitude: -25.6756)
             location.applyForecastTimeZone("Atlantic/Azores", latitude: 37.741, longitude: -25.6756)
             #expect(location.timeZoneIdentifier == "Atlantic/Azores")
@@ -357,13 +388,71 @@ struct LocationStoreTests {
         try await withDefaults { defaults in
             let location = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Atlantic/Azores", placeName: nil))
             location.addSavedLocation(name: "Ponta Delgada", latitude: 37.741, longitude: -25.6756)
-            location.setLocation(lat: 37.741, lon: -25.6756, name: "Manual")
+            location.useManualCoordinates(latitude: 37.741, longitude: -25.6756)
             await waitUntil { location.timeZoneSource == .coordinates }
             #expect(location.savedLocations.first?.timeZoneIdentifier == "Atlantic/Azores")
         }
     }
 
     // MARK: - Place name
+
+    @Test func oldPlaceholdersAreValidSavedNames() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            location.useManualCoordinates(latitude: 38.78, longitude: -9.5)
+            location.addSavedLocation(name: "Manual", latitude: 38.78, longitude: -9.5)
+            let spot = try #require(location.savedLocations.first)
+            #expect(location.displayName == "Manual")
+            #expect(makeStore(defaults).publicPlaceName == "Manual")
+            location.updateSavedLocation(id: spot.id, name: "Dropped pin", latitude: 38.78, longitude: -9.5)
+            let restored = makeStore(defaults)
+            #expect(restored.displayName == "Dropped pin")
+            #expect(!restored.isResolvingName)
+            restored.useSavedLocation(spot)
+            #expect(restored.displayName == "Manual")
+        }
+    }
+
+    @Test func oldPlaceholdersMigrateWithoutOverwritingSavedNames() async throws {
+        try await withDefaults { defaults in
+            store("""
+                {"latitude":38.78,"longitude":-9.5,"name":"Manual","gpsEnabled":false,"savedLocations":[]}
+                """, in: defaults)
+            let manual = makeStore(defaults)
+            #expect(manual.displayName == "38.7800°, -9.5000°")
+            #expect(!manual.isResolvingName)
+            store("""
+                {"latitude":38.78,"longitude":-9.5,"name":"Dropped pin","gpsEnabled":false,"savedLocations":[]}
+                """, in: defaults)
+            let pin = makeStore(defaults)
+            #expect(pin.isResolvingName)
+            store("""
+                {"latitude":38.78,"longitude":-9.5,"name":"Dropped pin","gpsEnabled":false,
+                 "savedLocations":[{"id":"A","name":"Dropped pin","latitude":38.78,"longitude":-9.5}]}
+                """, in: defaults)
+            let saved = makeStore(defaults)
+            #expect(saved.displayName == "Dropped pin")
+            #expect(!saved.isResolvingName)
+        }
+    }
+
+    @Test func publicPlaceNamesOmitCoordinatesForGpsAndSelectedSpots() async throws {
+        try await withDefaults { defaults in
+            let location = makeStore(defaults)
+            location.handleLocationUpdate(latitude: 38.78, longitude: -9.5, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(location.publicPlaceName == "Current location")
+            location.useMapPoint(latitude: 37.741, longitude: -25.6756)
+            #expect(location.publicPlaceName == "Selected location")
+            location.useManualCoordinates(latitude: 38.78, longitude: -9.5)
+            #expect(location.publicPlaceName == "Selected location")
+            location.addSavedLocation(name: location.displayName, latitude: 38.78, longitude: -9.5)
+            #expect(location.displayName == "38.7800°, -9.5000°")
+            #expect(makeStore(defaults).publicPlaceName == "Selected location")
+            #expect(SavedLocation.publicName("40.7630°, −74.0060°", fallback: "Saved location") == "Saved location")
+            #expect(SavedLocation.publicName("Colares, Portugal") == "Colares, Portugal")
+            #expect(SavedLocation.publicName("45° North") == "45° North")
+        }
+    }
 
     @Test func renamingTheSavedPlaceInUseRenamesTheCurrentOne() async throws {
         try await withDefaults { defaults in
@@ -495,6 +584,50 @@ struct LocationStoreTests {
         }
     }
 
+    @Test func gpsAccuracySurvivesRelaunchAndChangesAtTheSameSpot() async throws {
+        try await withDefaults { defaults in
+            @MainActor func fix(_ location: LocationStore, accuracy: Double, reduced: Bool = false) {
+                location.handleLocationUpdate(
+                    latitude: 46.625, longitude: 8.0414, accuracy: accuracy, takenAt: Date(), approximate: reduced
+                )
+            }
+            makeStore(defaults).handleLocationUpdate(
+                latitude: 46.6242, longitude: 8.0414, accuracy: 2_000, takenAt: Date(), approximate: false
+            )
+            let rough = makeStore(defaults)
+            #expect(rough.isApproximate)
+            fix(rough, accuracy: 1_500)
+            #expect(rough.isApproximate)
+            #expect(rough.latitude == 46.6242)
+            fix(rough, accuracy: 20)
+            #expect(!rough.isApproximate)
+
+            let accurate = makeStore(defaults)
+            #expect(!accurate.isApproximate)
+            fix(accurate, accuracy: 1_500)
+            #expect(!accurate.isApproximate)
+            fix(accurate, accuracy: 2_000, reduced: true)
+            let reduced = makeStore(defaults)
+            fix(reduced, accuracy: 1_500)
+            #expect(reduced.isApproximate)
+            reduced.useMapPoint(latitude: reduced.latitude, longitude: reduced.longitude)
+            #expect(!reduced.isApproximate)
+        }
+    }
+
+    @Test func switchingFromTypedCoordinatesToGpsAtTheSameSpotLooksUpItsName() async throws {
+        try await withDefaults { defaults in
+            let place = LocationStore.ReverseGeocode(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald")
+            let location = makeStore(defaults, geocode: place)
+            location.useManualCoordinates(latitude: 46.6242, longitude: 8.0414)
+            location.setGpsEnabled(true)
+            location.handleLocationUpdate(latitude: 46.6242, longitude: 8.0414, accuracy: 10, takenAt: Date(), approximate: false)
+            #expect(location.publicPlaceName == "Current location")
+            await waitUntil { location.displayName == "Grindelwald" }
+            #expect(location.displayName == "Grindelwald")
+        }
+    }
+
     @Test func nudgedPinKeepsThePlaceName() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults)
@@ -509,7 +642,8 @@ struct LocationStoreTests {
     @Test func nudgedPinWithoutANameLooksOneUp() async throws {
         try await withDefaults { defaults in
             let location = makeStore(defaults, geocode: .init(timeZoneIdentifier: "Atlantic/Azores", placeName: "Ponta Delgada"))
-            location.setLocation(lat: 37.7410, lon: -25.6756, name: "Manual", timeZoneIdentifier: "Atlantic/Azores")
+            location.useManualCoordinates(latitude: 37.7410, longitude: -25.6756)
+            location.applyForecastTimeZone("Atlantic/Azores", latitude: 37.7410, longitude: -25.6756)
             location.useMapPoint(latitude: 37.7413, longitude: -25.6756)
             await waitUntil { location.displayName == "Ponta Delgada" }
             #expect(location.displayName == "Ponta Delgada")
@@ -582,7 +716,7 @@ struct LocationStoreTests {
     @Test func typedCoordinatesKeepShowingAsCoordinates() async throws {
         try await withDefaults { defaults in
             let place = LocationStore.ReverseGeocode(timeZoneIdentifier: "Europe/Zurich", placeName: "Grindelwald")
-            makeStore(defaults).setLocation(lat: 46.6242, lon: 8.0414, name: "Manual")
+            makeStore(defaults).useManualCoordinates(latitude: 46.6242, longitude: 8.0414)
             let relaunched = makeStore(defaults, geocode: place)
             await waitUntil { relaunched.timeZoneSource == .coordinates }
             #expect(relaunched.coordinateTimeZoneIdentifier == "Europe/Zurich")

@@ -154,11 +154,16 @@ final class ScoringPresetFlowTests: XCTestCase {
         let toggle = app.switches["sunsetUsesSunrise"].firstMatch
         let wind = app.sliders["presetWeight.wind"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        scroll(to: wind, in: app)
         let separate = wind.value as? String
+        // A partially visible switch can be hittable at its label but covered at the trailing edge.
+        dragForm(in: app, from: 0.24, to: 0.87)
         XCTAssertNotNil(separate)
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         let edit = app.buttons["Edit sunrise settings"]
+        XCTAssertEqual(toggle.value as? String, "1")
+        scroll(to: edit, in: app)
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         capture("LinkedSunset")
         edit.tap()
@@ -183,6 +188,7 @@ final class ScoringPresetFlowTests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "1")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        scroll(to: wind, in: app)
         XCTAssertTrue(wind.waitForExistence(timeout: 5))
         XCTAssertEqual(wind.value as? String, separate)
         app.buttons["saveScoringPreset"].tap()
@@ -235,13 +241,17 @@ final class ScoringPresetFlowTests: XCTestCase {
         app.buttons["Edit"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         app.segmentedControls.buttons["Night"].tap()
-        XCTAssertTrue(app.sliders["presetWeight.darkness"].waitForExistence(timeout: 4))
-        capture("NightPreset")
         let darkness = app.sliders["presetWeight.darkness"]
         scroll(to: darkness, in: app)
+        XCTAssertTrue(darkness.isHittable)
+        capture("NightPreset")
         darkness.adjust(toNormalizedSliderPosition: 0.5)
         let limit = app.switches["Limit score for moonlight"].firstMatch
-        scroll(to: limit, in: app)
+        for _ in 0..<4 {
+            if limit.exists && limit.isHittable { break }
+            dragForm(in: app, from: 0.8, to: 0.2)
+        }
+        XCTAssertTrue(limit.isHittable)
         limit.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         capture("PresetLimits")
         save.tap()
@@ -274,5 +284,11 @@ final class ScoringPresetFlowTests: XCTestCase {
         goBack(app)
         XCTAssertTrue(sunset.waitForExistence(timeout: 5))
         XCTAssertEqual(sunset.value as? String, original)
+    }
+
+    /// Drag in the margin so a weight slider cannot intercept the gesture.
+    private func dragForm(in app: XCUIApplication, from start: CGFloat, to end: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: start))
+            .press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: end)))
     }
 }

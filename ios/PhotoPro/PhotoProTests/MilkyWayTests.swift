@@ -118,10 +118,21 @@ struct MilkyWayTests {
         let half = try #require(night("2026-06-21T16:00:00Z", newYork.latitude, newYork.longitude, zone).window)
         #expect(half.isMoonless)
         #expect(half.before == .moonlit)
+        #expect(half.before.reason(starting: true) == "Moonlight fades enough")
         let set = try #require(MoonCalculator.getMoonCrossings(
             date: date("2026-06-22T16:00:00Z"), lat: newYork.latitude, lon: newYork.longitude, timeZone: newYork.zone).sets.first)
         // Within its last degrees the Moon no longer counts.
         #expect((0...40 * 60).contains(set.timeIntervalSince(half.start)))
+    }
+
+    @Test func moonlightCanEndTheWindowAnHourAfterMoonrise() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Azores"))
+        let window = try #require(night("2027-03-02T13:00:00Z", 37.74, -25.67, zone.identifier).window)
+        let rise = try #require(MoonCalculator.getMoonCrossings(
+            date: window.end, lat: 37.74, lon: -25.67, timeZone: zone
+        ).rises.first)
+        #expect(window.end.timeIntervalSince(rise) > 55 * 60)
+        #expect(window.after.reason(starting: false) == "Moonlight becomes too strong")
     }
 
     @Test func aSouthPolarNightLastsFromNoonToNoon() throws {

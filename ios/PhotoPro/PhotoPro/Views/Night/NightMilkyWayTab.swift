@@ -73,6 +73,18 @@ struct MilkyWayForecast: Sendable {
     }
 }
 
+extension MilkyWay.Condition {
+    func reason(starting: Bool) -> String? {
+        switch self {
+        case .low: starting ? "The core gets \(Int(MilkyWay.minimumAltitude))° up" : "The core sinks below \(Int(MilkyWay.minimumAltitude))°"
+        case .bright: starting ? "The sky is dark" : "The sky gets light"
+        case .hidden: starting ? "The core clears the skyline" : "The core drops behind the skyline"
+        case .moonlit: starting ? "Moonlight fades enough" : "Moonlight becomes too strong"
+        case .clear: nil
+        }
+    }
+}
+
 private struct MilkyWayOverview: View {
     let forecast: MilkyWayForecast
     @Environment(PlanningStore.self) private var plan
@@ -168,9 +180,9 @@ private struct MilkyWayOverview: View {
             ObservatoryRow("Highest", value: time(window.best), symbol: "arrow.up.to.line", accent: Theme.moonAccent,
                            note: "\(Formatting.formatDegrees(window.position.altitude)) up at \(Formatting.formatAzimuth(window.position.azimuth))")
             ObservatoryDivider()
-            ObservatoryRow("Starts", value: time(window.start), symbol: "play", accent: Theme.moonAccent, note: reason(window.before, starting: true))
+            ObservatoryRow("Starts", value: time(window.start), symbol: "play", accent: Theme.moonAccent, note: window.before.reason(starting: true))
             ObservatoryDivider()
-            ObservatoryRow("Ends", value: time(window.end), symbol: "stop", accent: Theme.moonAccent, note: reason(window.after, starting: false))
+            ObservatoryRow("Ends", value: time(window.end), symbol: "stop", accent: Theme.moonAccent, note: window.after.reason(starting: false))
             ObservatoryDivider()
             let moon = Int(MoonCalculator.illuminationPercent(at: window.best).rounded())
             ObservatoryRow("Moon", value: "\(moon)% lit", symbol: "moon", accent: Theme.moonAccent, note: moonNote(window))
@@ -191,16 +203,6 @@ private struct MilkyWayOverview: View {
         let place = HourlyWeather.Place(latitude: location.latitude, longitude: location.longitude)
         return WeatherScoring.moonlightShare(at: window.best, place: place) == 0
             ? "Below the horizon" : "Too thin or too low to brighten the sky"
-    }
-
-    private func reason(_ condition: MilkyWay.Condition, starting: Bool) -> String? {
-        switch condition {
-        case .low: starting ? "The core gets \(Int(MilkyWay.minimumAltitude))° up" : "The core sinks below \(Int(MilkyWay.minimumAltitude))°"
-        case .bright: starting ? "The sky is dark" : "The sky gets light"
-        case .hidden: starting ? "The core clears the skyline" : "The core drops behind the skyline"
-        case .moonlit: starting ? "The Moon sets" : "The Moon rises"
-        case .clear: nil
-        }
     }
 
     // MARK: - The nights ahead

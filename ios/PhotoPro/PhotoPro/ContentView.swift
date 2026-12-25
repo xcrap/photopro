@@ -51,7 +51,7 @@ struct ContentView: View {
         .onChange(of: alertRouter.target, initial: true) { openAlert() }
         .task(id: scan) {
             guard let scan else { return }
-            await opportunities.load(scan, latitude: location.latitude, longitude: location.longitude)
+            await opportunities.load(scan)
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

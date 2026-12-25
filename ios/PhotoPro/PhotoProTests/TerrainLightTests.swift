@@ -92,6 +92,28 @@ struct TerrainLightTests {
         #expect(summary.setLeadMinutes == 0)
     }
 
+    @Test func aRidgeCanMoveLastLightIntoTheDayBeforeSunset() throws {
+        let zone = try #require(TimeZone(identifier: "Atlantic/Reykjavik"))
+        let day = PlannerDay(containing: try utc("2027-06-21T12:00:00Z"), in: zone)
+        let ridge = HorizonProfile.ridge(latitude: 64.1466, longitude: -21.9426, angle: 1)
+        let summary = TerrainLightSummary(profile: ridge, day: day.start, timeZone: zone)
+        let last = try #require(summary.sun.last)
+        let sunset = try #require(summary.sunset)
+        // Last light at 23:35 precedes tomorrow's 00:03 sunset. Today's 00:03 belongs to last night.
+        #expect(last < day.end && sunset > day.end)
+        #expect((27...30).contains(try #require(summary.setLeadMinutes)))
+    }
+
+    @Test func aRidgeInTheMidnightSunHasNoSunsetToCompareWith() throws {
+        let zone = try #require(TimeZone(identifier: "Europe/Oslo"))
+        let ridge = HorizonProfile.ridge(latitude: 69.6492, longitude: 18.9553, angle: 1)
+        let summary = TerrainLightSummary(profile: ridge, day: try utc("2026-05-18T10:00:00Z"), timeZone: zone)
+        // Tromsø's only sunset was at 00:29. The ridge hides the midnight sun the following evening.
+        #expect(summary.sun.last != nil)
+        #expect(summary.setLeadMinutes == nil)
+        #expect(summary.riseDelayMinutes != nil)
+    }
+
     /// A ridge 3° high all round. The Moon clears it when its upper limb appears 3° above level
     /// ground. The fork's tests check the refraction there (about 14′, not the horizon's 34′).
     @Test func aRidgeIsClearedWhenTheUpperLimbAppearsAboveIt() throws {

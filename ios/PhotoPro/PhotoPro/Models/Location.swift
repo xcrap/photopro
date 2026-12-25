@@ -16,6 +16,19 @@ struct SavedLocation: Codable, Identifiable, Equatable, Sendable {
     var timeZoneIdentifier: String?
 
     var key: String { LocationKey.make(latitude: latitude, longitude: longitude) }
+
+    /// Keep generated coordinates off the Lock Screen, including those saved as place names by
+    /// earlier versions. A pin may have moved since its name was saved.
+    static func publicName(_ name: String, fallback: String = "Selected location") -> String {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return fallback }
+        let parts = label.split(separator: ",")
+        if parts.count == 2, parts.allSatisfy({ part in
+            let value = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.hasSuffix("°") && CoordinateInput.parse(String(value.dropLast())) != nil
+        }) { return fallback }
+        return label
+    }
 }
 
 struct CityPreset: Codable, Identifiable, Sendable {

@@ -38,7 +38,9 @@ enum MeteorCalculator {
 
     /// Meteor showers with dates computed for `year` (activity can extend into `year + 1`).
     /// `isActive` is relative to `referenceDate`, not the wall clock.
-    static func getMeteorShowers(year: Int, userLatitude: Double, referenceDate: Date = Date()) -> [MeteorShowerEvent] {
+    static func getMeteorShowers(
+        year: Int, userLatitude: Double, referenceDate: Date = Date(), observer: (longitude: Double, timeZone: TimeZone)? = nil
+    ) -> [MeteorShowerEvent] {
         meteorShowers.compactMap { shower in
             let peakDate = SolarLongitude.findDateForSolarLongitude(shower.peakSolarLongitude, year: year)
             let activeStart = SolarLongitude.findDateForSolarLongitude(shower.activeStartSolarLongitude, year: year)
@@ -53,7 +55,7 @@ enum MeteorCalculator {
 
             let night = Visibility.getMaxAltitudeInDarkness(
                 userLatitude: userLatitude, objectRightAscension: shower.radiant.ra * 15,
-                objectDeclination: shower.radiant.dec, date: peakDate
+                objectDeclination: shower.radiant.dec, sun: sunForVisibility(at: peakDate, latitude: userLatitude, observer: observer)
             )
             let visibility: String
             if let night {
@@ -88,6 +90,27 @@ enum MeteorCalculator {
         .sorted { $0.peakDate < $1.peakDate }
     }
 
+    /// Near either twilight limit, the change in the Sun's declination between the peak and the
+    /// nearest night can give or take away the only dark minutes. Use the same lower transit as
+    /// SunCalc's dusk and dawn. Away from the limits the peak estimate is sufficient.
+    private static func sunForVisibility(
+        at peak: Date, latitude: Double, observer: (longitude: Double, timeZone: TimeZone)?
+    ) -> (rightAscension: Double, declination: Double) {
+        let sun = SolarLongitude.getSunEquatorial(peak)
+        let low = abs(latitude + sun.declination) - 90
+        guard let observer, abs(low + 6) <= 0.5 || abs(low + 12) <= 0.5 else { return sun }
+        let morning = nightNearPeak(peak: peak, longitude: observer.longitude).morning
+        let times = SunCalc.getTimes(
+            date: AstroDateHelper.localNoon(for: morning, in: observer.timeZone), latitude: latitude, longitude: observer.longitude
+        )
+        guard let nadir = times.nadir else { return sun }
+        let altitude = SunCalculator.getSunPosition(date: nadir, lat: latitude, lon: observer.longitude).altitude
+        // At lower transit h = |latitude + declination| − 90°. Near the limits the sum
+        // has the sign of the observer's latitude.
+        let declination = (latitude < 0 ? -1 : 1) * (90 + altitude) - latitude
+        return (SolarLongitude.getSunEquatorial(nadir).rightAscension, declination)
+    }
+
     /// How long a list keeps a shower after its peak: the night forecast looks up to 12 hours past it.
     static let listedAfterPeak: TimeInterval = 12 * 3600
 
@@ -95,7 +118,7 @@ enum MeteorCalculator {
     /// (Y = the reference date's year in the location time zone) so New-Year showers are found.
     /// Lists pass `includingRecentPeaks` to keep a shower until `listedAfterPeak` after its peak.
     static func getUpcomingMeteorShowers(
-        fromDate: Date, months: Int, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
+        fromDate: Date, months: Int, userLatitude: Double, longitude: Double? = nil, timeZone: TimeZone, includingRecentPeaks: Bool = false
     ) -> [MeteorShowerEvent] {
         let calendar = AstroDateHelper.calendar(for: timeZone)
         let year = calendar.component(.year, from: fromDate)
@@ -104,29 +127,40 @@ enum MeteorCalculator {
 
         // Twelve months can hold a peak and the one a year later.
         var listed: Set<String> = []
+        let observer = longitude.map { (longitude: $0, timeZone: timeZone) }
         return ((year - 1)...(year + 1))
-            .flatMap { getMeteorShowers(year: $0, userLatitude: userLatitude, referenceDate: fromDate) }
+            .flatMap { getMeteorShowers(year: $0, userLatitude: userLatitude, referenceDate: fromDate, observer: observer) }
             .filter { $0.peakDate >= startDate && $0.peakDate <= endDate }
             .sorted { $0.peakDate < $1.peakDate }
             .filter { listed.insert($0.name).inserted }
     }
 
+    /// Tonight and Meteors feature the same shower. Earlier peaks without darkness remain in the list.
+    static func nextVisibleIndex(in showers: [MeteorShowerEvent]) -> Int? {
+        showers.firstIndex { $0.maxRadiantAltitude != nil }
+    }
+
     /// The next meteor shower with a dark sky at its peak. Without `includingRecentPeaks` its peak is
     /// not before `fromDate`.
     static func getNextMeteorShower(
-        fromDate: Date, userLatitude: Double, timeZone: TimeZone, includingRecentPeaks: Bool = false
+        fromDate: Date, userLatitude: Double, longitude: Double? = nil, timeZone: TimeZone, includingRecentPeaks: Bool = false
     ) -> MeteorShowerEvent? {
-        getUpcomingMeteorShowers(
-            fromDate: fromDate, months: 12, userLatitude: userLatitude, timeZone: timeZone,
+        let showers = getUpcomingMeteorShowers(
+            fromDate: fromDate, months: 12, userLatitude: userLatitude, longitude: longitude, timeZone: timeZone,
             includingRecentPeaks: includingRecentPeaks
-        ).first { $0.maxRadiantAltitude != nil }
+        )
+        return nextVisibleIndex(in: showers).map { showers[$0] }
     }
 
     /// Six hours before and after the mean solar midnight nearest the peak. They fall on consecutive
     /// local dates in every zone.
     static func nightNearPeak(of shower: MeteorShowerEvent, longitude: Double) -> (evening: Date, morning: Date) {
+        nightNearPeak(peak: shower.peakDate, longitude: longitude)
+    }
+
+    private static func nightNearPeak(peak: Date, longitude: Double) -> (evening: Date, morning: Date) {
         let offset = longitude * 240
-        let midnight = ((shower.peakDate.timeIntervalSince1970 + offset) / 86400).rounded() * 86400 - offset
+        let midnight = ((peak.timeIntervalSince1970 + offset) / 86400).rounded() * 86400 - offset
         return (Date(timeIntervalSince1970: midnight - 6 * 3600), Date(timeIntervalSince1970: midnight + 6 * 3600))
     }
 

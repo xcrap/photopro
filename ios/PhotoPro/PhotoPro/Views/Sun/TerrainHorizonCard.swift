@@ -49,9 +49,17 @@ struct TerrainLightSummary: Sendable {
         sun = TerrainHorizon.light(.sun, on: day, profile: profile, timeZone: timeZone)
         moon = TerrainHorizon.light(.moon, on: day, profile: profile, timeZone: timeZone)
         let local = LocalSunDay(day: PlannerDay(containing: day, in: timeZone), lat: lat, lon: lon)
-        // Match the scan's first rising and last setting changes even on a day with two sunsets.
-        sunrise = local.occurrences(\.sunrise).first
-        sunset = local.occurrences(\.sunset).last
+        // A ridge can move a sunset from just after midnight into the previous evening.
+        // Match each change to its nearest flat crossing, even across a date boundary.
+        func reference(_ key: KeyPath<SunTimes, Date?>, near change: Date?) -> Date? {
+            guard let change else { return nil }
+            let crossings = local.samples.compactMap { $0[keyPath: key] }
+            guard let nearest = crossings.min(by: { abs($0.timeIntervalSince(change)) < abs($1.timeIntervalSince(change)) }),
+                  abs(nearest.timeIntervalSince(change)) < 12 * 3600 else { return nil }
+            return nearest
+        }
+        sunrise = reference(\.sunrise, near: sun.first)
+        sunset = reference(\.sunset, near: sun.last)
         func skyline(_ time: Date?) -> (Double, Double, Bool)? {
             guard !profile.isPartial, let time else { return nil }
             let az = PlannerRays.sunAzimuth(at: time, lat: lat, lon: lon)

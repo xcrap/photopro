@@ -14,9 +14,10 @@ All "local" times and calendar days use the **location's** time zone, not the de
 | Provisional | After a move of less than 20 km, the zone found for the previous coordinates stays until (1) or (2) is known for the new ones. A provisional zone is not saved with a place and is not kept through a second move. If reverse geocoding finds no zone and no forecast has arrived, the provisional zone stays and Home warns that the time zone is not confirmed. A lookup that found nothing is tried again when the app opens and when the connection returns. |
 | Fallback | Device time zone (only until one of the above is known) |
 | While resolving | When no zone is known and reverse geocoding is still running, the annual alignment scan waits and Home does not warn about device time |
-| Place name | For a GPS position, a dropped pin or typed coordinates without a name: the first of the city with its context, the city, and the item's own name that is not empty. After a GPS move the name found within 20 km stays until the new spot has its own; a dropped pin shows its coordinates meanwhile. A saved place keeps the name the user gave it, and saving the place in use shows that name at once |
-| Rough GPS position | A fix less accurate than 500 m is shown as "Approximate location", as with Precise Location off, and the next return to the app asks for a better one. A rough fix beside a good position changes nothing |
+| Place name | For a GPS position or dropped pin, use the first available name from the city with context, the city, or the map item. After a GPS move the name found within 20 km stays until the new spot has its own. A dropped pin shows coordinates meanwhile. Typed coordinates stay unnamed until the user supplies a name. Save and display user supplied names literally, including “Manual” and “Dropped pin”. |
+| Rough GPS position | A fix less accurate than 500 m is shown as “Approximate location”, as with Precise Location off. Keep the warning with the retained GPS position across launches until a good fix arrives or a picked point replaces it. A rough fix beside a good position changes nothing. |
 | Same GPS spot | A GPS fix within 150 m of the shown GPS spot, or within the fix's own accuracy if that is larger, leaves the coordinates, name, zone and forecast alone, also on the next launch. A place the user picked, or an explicit "Use GPS", moves to the exact fix |
+| GPS refresh | Request the initial fix in the foreground. On return a fix at least ten minutes old, or dated in the future after a clock correction, counts as stale. Background refresh uses the retained position. |
 | Display | Every time and date shown in the UI is formatted in the location time zone |
 
 Day-dependent calculations all use location-local days:
@@ -166,7 +167,7 @@ The test follows the top edge of the disc with the conventions of the listed ris
 - Scan the local day from local midnight every 2 minutes, then bisect each visibility change to within 5 s.
   - **First light** = the first hidden → visible change.
   - **Last light** = the last visible → hidden change.
-  - Compare first light with the first local sunrise and last light with the last local sunset, including crossings from adjacent solar days. Omit a difference when its reference crossing is absent. The skyline angle and distance shown beside it are those at the Sun's azimuth at first or last light.
+  - Compare first light with the nearest sunrise and last light with the nearest sunset on a level horizon, including crossings from adjacent solar days. Omit a difference unless that crossing lies less than 12 hours from the terrain event. The skyline angle and distance shown beside it are those at the Sun's azimuth at first or last light.
   - The same scan for the Moon gives "Moon clears the terrain" and "Moon drops behind the terrain".
 - If the body is never visible that day, both are absent. If it stays visible all day, both are also absent. Distinguish the two cases using the initial visibility.
 
@@ -494,10 +495,10 @@ Display same side deviations as angular separation. Display opposite side deviat
 
 ### Listing
 
-- The annual scan is keyed by location, time zone and local day. It covers 365 days from the selected day and also the day before, so an alignment that straddles midnight is still found after midnight. The 30-second clock update never starts a scan.
+- The annual scan is keyed by the exact latitude and longitude, time zone and local day. It covers 365 days from the selected day and also the day before, so an alignment that straddles midnight is still found after midnight. The 30-second clock update never starts a scan.
 - A pinned day lists alignments whose earlier event is at or after the start of that day.
 - Live mode keeps an alignment until 15 minutes after its later event, so it stays listed while it happens.
-- Until the scan for a new local day finishes, show the most recent finished scan for the same location and time zone, filtered by the new start. Use it only if that scan starts on or before the new day and at most 7 days before it. An older scan covers too little of the year after the new day, so the list waits for its own scan instead of reporting no alignments.
+- Until the scan for a new local day finishes, show the most recent finished scan for the same exact coordinates and time zone, filtered by the new start. Use it only if that scan starts on or before the new day and at most 7 days before it. An older scan covers too little of the year after the new day, so the list waits for its own scan instead of reporting no alignments.
 - A pair can straddle local midnight. The card carries the date of the earlier event, and a time on another local day shows its own date under it. "Plan on map" opens the planner on the Moon event's day, at that event.
 
 ## Countdown (Next Photography Event)
@@ -522,10 +523,12 @@ Display same side deviations as angular separation. Display opposite side deviat
 The app plans local notifications and iOS sends them. Every plan replaces the one before, so a worse forecast takes back an alert not sent yet. Plan again when the app opens, when the place, a setting or the forecast changes, and when iOS runs the app in the background (asked for every 3 hours with the good light alerts on, otherwise once a week, at a time iOS chooses). iOS keeps at most 64 waiting alerts of an app.
 
 - When two plans overlap, a late result cannot overwrite the delivery history of a newer accepted plan. A cancelled replacement keeps the previous plan until iOS changes the pending alerts.
-- When a background forecast first supplies a missing local time zone, use it for the final golden hour and rare event plan in the same refresh.
+- The app, alerts and widgets prefer a zone verified at the coordinates, then the forecast’s zone for the pin, then a previous forecast or provisional nearby zone. A new forecast can replace a provisional zone in the same refresh.
+- Background refresh loads forecasts for selected saved places while a current pin lookup runs. Check the latest lookup after loading. If no zone is available, wait up to two more seconds for a pending lookup. Refresh independent saved places even if the lookup fails, retaining enabled calendar reminders for the same pin and avoiding new current reminders in the phone’s time zone.
+- Notifications, Live Activities and widgets show an unnamed place as “Selected location” or “Current location”. Keep generated coordinate labels inside the app, including those saved by earlier versions. A notification retains the destination independently of the visible label.
 - Do not hand iOS an alert more than 1 minute past its time. Only one that iOS has taken counts as sent.
 - After a golden hour or rare event alert was sent, leave out the same one planned less than 30 minutes later, as after a small move of the place.
-- A tapped alert opens the exact pin it names, even if a nearby pin shares its forecast. A removed place uses the coordinates in the alert. For a current location alert with GPS on, a position less than 20 km from it stays. Sunrise and sunset scores open the Sun track on the map. A night score opens the Moon track at the start of the selected window. A meteor alert opens the Night tab, on the day of its evening once that is past.
+- A tapped alert opens the exact pin it names, even if a nearby pin shares its forecast. An alert for a saved place switches off GPS even when the last fix is identical. A removed place uses the coordinates in the alert. For a current location alert with GPS on, a position less than 20 km from it stays. Sunrise and sunset scores open the Sun track on the map. A night score opens the Moon track at the start of the selected window. A meteor alert opens the Night tab, on the day of its evening once that is past. Remember the evening’s time zone for this decision even when it came from the forecast.
 
 ### Good light
 
@@ -546,7 +549,7 @@ For the current place, over the next 12 months, at most the next 30 alerts. Each
 | Event | Included | Starts at |
 |---|---|---|
 | Eclipse | Visible here and not penumbral only | Its first visible phase |
-| Meteor shower | ZHR ≥ 50 and a dark sky at the peak | Nautical dusk of the night nearest the peak (civil dusk when there is none) |
+| Meteor shower | ZHR ≥ 50 and a usable dark sky on the night nearest the peak | Use nautical dusk, then civil dusk. With neither, use the true peak and its local date only if solar noon is below −6°, otherwise skip the alert. |
 | Supermoon | See Special Moon Events | The moonrise of its night, from noon to noon (see The night of a full moon). No alert when there is none, far north |
 
 ### Golden hour
@@ -570,7 +573,7 @@ A Live Activity on the Lock Screen and in the Dynamic Island, for the current pl
 ## Widgets
 
 - Show the place the app showed last. The app hands it over with its forecast and a copy of the active scoring rules, including edits to PhotoPro. Widget data with missing or unreadable rules uses the original PhotoPro rules and keeps the place. The preset names and library stay in the app. A widget loads a forecast itself, before it draws, when that one is more than 3 hours old. The app and its alerts adopt a newer forecast from the widget even if their own forecast is fresh. A background refresh hands its forecast to the widget.
-- The Lock Screen shows the next golden hour, or the one running. A window that runs all day or through the night counts with its own start and end (see Photographer hours): "Golden hour now, until 16:21" at Reykjavik on 21 December 2026. When it never ends, say "Golden hour all day".
+- The Lock Screen shows the next golden hour, or the one running. A window that runs all day or through the night counts with its own start and end (see Photographer hours): "Golden hour now, until 16:21" at Reykjavik on 21 December 2026. When it never ends, say "Golden hour all day". If an evening +6° descent has no −4° exit, pair it with the next +6° ascent less than 24 hours later, even when that morning had a −4° crossing.
 - The changes of light are those of the Home timeline, today's and then tomorrow's.
 - The sunset and night scores are the daily photo scores of today's evening, or of last evening until its night ends. The sunrise score is that of the next sunrise, today or tomorrow. The best score is the highest of the three, the sunset and then the night on a tie. Show none from a forecast more than 24 hours old.
 - Draw again at each change of light, when a golden hour ends, at each of the next 12 hours and as soon as the forecast is over 24 hours old.
@@ -622,7 +625,7 @@ A night runs from local noon to local noon and is named after its evening. Check
 
 - The window is the longest unbroken stretch, if it lasts at least 30 minutes, with its ends to within 10 seconds. Without one, drop the moonlight rule and say "with moonlight".
 - The best view is when the core stands highest inside the window: on the meridian, or at one of its ends.
-- Say what starts and ends the window: the core's altitude, the Sun, the skyline or the Moon.
+- Say what starts and ends the window: the core's altitude, the Sun, the skyline or the Moon. Describe a change at the moonlight threshold as moonlight fading or becoming too bright. Moonrise and moonset are separate horizon crossings.
 - In live mode keep last night's window until it ends.
 
 Without a window give the reason, first match: the core never gets 5° up at this latitude; the Sun does not get 12° down; the skyline hides the core while it is high and dark; or it is not up long enough in the dark.
@@ -660,9 +663,9 @@ Rate a shower by the highest altitude its radiant reaches **in the dark** in the
 1. Take the Sun's right ascension and declination δ☉ at the peak. The night is dark while the Sun's hour angle is at least `H₀` from noon, with `cos H₀ = (sin(−12°) − sin φ sin δ☉) / (cos φ cos δ☉)`.
 2. The radiant is highest when the Sun's hour angle is `RA(radiant) − RA(Sun)`. If that is in the dark part of the night, use the max altitude above. Otherwise use the radiant's altitude at dusk or dawn, whichever is nearer in hour angle.
 3. If the Sun does not go below −12°, repeat with −6° and show "Twilight all night, only bright meteors show" instead of the rating.
-4. If the Sun does not go below −6° either, the peak has no usable darkness. The Night tab keeps the shower and says so. Home and the countdown skip it.
+4. If the Sun does not go below −6° either, the peak has no usable darkness. Meteors keeps the shower with an explanation and omits the forecast. Tonight, Home, the countdown and alerts skip it. Tonight and Meteors feature the same next visible shower. Earlier bright peaks remain available in the list. When none are visible, Meteors explains the earliest one.
 
-Showers whose radiant stays below 10°, in the dark or at any time, are not listed. Longitude plays no part, because the Sun moves only about 1° a day through the stars.
+Showers whose radiant stays below 10°, in the dark or at any time, are not listed. When the peak estimate of the Sun’s minimum altitude is within 0.5° of −6° or −12°, repeat the visibility calculation with the Sun at the lower transit of the nearest night. Use the observing longitude and local calendar to identify this transit, so a short twilight that begins after midnight still counts.
 
 For a meteor forecast, use the nearest remaining hour within 12 hours of the peak during the active period when the local Sun is at or below −6°. Show the actual forecast date and time. Omit the score if there is no such hour.
 

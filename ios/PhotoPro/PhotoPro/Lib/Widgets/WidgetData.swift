@@ -10,6 +10,8 @@ struct WidgetPlace: Codable, Equatable, Sendable {
     var timeFormat: TimeFormat
     /// Optional for widgets last updated by an earlier release.
     var scoringRules: ScoringRules? = nil
+    /// An earlier forecast or the previous nearby pin, used only without a better source.
+    var fallbackTimeZoneIdentifier: String? = nil
 
     var rules: ScoringRules {
         guard let scoringRules, scoringRules.isValid else { return .standard }
@@ -23,10 +25,11 @@ extension WidgetPlace {
     // A malformed or newer set of rules must not make the saved place unreadable.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        name = try values.decode(String.self, forKey: .name)
+        name = SavedLocation.publicName(try values.decode(String.self, forKey: .name))
         latitude = try values.decode(Double.self, forKey: .latitude)
         longitude = try values.decode(Double.self, forKey: .longitude)
         timeZoneIdentifier = try values.decodeIfPresent(String.self, forKey: .timeZoneIdentifier)
+        fallbackTimeZoneIdentifier = try values.decodeIfPresent(String.self, forKey: .fallbackTimeZoneIdentifier)
         timeFormat = try values.decode(TimeFormat.self, forKey: .timeFormat)
         scoringRules = try? values.decodeIfPresent(ScoringRules.self, forKey: .scoringRules)
     }

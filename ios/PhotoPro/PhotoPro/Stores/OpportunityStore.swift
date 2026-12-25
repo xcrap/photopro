@@ -5,17 +5,18 @@ import Observation
 /// only changes which results remain, never which days need to be scanned.
 struct OpportunityQuery: Hashable, Sendable {
     let start: Date
-    let coordinateKey: String
+    /// The map previews an exact crossing. Two pins in one forecast cell can cross at different instants.
+    let place: TerrainKey
     let zone: TimeZone
 
     @MainActor
     init(location: LocationStore, plan: PlanningStore) {
-        self.init(day: plan.date(in: location.timeZone), coordinateKey: location.coordinateKey, zone: location.timeZone)
+        self.init(day: plan.date(in: location.timeZone), place: location.terrainKey, zone: location.timeZone)
     }
 
-    init(day: Date, coordinateKey: String, zone: TimeZone) {
+    init(day: Date, place: TerrainKey, zone: TimeZone) {
         self.zone = zone
-        self.coordinateKey = coordinateKey
+        self.place = place
         start = AstroDateHelper.localMidnight(for: day, in: zone)
     }
 }
@@ -43,16 +44,16 @@ final class OpportunityStore {
     }
 
     private func covers(_ scanned: OpportunityQuery, _ query: OpportunityQuery) -> Bool {
-        scanned.coordinateKey == query.coordinateKey && scanned.zone == query.zone && scanned.start <= query.start
+        scanned.place == query.place && scanned.zone == query.zone && scanned.start <= query.start
             && query.start <= AstroDateHelper.addDays(Self.standInDays, to: scanned.start, in: query.zone)
     }
 
-    func load(_ query: OpportunityQuery, latitude: Double, longitude: Double) async {
+    func load(_ query: OpportunityQuery) async {
         guard !scans.contains(where: { $0.query == query }) else { return }
         // Avoid starting 365 days of calculations for intermediate picker and pin positions.
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return }
-        let events = await Self.scan(query, latitude: latitude, longitude: longitude)
+        let events = await Self.scan(query)
         guard !Task.isCancelled else { return }
         scans.insert((query, events), at: 0)
         if scans.count > 4 { scans.removeLast() }
@@ -60,9 +61,10 @@ final class OpportunityStore {
 
     /// Starts a day early so that live mode still lists an alignment in progress across midnight.
     @concurrent
-    private static func scan(_ query: OpportunityQuery, latitude: Double, longitude: Double) async -> [ProximityEvent] {
+    private static func scan(_ query: OpportunityQuery) async -> [ProximityEvent] {
         let dayBefore = AstroDateHelper.addDays(-1, to: AstroDateHelper.localNoon(for: query.start, in: query.zone), in: query.zone)
-        return ProximityFinder.findProximityEvents(startDate: dayBefore, days: days + 1, lat: latitude, lon: longitude, timeZone: query.zone)
-            .sorted { min($0.sunTime, $0.moonTime) < min($1.sunTime, $1.moonTime) }
+        return ProximityFinder.findProximityEvents(
+            startDate: dayBefore, days: days + 1, lat: query.place.latitude, lon: query.place.longitude, timeZone: query.zone
+        ).sorted { min($0.sunTime, $0.moonTime) < min($1.sunTime, $1.moonTime) }
     }
 }

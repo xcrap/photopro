@@ -8,8 +8,11 @@ import Observation
 final class AlertStore {
     /// What a plan depends on besides the settings.
     struct Context: Equatable {
-        /// The place the app shows, or `nil` while its time zone is still being looked up.
+        /// A pin can be used to load a forecast even before its time zone is known.
         var current: SavedLocation?
+        var isResolvingTimeZone = false
+        var fallbackTimeZoneIdentifier: String?
+        var publicLabel: String?
         var saved: [SavedLocation]
         var timeFormat: TimeFormat
         var rules = ScoringRules.standard
@@ -26,12 +29,15 @@ final class AlertStore {
         @MainActor
         init(location: LocationStore, settings: SettingsStore) {
             self.init(
-                current: location.isResolvingTimeZone ? nil : SavedLocation(
-                    id: "current", name: location.displayName, latitude: location.latitude, longitude: location.longitude,
-                    timeZoneIdentifier: location.timeZoneIdentifier
+                current: SavedLocation(
+                    id: "current", name: location.name ?? "", latitude: location.latitude, longitude: location.longitude,
+                    timeZoneIdentifier: location.coordinateTimeZoneIdentifier
                 ),
                 saved: location.savedLocations, timeFormat: settings.timeFormat, isNaming: location.isResolvingName
             )
+            isResolvingTimeZone = location.isResolvingTimeZone
+            publicLabel = location.publicPlaceName
+            if location.coordinateTimeZoneIdentifier == nil { fallbackTimeZoneIdentifier = location.timeZoneIdentifier }
             rules = settings.activePreset.rules
         }
     }
@@ -143,7 +149,10 @@ final class AlertStore {
 
     /// - Parameter inBackground: also loads the current place's forecast, which `WeatherStore` does while
     ///   the app is open, and sends an alert whose time has just passed.
-    func refresh(_ context: Context, inBackground: Bool = false, now start: Date = Date()) async {
+    func refresh(
+        _ context: Context, inBackground: Bool = false, now start: Date = Date(),
+        resolvingWith location: LocationStore? = nil
+    ) async {
         // An older SwiftUI task can finish awaiting a countdown after its replacement started.
         // Never let that cancelled task invalidate the replacement's plan.
         guard !Task.isCancelled, readStored() else { return }
@@ -154,10 +163,10 @@ final class AlertStore {
         let refresh = refreshes
         func isOutdated() -> Bool { Task.isCancelled || refresh != refreshes }
 
-        func schedule(_ alerts: [PlannedAlert]) async {
+        func schedule(_ alerts: [PlannedAlert], preserving events: PendingEvents? = nil) async {
             // A newer schedule may finish while iOS is returning this one's result. Cancellation alone
             // does not undo requests iOS already accepted, so keep them until a plan replaces them.
-            guard let taken = try? await center.schedule(alerts), refresh >= scheduledRefresh else { return }
+            guard let taken = try? await center.schedule(alerts, preserving: events), refresh >= scheduledRefresh else { return }
             scheduledRefresh = refresh
             remember(alerts, taken: taken, now: now())
         }
@@ -168,23 +177,24 @@ final class AlertStore {
             await schedule([])
             return
         }
-        // Until the new place's time zone is known, the alerts already waiting stay.
-        guard isActive, let shown = context.current else { return }
+        // The foreground observer runs again after geocoding. A cold background launch gets one pass.
+        guard isActive, let shown = context.current, inBackground || !context.isResolvingTimeZone else { return }
         let settings = settings
         let forecasts = cache.all(at: now())
-        var current = place(shown, savedID: nil, forecasts: forecasts)
+        var current = place(shown, savedID: nil, forecasts: forecasts, fallback: context.fallbackTimeZoneIdentifier)
+        current.publicLabel = context.publicLabel
         /// Plans with the forecasts at hand and hands the plan to iOS.
-        func apply(_ watched: [AlertPlace], catchUp: Bool) async {
+        func apply(_ watched: [AlertPlace], catchUp: Bool, includeCurrent: Bool = true) async {
             let planned = now()
             let plan = await Self.plan(
-                settings: settings, watched: watched, current: current, sent: sendDates.filter { $0.value <= planned },
+                settings: settings, watched: watched, current: includeCurrent ? current : nil, sent: sendDates.filter { $0.value <= planned },
                 catchUp: catchUp, format: context.timeFormat, now: planned, rules: context.rules
             )
             guard !isOutdated() else { return }
             // iOS has just sent those that came due meanwhile, from the plan before.
             let late = now()
             let alerts = plan.filter { $0.fireDate > late || sendDates[Self.key($0)].map { $0 > late } ?? true }
-            await schedule(alerts)
+            await schedule(alerts, preserving: includeCurrent ? nil : PendingEvents(pin: shown, settings: settings))
         }
         var watched: [AlertPlace] = []
         if settings.goodLight {
@@ -197,7 +207,7 @@ final class AlertStore {
             }
             if needsForecasts(watched, currentToo: inBackground, now: now()) {
                 // Loading can take a while, and an alert that was just switched off must not come meanwhile.
-                await apply(watched, catchUp: false)
+                if !inBackground || current.timeZoneIdentifier != nil { await apply(watched, catchUp: false) }
                 guard !isOutdated() else { return }
                 let loaded = await loadForecasts(of: watched, currentToo: inBackground, now: now())
                 guard !isOutdated() else { return }
@@ -221,6 +231,36 @@ final class AlertStore {
                 }
             }
         }
+        // The lookup runs alongside the downloads. Allow a short grace period for a cached or
+        // fast forecast, without letting a stalled lookup consume the background task's budget.
+        if inBackground {
+            if let location {
+                for _ in 0..<20 {
+                    if !location.isResolvingTimeZone || current.placeTimeZone != nil { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !isOutdated() else { return }
+                }
+                guard !isOutdated(), location.latitude == shown.latitude, location.longitude == shown.longitude else { return }
+                current.timeZoneIdentifier = location.coordinateTimeZoneIdentifier
+                current.fallbackTimeZoneIdentifier = location.timeZoneIdentifier
+                current.name = location.name ?? ""
+                current.publicLabel = location.publicPlaceName
+                // Reverse geocoding also fills the saved copy, even when only that copy is watched.
+                if let zone = current.timeZoneIdentifier {
+                    for index in watched.indices where Self.key(watched[index]) == shown.key {
+                        watched[index].timeZoneIdentifier = zone
+                    }
+                }
+            }
+            if current.placeTimeZone == nil {
+                // Never schedule a distant pin in the phone's time zone. Independent saved places
+                // still qualify, even if the current pin could not be resolved before suspension.
+                let saved = watched.filter { $0.savedPlaceID != nil }
+                if !saved.isEmpty { await apply(saved, catchUp: true, includeCurrent: false) }
+                return
+            }
+            if let index = watched.firstIndex(where: { $0.savedPlaceID == nil }) { watched[index] = current }
+        }
         await apply(watched, catchUp: inBackground)
     }
 
@@ -228,7 +268,7 @@ final class AlertStore {
     /// thread.
     @concurrent
     private static func plan(
-        settings: AlertSettings, watched: [AlertPlace], current: AlertPlace, sent: [String: Date], catchUp: Bool,
+        settings: AlertSettings, watched: [AlertPlace], current: AlertPlace?, sent: [String: Date], catchUp: Bool,
         format: TimeFormat, now: Date, rules: ScoringRules
     ) async -> [PlannedAlert] {
         let goodLight = AlertPlanner.goodLight(
@@ -236,8 +276,8 @@ final class AlertStore {
             catchUp: catchUp, format: format, now: now, rules: rules
         )
         var others: [PlannedAlert] = []
-        if settings.rareEvents { others += AlertPlanner.rareEvents(at: current, format: format, now: now) }
-        if settings.goldenHour { others += AlertPlanner.goldenHours(at: current, format: format, now: now) }
+        if let current, settings.rareEvents { others += AlertPlanner.rareEvents(at: current, format: format, now: now) }
+        if let current, settings.goldenHour { others += AlertPlanner.goldenHours(at: current, format: format, now: now) }
         // A move of the GPS position can put an alert that was just sent a little later again.
         others.removeAll { alert in sent[key(alert)].map { alert.fireDate.timeIntervalSince($0) < 1800 } ?? false }
         return (goodLight + others).sorted { $0.fireDate < $1.fireDate }
@@ -248,9 +288,10 @@ final class AlertStore {
         alert.id.replacingOccurrences(of: "goodLight-", with: "")
     }
 
-    private func remember(_ planned: [PlannedAlert], taken: [PlannedAlert], now: Date) {
-        let taken = Set(taken.map(\.id))
-        var dates = sendDates.filter { $0.value <= now && $0.value > now.addingTimeInterval(-3 * 86_400) }
+    private func remember(_ planned: [PlannedAlert], taken: Set<String>, now: Date) {
+        var dates = sendDates.filter {
+            ($0.value <= now && $0.value > now.addingTimeInterval(-3 * 86_400)) || taken.contains($0.key)
+        }
         for alert in planned {
             // Instead of one that iOS did not take, that of the plan before still waits.
             dates[Self.key(alert)] = taken.contains(alert.id) ? alert.fireDate : sendDates[Self.key(alert)]
@@ -291,9 +332,11 @@ final class AlertStore {
         var wanted: [GoldenHourCountdown] = []
         if settings.countdown {
             // Until the new place's time zone is known, the countdowns already waiting stay.
-            guard let shown = context.current else { return }
+            guard !context.isResolvingTimeZone, let shown = context.current else { return }
+            var current = place(shown, savedID: nil, forecasts: cache.all(at: now), fallback: context.fallbackTimeZoneIdentifier)
+            current.publicLabel = context.publicLabel
             wanted = GoldenHourCountdown.upcoming(
-                at: place(shown, savedID: nil, forecasts: cache.all(at: now)),
+                at: current,
                 mornings: settings.morningCountdown, format: context.timeFormat, now: now
             )
         }
@@ -358,11 +401,13 @@ final class AlertStore {
         LocationKey.make(latitude: place.latitude, longitude: place.longitude)
     }
 
-    private func place(_ saved: SavedLocation, savedID: String?, forecasts: [String: WeatherForecast]) -> AlertPlace {
+    private func place(
+        _ saved: SavedLocation, savedID: String?, forecasts: [String: WeatherForecast], fallback: String? = nil
+    ) -> AlertPlace {
         AlertPlace(
             savedPlaceID: savedID, name: saved.name, latitude: saved.latitude, longitude: saved.longitude,
             timeZoneIdentifier: saved.timeZoneIdentifier,
-            forecast: forecasts[saved.key]
+            forecast: forecasts[saved.key], fallbackTimeZoneIdentifier: fallback
         )
     }
 

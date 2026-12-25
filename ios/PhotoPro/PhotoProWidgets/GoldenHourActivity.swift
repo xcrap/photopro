@@ -24,6 +24,7 @@ struct GoldenHourActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(moment.placeName)
+                        .privacySensitive()
                         .font(.caption)
                         .foregroundStyle(Theme.mutedForeground)
                         .lineLimit(1)
@@ -64,7 +65,8 @@ private struct GoldenHourMoment {
 
     init(_ context: ActivityViewContext<GoldenHourAttributes>) {
         attributes = context.attributes
-        placeName = context.attributes.placeName
+        // A countdown scheduled before the update can still contain a coordinate label.
+        placeName = SavedLocation.publicName(context.attributes.placeName)
         golden = context.state.golden
         appears = context.state.appears
         // iOS draws it again when it goes stale, which can be a moment early.
@@ -136,7 +138,7 @@ private struct LockScreenCountdown: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.sunAccent)
                 Spacer(minLength: Theme.spacingSM)
-                Text(moment.placeName).font(.caption).foregroundStyle(Theme.mutedForeground)
+                Text(moment.placeName).privacySensitive().font(.caption).foregroundStyle(Theme.mutedForeground)
             }
             .lineLimit(1)
             CountdownLine(moment: moment)

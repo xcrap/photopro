@@ -15,7 +15,7 @@ struct GoldenHourCountdown: Equatable, Sendable {
 
     static func upcoming(at place: AlertPlace, mornings: Bool, format: TimeFormat, now: Date) -> [Self] {
         let today = AstroDateHelper.localNoon(for: now, in: place.timeZone)
-        let attributes = GoldenHourAttributes(placeName: place.name, timeZoneIdentifier: place.timeZone.identifier, timeFormat: format)
+        let attributes = GoldenHourAttributes(placeName: place.publicName, timeZoneIdentifier: place.timeZone.identifier, timeFormat: format)
         // Yesterday's can still run after midnight far north.
         return (-1..<days).flatMap { offset in
             GoldenHour.both(on: SunCalculator.getSunTimes(

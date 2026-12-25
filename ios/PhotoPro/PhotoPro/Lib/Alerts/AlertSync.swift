@@ -1,4 +1,5 @@
 import BackgroundTasks
+import Observation
 import SwiftUI
 import WidgetKit
 
@@ -21,11 +22,6 @@ struct AlertSync: ViewModifier {
         let forecastDate: TimeInterval?
     }
 
-    private struct Trigger: Equatable {
-        let input: Input
-        let phase: ScenePhase
-    }
-
     /// A forecast borrowed from a nearby spot is not this place's.
     private var ownForecast: WeatherForecast? { weather.borrowedFrom == nil ? weather.forecast : nil }
 
@@ -38,27 +34,7 @@ struct AlertSync: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: Trigger(input: input, phase: scenePhase)) {
-                if scenePhase == .active {
-                    hasBeenActive = true
-                    // A slider or a moving pin settles first.
-                    try? await Task.sleep(for: .seconds(1))
-                } else {
-                    // A last change made just before leaving the app still counts.
-                    guard hasBeenActive, applied != input else { return }
-                }
-                // Read only now: a place with a saved forecast changes several times in one frame, and
-                // SwiftUI leaves out the last of those changes.
-                guard !Task.isCancelled else { return }
-                let input = input
-                // If this refresh is interrupted, even a return to the last completed preset must
-                // publish again because the widget may already be showing this one's rules.
-                applied = nil
-                updateWidgets()
-                await alerts.refreshCountdown(input.context, inBackground: scenePhase == .background)
-                await alerts.refresh(input.context)
-                if !Task.isCancelled { applied = input }
-            }
+            .task(id: scenePhase) { await observeChanges(in: scenePhase) }
             .onChange(of: scenePhase, initial: true) {
                 alerts.readStored()
                 if scenePhase == .active, let widgetData {
@@ -66,6 +42,34 @@ struct AlertSync: ViewModifier {
                 }
                 if scenePhase == .background { BackgroundRefresh.schedule(for: alerts) }
             }
+    }
+
+    /// A place, its cached weather and its time zone can change in one frame. Observe the
+    /// stores directly so SwiftUI need not restart a view task for every intermediate value.
+    private func observeChanges(in phase: ScenePhase) async {
+        if phase == .active { hasBeenActive = true }
+        guard hasBeenActive else { return }
+        var refresh: Task<Void, Never>?
+        defer { refresh?.cancel() }
+        var last: Input?
+        for await next in Observations({ self.input }) {
+            guard !Task.isCancelled else { return }
+            guard last != next else { continue }
+            last = next
+            refresh?.cancel()
+            // A last change made just before leaving the app still counts.
+            guard phase == .active || applied != next else { continue }
+            refresh = Task {
+                if phase == .active { try? await Task.sleep(for: .seconds(1)) }
+                guard !Task.isCancelled, next == input else { return }
+                // A cancelled refresh may already have published the widget's new rules.
+                applied = nil
+                updateWidgets()
+                await alerts.refreshCountdown(next.context, inBackground: phase == .background)
+                await alerts.refresh(next.context)
+                if !Task.isCancelled { applied = next }
+            }
+        }
     }
 
     private var widgetPlace: WidgetPlace { WidgetPlace(location: location, settings: settings) }
@@ -80,9 +84,10 @@ extension WidgetPlace {
     init(location: LocationStore, settings: SettingsStore) {
         let rules = settings.activePreset.rules
         self.init(
-            name: location.displayName, latitude: location.latitude, longitude: location.longitude,
-            timeZoneIdentifier: location.timeZoneIdentifier, timeFormat: settings.timeFormat,
-            scoringRules: rules == .standard ? nil : rules
+            name: location.publicPlaceName, latitude: location.latitude, longitude: location.longitude,
+            timeZoneIdentifier: location.coordinateTimeZoneIdentifier, timeFormat: settings.timeFormat,
+            scoringRules: rules == .standard ? nil : rules,
+            fallbackTimeZoneIdentifier: location.coordinateTimeZoneIdentifier == nil ? location.timeZoneIdentifier : nil
         )
     }
 }
